@@ -2,7 +2,7 @@
 // Slack / Discord incoming webhooks, generic Webhooks (also HubSpot/Salesforce/
 // Confluence via Zapier/Make free webhooks), and Notion via an integration token.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { sessionUserId } from "./lib/session.js";
 import { deliverReport } from "./lib/deliver.js";
 
 const APP = "https://meet-ai-three-beige.vercel.app/";
@@ -10,10 +10,8 @@ const APP = "https://meet-ai-three-beige.vercel.app/";
 export default async function handler(req, res) {
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
   try {
-    const t = parseCookies(req).om_session;
-    const s = await sb(`sessions?token=eq.${encodeURIComponent(t || "")}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-    if (!s.length) return res.status(401).json({ error: "not authenticated" });
-    const id = s[0].user_id;
+    const id = await sessionUserId(req);
+    if (!id) return res.status(401).json({ error: "not authenticated" });
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { meetingId, target } = body;
     if (!meetingId || !target) return res.status(400).json({ error: "bad request" });

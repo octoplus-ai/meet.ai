@@ -1,8 +1,9 @@
 // PUBLIC read-only report by share token. No login required - the unguessable token IS
 // the access grant (anyone-with-the-link). Returns ONLY the one meeting it points to.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { isShareVerified } from "./lib/session.js";
 import { resolveShareToken } from "./lib/share.js";
+import { isMediaDeleted, serializeMeetingMedia } from "./lib/media.js";
 
 const maskEmail = (e) => { const [u, d] = String(e || "").split("@"); return (u ? u[0] + "•••" : "•••") + "@" + (d || ""); };
 
@@ -28,18 +29,20 @@ export default async function handler(req, res) {
     //    (verified cookie) before returning the report, unless this browser already verified.
     const r = await resolveShareToken(token);
     if (r) {
-      if (r.email && parseCookies(req)["om_v_" + token] !== "1") {
+      if (isMediaDeleted(r.meeting)) return res.status(404).json({ error: "not found" });
+      if (!r.email || !isShareVerified(req, token, r.email)) {
         return res.status(403).json({ needOtp: true, emailHint: maskEmail(r.email) });
       }
-      return res.status(200).json({ meeting: sanitizeShared(r.meeting), role: r.role, email: r.email });
+      return res.status(200).json({ meeting: serializeMeetingMedia(sanitizeShared(r.meeting), { shareToken: token }), role: r.role, email: r.email });
     }
     // 2) Meeting-level "anyone with the link" token -> Viewer only. Honors the owner's Link
     //    Access setting: while restricted, the public token is disabled (per-person tokens
     //    above keep working) and starts working again the moment the owner flips it public.
     const rows = await sb(`meetings?share_token=eq.${encodeURIComponent(token)}&select=*,reports(*)`);
     if (rows.length) {
+      if (isMediaDeleted(rows[0])) return res.status(404).json({ error: "not found" });
       if (rows[0].link_access === "restricted") return res.status(403).json({ error: "link restricted" });
-      return res.status(200).json({ meeting: sanitizeShared(rows[0]), role: "Viewer" });
+      return res.status(200).json({ meeting: serializeMeetingMedia(sanitizeShared(rows[0]), { shareToken: token }), role: "Viewer" });
     }
     return res.status(404).json({ error: "not found" });
   } catch (e) {

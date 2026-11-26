@@ -2,14 +2,13 @@
 // each active meeting by reconciling with Recall: marks bots that were never admitted
 // (no recording) as "error", and generates the report itself if the webhook didn't.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { sessionUserId } from "./lib/session.js";
 import { getBot, latestCode, mapStatus } from "./lib/recall.js";
-import { processMeeting, reanalyzeStored } from "./lib/process.js";
+import { processMeeting } from "./lib/process.js";
 import { getEventAttendees } from "./lib/google.js";
+import { serializeMeetingMedia } from "./lib/media.js";
 
-// This endpoint self-heals: it can run up to 2 full Claude re-analyses (~15-25s each) plus
-// Recall syncs inside a single request. Without the raised limit it would time out mid-heal
-// and leave meetings stuck. maxDuration also caps the total so the list still returns.
+// Pending captures may recover a missed webhook; finished reports are never regenerated on reads.
 export const config = { maxDuration: 60 };
 
 const ACTIVE = new Set(["scheduled", "joining", "in_call", "recording", "processing"]);
@@ -67,12 +66,12 @@ async function syncOne(m) {
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
+  if (req.method !== "GET") return res.status(405).json({ error: "GET only" });
   try {
-    const t = parseCookies(req).om_session;
-    const s = await sb(`sessions?token=eq.${encodeURIComponent(t || "")}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-    if (!s.length) return res.status(401).json({ meetings: [], error: "not authenticated" });
+    const uid = await sessionUserId(req);
+    if (!uid) return res.status(401).json({ meetings: [], error: "not authenticated" });
     // status=neq.skipped: per-event "disable notetaker" placeholders (calendar extension) never show in the app.
-    const m = await sb(`meetings?user_id=eq.${s[0].user_id}&status=neq.skipped&select=*,reports(*)&order=created_at.desc`);
+    const m = await sb(`meetings?user_id=eq.${uid}&status=neq.skipped&select=*,reports(*)&order=created_at.desc`);
     // PostgREST embeds `reports` as a single OBJECT (reports.meeting_id is unique → to-one),
     // not an array. Normalize to an array so the client (m.reports[0]) and the checks below work.
     for (const x of m) x.reports = x.reports ? (Array.isArray(x.reports) ? x.reports : [x.reports]) : [];
@@ -92,7 +91,7 @@ export default async function handler(req, res) {
       } catch (e) { /* next load retries */ }
     }
 
-    const active = m.filter((x) => ACTIVE.has(x.status) && x.bot_id).slice(0, 8);
+    const active = m.filter((x) => ACTIVE.has(x.status) && x.bot_id && x.capture_mode !== "inhouse_bot").slice(0, 8);
     if (active.length && process.env.RECALL_API_KEY) {
       const synced = await Promise.all(active.map(syncOne));
       const byId = Object.fromEntries(synced.map((x) => [x.id, x]));
@@ -107,23 +106,8 @@ export default async function handler(req, res) {
       }
     }
 
-    // Self-heal failed ANALYSIS: a meeting that is done and has a real transcript but an
-    // empty summary means the AI report failed (e.g. earlier truncation). Regenerate it
-    // with the current pipeline. Capped to keep the request fast; succeeds → stops retrying.
-    const broken = m.filter((x) => x.status === "done" && x.bot_id && x.reports[0]
-      && !((x.reports[0].summary || "").trim())
-      && ((x.reports[0].transcript || "").length > 50)).slice(0, 2);
-    if (broken.length && process.env.ANTHROPIC_API_KEY) {
-      // Re-analyze the STORED transcript (no Recall round-trip). Using processMeeting(force)
-      // here would re-fetch from Recall and, for in-house-bot meetings whose bot_id doesn't
-      // exist in Recall, read an empty transcript and WRONGLY flip a good meeting to "error".
-      for (const mm of broken) { try { await reanalyzeStored(mm); } catch (e) { /* retry next poll */ } }
-      const ids = broken.map((x) => x.id).join(",");
-      const fixed = await sb(`meetings?id=in.(${ids})&select=*,reports(*)`);
-      for (const x of fixed) x.reports = x.reports ? (Array.isArray(x.reports) ? x.reports : [x.reports]) : [];
-      const fixedById = Object.fromEntries(fixed.map((x) => [x.id, x]));
-      for (let i = 0; i < m.length; i++) if (fixedById[m[i].id]) m[i] = fixedById[m[i].id];
-    }
+    // Historical/empty reports are repaired only by the explicit reprocess action.
+    // Refreshing this list must not silently spend credits or wait for legacy re-analysis.
     // Backfill invitee emails: meetings that came from a calendar invite but never had their
     // attendee list saved. The invite is where a participant's email actually lives (Recall only
     // gives names), so this is what makes "copy/email participants" have real emails. One-time
@@ -132,13 +116,13 @@ export default async function handler(req, res) {
     if (needAtt.length && process.env.GOOGLE_CLIENT_SECRET) {
       await Promise.all(needAtt.map(async (mm) => {
         try {
-          const att = await getEventAttendees(s[0].user_id, mm.calendar_event_id);
+          const att = await getEventAttendees(uid, mm.calendar_event_id);
           if (att.length) { await sb(`meetings?id=eq.${mm.id}`, { method: "PATCH", body: { attendees: att } }); mm.attendees = att; }
         } catch (e) { /* leave attendees null; retry next load */ }
       }));
     }
 
-    res.status(200).json({ meetings: m });
+    res.status(200).json({ meetings: m.map((meeting) => serializeMeetingMedia(meeting)) });
   } catch (e) {
     console.error("meetings error:", e && (e.message || e));
     res.status(500).json({ meetings: [], error: "failed to load meetings" });

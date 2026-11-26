@@ -6,12 +6,16 @@ import { sb } from "./lib/supa.js";
 import { resolveShareToken } from "./lib/share.js";
 import { getValidToken } from "./lib/google.js";
 import { sendViaGmail, getBotSender } from "./lib/email.js";
+import { issueShareCookie, isSameOriginRequest } from "./lib/session.js";
+import { randomInt } from "node:crypto";
 
 const enc = encodeURIComponent;
 const maskEmail = (e) => { const [u, d] = String(e).split("@"); return (u ? u[0] + "•••" : "•••") + "@" + (d || ""); };
 
 export default async function handler(req, res) {
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
+  res.setHeader("Cache-Control", "no-store");
+  if (!isSameOriginRequest(req)) return res.status(403).json({ error: "invalid origin" });
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const { token, action } = body;
@@ -23,7 +27,9 @@ export default async function handler(req, res) {
     // (No magic-link auto-grant - a leaked/forwarded link must still pass the email code.)
 
     if (action === "request") {
-      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const recent = await sb(`share_otps?token=eq.${enc(token)}&created_at=gt.${enc(new Date(Date.now() - 60000).toISOString())}&select=id&limit=1`);
+      if (recent.length) return res.status(429).json({ error: "Please wait before requesting another code." });
+      const code = String(randomInt(100000, 1000000));
       const expires_at = new Date(Date.now() + 10 * 60 * 1000).toISOString();
       await sb("share_otps", { method: "POST", body: { token, email, code, expires_at } });
       const ownerId = r.meeting.user_id;
@@ -33,7 +39,10 @@ export default async function handler(req, res) {
       const fromAddr = (bot && bot.fromAddress) || o.email;
       if (gToken && fromAddr) {
         const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1e1b2e;max-width:460px"><p>Your OctoMeet access code for <b>${(r.meeting.title || "the report").replace(/[<>&]/g, "")}</b>:</p><div style="font-size:30px;font-weight:800;letter-spacing:6px;color:#6d28d9;margin:14px 0">${code}</div><p style="color:#64748b;font-size:13px">It expires in 10 minutes. If you didn't request this, ignore it.</p></div>`;
-        await sendViaGmail(gToken, { to: email, subject: `${code} is your OctoMeet access code`, html, text: `Your OctoMeet access code: ${code} (expires in 10 minutes).`, fromName: `${o.name || "OctoMeet"} via OctoMeet AI`, fromAddress: fromAddr, replyTo: o.email });
+        const delivered = await sendViaGmail(gToken, { to: email, subject: `${code} is your OctoMeet access code`, html, text: `Your OctoMeet access code: ${code} (expires in 10 minutes).`, fromName: `${o.name || "OctoMeet"} via OctoMeet AI`, fromAddress: fromAddr, replyTo: o.email });
+        if (!delivered.ok) return res.status(502).json({ error: "Could not send the access code. Try Google sign-in." });
+      } else {
+        return res.status(503).json({ error: "Email verification is unavailable. Try Google sign-in." });
       }
       return res.status(200).json({ ok: true, emailHint: maskEmail(email) });
     }
@@ -44,11 +53,17 @@ export default async function handler(req, res) {
       const rows = await sb(`share_otps?token=eq.${enc(token)}&consumed=eq.false&order=created_at.desc&limit=1`);
       const row = rows[0];
       if (!row) return res.status(401).json({ error: "no_code" });
-      if (new Date(row.expires_at) < new Date()) return res.status(401).json({ error: "expired" });
+      if (row.email !== email || !Number.isFinite(Date.parse(row.expires_at)) || Date.parse(row.expires_at) <= Date.now()) return res.status(401).json({ error: "expired" });
       if ((row.attempts || 0) >= 6) return res.status(429).json({ error: "too_many" });
-      if (row.code !== code) { await sb(`share_otps?id=eq.${row.id}`, { method: "PATCH", body: { attempts: (row.attempts || 0) + 1 } }); return res.status(401).json({ error: "wrong_code" }); }
-      await sb(`share_otps?id=eq.${row.id}`, { method: "PATCH", body: { consumed: true } });
-      res.setHeader("Set-Cookie", `om_v_${token}=1; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400`);
+      // Claim this attempt atomically so parallel guesses cannot all reuse the same counter.
+      const attempts = row.attempts || 0;
+      const attemptFilter = attempts ? `attempts=eq.${attempts}` : "or=(attempts.is.null,attempts.eq.0)";
+      const claimed = await sb(`share_otps?id=eq.${row.id}&consumed=eq.false&${attemptFilter}`, { method: "PATCH", prefer: "return=representation", body: { attempts: attempts + 1 } });
+      if (!claimed.length) return res.status(429).json({ error: "Please try again." });
+      if (row.code !== code) return res.status(401).json({ error: "wrong_code" });
+      const consumed = await sb(`share_otps?id=eq.${row.id}&consumed=eq.false`, { method: "PATCH", prefer: "return=representation", body: { consumed: true } });
+      if (!consumed.length) return res.status(401).json({ error: "no_code" });
+      res.setHeader("Set-Cookie", issueShareCookie(token, email));
       return res.status(200).json({ ok: true });
     }
     res.status(400).json({ error: "bad action" });

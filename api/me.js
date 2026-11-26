@@ -3,15 +3,20 @@
 // one-click reconnect (instead of failing silently when sharing by email).
 import { currentUser } from "./lib/session.js";
 import { sb } from "./lib/supa.js";
+import { getValidToken } from "./lib/google.js";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
-    const user = await currentUser(req);
+    const account = await currentUser(req);
+    // app_users also holds integration credentials; never serialize the raw row.
+    const user = account ? { id: account.id, email: account.email, name: account.name, picture: account.picture, plan: account.plan } : null;
     if (user) {
       try {
         const tk = await sb(`oauth_tokens?user_id=eq.${user.id}&provider=eq.google&select=scope`);
-        user.gmailReady = !!(tk[0] && tk[0].scope && tk[0].scope.includes("gmail.send"));
+        const googleReady = !!(await getValidToken(user.id));
+        user.googleReconnectRequired = !googleReady;
+        user.gmailReady = googleReady && !!(tk[0] && tk[0].scope && tk[0].scope.includes("gmail.send"));
       } catch (e) { /* ignore - leave gmailReady undefined */ }
     }
     res.status(200).json({ user });

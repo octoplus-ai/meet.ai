@@ -1,11 +1,9 @@
 // GET/POST user settings (auto_join, notetaker_name) on app_users.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { sessionUserId } from "./lib/session.js";
 
 async function userId(req) {
-  const t = parseCookies(req).om_session;
-  const s = await sb(`sessions?token=eq.${encodeURIComponent(t || "")}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-  return s.length ? s[0].user_id : null;
+  return sessionUserId(req);
 }
 
 export default async function handler(req, res) {

@@ -6,10 +6,11 @@ import { mapStatus } from "../lib/recall.js";
 import { processMeeting } from "../lib/process.js";
 
 export default async function handler(req, res) {
+  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   try {
     // Shared-secret guard: configure the Recall webhook URL with ?key=RECALL_WEBHOOK_SECRET.
     const key = new URL(req.url, "http://x").searchParams.get("key");
-    if (process.env.RECALL_WEBHOOK_SECRET && key !== process.env.RECALL_WEBHOOK_SECRET) {
+    if (!process.env.RECALL_WEBHOOK_SECRET || key !== process.env.RECALL_WEBHOOK_SECRET) {
       return res.status(401).json({ error: "unauthorized" });
     }
     const ev = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});

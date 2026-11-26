@@ -3,19 +3,12 @@
 // streams Claude's answer back as plain text. A trailing `<<<OCTO_REFS>>>[...]` line carries the
 // cited meeting ids. Keeps transcripts on the server (no giant client payloads / token blowups).
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { sessionUserId } from "./lib/session.js";
+import { AI_MODEL, AIError, parseBody, anthropic, rateLimit, sendAIError } from "./lib/ai.js";
 
 export const config = { maxDuration: 60 }; // streamed answer over the whole corpus can run long
 
-const MODEL = "claude-sonnet-4-6";
 const enc = encodeURIComponent;
-
-async function userId(req) {
-  const t = parseCookies(req).om_session;
-  if (!t) return null;
-  const s = await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`);
-  return s.length ? s[0].user_id : null;
-}
 
 const clip = (s, n) => { s = String(s || ""); return s.length > n ? s.slice(0, n) : s; };
 
@@ -34,23 +27,22 @@ function buildContext(question, corpus) {
     block += `\nAction items:\n${ai || "(none)"}`;
     if (top.has(m.id) && m.transcriptText) block += `\nTranscript excerpt:\n` + clip(m.transcriptText, 7000);
     return block;
-  }).join("\n\n");
+  }).join("\n\n").slice(0, 140000);
 }
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
   try {
-    const uid = await userId(req);
+    const uid = await sessionUserId(req);
     if (!uid) return res.status(401).json({ error: "not authenticated" });
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) return res.status(500).json({ error: "ANTHROPIC_API_KEY not set" });
-
-    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    const messages = Array.isArray(body.messages) ? body.messages.filter((m) => (m.role === "user" || m.role === "assistant") && m.content).slice(-8) : [];
+    const body = parseBody(req);
+    const messages = Array.isArray(body.messages) ? body.messages.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim()).slice(-8) : [];
     // The -8 window can start on an assistant turn, which the Messages API rejects (400).
     while (messages.length && messages[0].role !== "user") messages.shift();
     const question = body.question || (messages.length ? messages[messages.length - 1].content : "");
-    if (!question) return res.status(400).json({ error: "no question" });
+    if (typeof question !== "string" || !question.trim()) return res.status(400).json({ error: "no question" });
+    if (question.length > 8000 || messages.reduce((n, m) => n + m.content.length, 0) > 32000) throw new AIError(413, "context_too_large", "La consulta es demasiado larga. Reducí el texto e intentá de nuevo.");
 
     // Pull the corpus (finished meetings + their report) for this user.
     const rows = await sb(`meetings?user_id=eq.${uid}&status=eq.done&select=id,title,start_time,created_at,source,meeting_url,participants,shares,attendees,reports(summary,topics,action_items,read_score,scores,transcript,participants)&order=created_at.desc&limit=200`);
@@ -84,12 +76,9 @@ export default async function handler(req, res) {
     const sys = "You are OctoMeet AI, a meeting-intelligence assistant. Answer ONLY from the meeting data below, across ALL the user's meetings. Be concise, specific and actionable. When you reference a meeting, mention its name. If the answer isn't in the data, say so plainly. Never use em dashes, only hyphens.\n\n=== MEETING DATA ===\n" + ctx;
     const apiMsgs = messages.length ? messages.map((m) => ({ role: m.role, content: String(m.content) })) : [{ role: "user", content: question }];
 
-    const up = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 1500, system: sys, messages: apiMsgs, stream: true }),
-    });
-    if (!up.ok || !up.body) { const t = await up.text().catch(() => ""); return res.status(502).json({ error: "claude_failed", detail: t.slice(0, 300) }); }
+    await rateLimit(uid, "ask", 20);
+    const up = await anthropic({ model: AI_MODEL, max_tokens: 1500, system: sys, messages: apiMsgs, stream: true });
+    if (!up.body) throw new AIError(502, "ai_failed", "No se pudo obtener la respuesta de IA.");
 
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
@@ -111,13 +100,16 @@ export default async function handler(req, res) {
         if (!data || data === "[DONE]") continue;
         // Strip em/en dashes from each streamed piece - they read as an AI tell. The unicode dash
         // chars are single code points, so they never straddle two text deltas.
-        try { const ev = JSON.parse(data); if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") { const piece = ev.delta.text.replace(/[—–]/g, "-"); full += piece; res.write(piece); } } catch (e) {}
+        let ev;
+        try { ev = JSON.parse(data); } catch { continue; }
+        if (ev.type === "error") throw new AIError(502, "ai_failed", "La respuesta se interrumpió. Volvé a intentar.");
+        if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { const piece = ev.delta.text.replace(/[—–]/g, "-"); full += piece; res.write(piece); }
       }
     }
     const refs = corpus.filter((m) => m.title && full.toLowerCase().includes(m.title.toLowerCase())).map((m) => m.id);
     res.write("\n<<<OCTO_REFS>>>" + JSON.stringify(refs));
     res.end();
   } catch (e) {
-    try { if (!res.headersSent) res.status(500).json({ error: String(e.message || e) }); else { res.write("\n[error] " + String(e.message || e)); res.end(); } } catch (e2) {}
+    try { if (!res.headersSent) sendAIError(res, e); else { res.write("\n[error] La respuesta se interrumpió. Volvé a intentar."); res.end(); } } catch (e2) {}
   }
 }

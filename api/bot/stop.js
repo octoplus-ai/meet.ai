@@ -2,18 +2,13 @@
 // POST /api/bot/stop { meetingUrl } -> skips the caller's active meetings row + tells the
 // orchestrator to kill the bot job. Auth: OctoMeet session token (Bearer / body.token / cookie).
 import { sb } from "../lib/supa.js";
-import { parseCookies } from "../lib/session.js";
+import { sessionUserId } from "../lib/session.js";
 import { stopOrchestratorJob } from "../lib/orch.js";
 
 const enc = encodeURIComponent;
 
 async function sessionUser(req, body) {
-  const auth = req.headers.authorization || "";
-  const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : null;
-  const t = bearer || (body && body.token) || parseCookies(req).om_session;
-  if (!t) return null;
-  const s = await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`);
-  return s.length ? s[0].user_id : null;
+  return sessionUserId(req, { allowBearer: true, token: body?.token });
 }
 
 export default async function handler(req, res) {

@@ -6,6 +6,10 @@ import { annotateEvent, getValidToken } from "./google.js";
 import { randomToken } from "./session.js";
 import { sendViaGmail, reportEmail, getBotSender } from "./email.js";
 import { deliverReport } from "./deliver.js";
+import { AI_MODEL, AIError, anthropic } from "./ai.js";
+import { preserveRecordingManifest } from "./recording-manifest.js";
+import { takeBudget } from "./ai-budget.js";
+import { saveMediaReport } from "./report-delivery.js";
 
 const APP_URL = "https://meet.octoplusteam.com/"; // branded domain (same deployment; better email deliverability)
 const arr = (x) => (Array.isArray(x) ? x : []);
@@ -63,7 +67,9 @@ export async function notifyParticipants(meeting, ai, rep) {
       for (const email of to) {
         const e = entryFor(email);
         // recall/thumb only resolves for real Recall bot ids - never for the in-house bot.
-        const coverUrl = meeting.cover_url || (meeting.bot_id && meeting.capture_mode !== "inhouse_bot" ? APP_URL + "api/recall/thumb?botId=" + encodeURIComponent(meeting.bot_id) + "&share=" + e.token : "");
+        // Email clients cannot authenticate media requests. Never embed a private
+        // recording URL or grant access by putting a share token on a thumbnail.
+        const coverUrl = APP_URL + "email-cover.png";
         const { subject, html, text } = reportEmail({ title, whenText, summary: ai.summary || "", chapters: ai.chapters || [], actionItems: ai.actionItems || rep.action_items || [], viewUrl: APP_URL + "?share=" + e.token, coverUrl, sharerName: sharer, kind: "auto" });
         const r = await sendViaGmail(sendToken, { to: email, subject, html, text, fromName: `${sharer} via OctoMeet AI`, fromAddress: sendFrom, replyTo: u.email });
         if (r.ok) sent++;
@@ -77,8 +83,7 @@ export async function notifyParticipants(meeting, ai, rep) {
 }
 
 // Bump this whenever analyzeTranscript's prompt/output shape improves. Existing reports
-// with a lower report_version are re-analyzed automatically (from their STORED transcript,
-// no Recall needed) so every past meeting reflects the latest improvements without re-recording.
+// Re-analysis of historical reports is explicit (never triggered by opening a list).
 export const ANALYSIS_VERSION = 13; // v13: never surface diarization placeholder labels (Speaker A/B/C) in narrative - omit unidentifiable speakers instead of inventing them
 
 // Parse a stored transcript string ("[mm:ss] Name: text" - also tolerates early in-house-bot
@@ -203,11 +208,8 @@ export async function analyzeTranscript(text, title, participantNames) {
   // email to echo into the summary; the transcript's real names still win via speakerMap.
   const cleanNames = (participantNames || []).map((n) => { const s = String(n || "").trim(); if (!s) return ""; return s.includes("@") ? s.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : s; }).filter(Boolean);
   const known = cleanNames.length ? `Known participants: ${cleanNames.join(", ")}.\n\n` : "";
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({
-      model: "claude-sonnet-4-6",
+  const r = await anthropic({
+      model: AI_MODEL,
       // Real meetings produce a large JSON report (topics, action items, chapters,
       // timestamped highlights, coaching…). 2500 truncated it mid-JSON → parse failure →
       // empty report. 8000 leaves ample headroom.
@@ -221,7 +223,6 @@ export async function analyzeTranscript(text, title, participantNames) {
       // real volume, which this workload always has.
       system: [{ type: "text", text: sys, cache_control: { type: "ephemeral", ttl: "1h" } }],
       messages: [{ role: "user", content: `Title: ${title}\n\n${known}Transcript:\n${(text || "(no speech captured)").slice(0, 600000)}` }],
-    }),
   });
   const d = await r.json();
   if (d && d.stop_reason === "max_tokens") console.warn("analyzeTranscript: response hit max_tokens — JSON may be truncated");
@@ -230,8 +231,8 @@ export async function analyzeTranscript(text, title, participantNames) {
   const a = out.indexOf("{"), b = out.lastIndexOf("}");
   if (a >= 0 && b >= 0) out = out.slice(a, b + 1);
   try { return noDashes(JSON.parse(out)); } catch (e) {
-    console.error("analyzeTranscript: JSON parse failed (", String(e.message || e), ") - first 200 chars:", out.slice(0, 200));
-    return { summary: "", topics: [], keyQuestions: [], actionItems: [], chapters: [], highlights: [], participants: [], coaching: {}, scores: {}, sentimentLabel: "Neutral", sentimentTimeline: [] };
+    console.error("analyzeTranscript: invalid response");
+    throw new AIError(502, "report_parse_failed", "La IA devolvió un informe incompleto. Volvé a intentar.");
   }
 }
 
@@ -264,30 +265,34 @@ function mergeParticipants(stats, aiParts) {
 
 // Process one meeting end-to-end. force=true regenerates even if already done.
 export async function processMeeting(meeting, { force = false } = {}) {
-  if (!force && meeting.status === "done") {
-    const existing = await sb(`reports?meeting_id=eq.${meeting.id}&select=id`);
-    if (existing.length) return { skipped: "already done" };
-  }
+  if (meeting.status === "skipped" || meeting.stage_info?.deletion) return { skipped: "meeting canceled" };
+  const previous = (await sb(`reports?meeting_id=eq.${meeting.id}&select=*`))[0];
+  if (!force && meeting.status === "done" && previous) return { skipped: "already done" };
 
   const bot = await getBot(meeting.bot_id);
   const tr = bot ? await getTranscript(bot) : { text: "", participants: [], stats: [], turns: [] };
   const dur = bot ? durationMin(bot) : null;
+  const mediaPatch = {};
+  if (dur) mediaPatch.duration_min = dur;
+  if (bot?.recordings?.[0]?.id) mediaPatch.recording_id = bot.recordings[0].id;
+  if (Object.keys(mediaPatch).length) await saveMediaReport(meeting.user_id,meeting.id,null,mediaPatch);
 
   // No report unless OctoMeet actually captured content. If nothing was transcribed
   // (recorder not admitted, or no one spoke), mark the meeting as error — never a blank report.
   if (!(tr.text || "").trim()) {
-    await sb(`meetings?id=eq.${meeting.id}`, {
-      method: "PATCH",
-      body: { status: "error", error: "OctoMeet didn't capture this meeting — it wasn't admitted, or no audio was recorded.", status_synced_at: new Date().toISOString() },
-    });
+    await saveMediaReport(meeting.user_id,meeting.id,null,{ status: "error", error: "OctoMeet didn't capture this meeting — it wasn't admitted, or no audio was recorded.", status_synced_at: new Date().toISOString() });
     return { skipped: "no transcript" };
   }
 
+  // Persist the provider's source before analysis; a timeout or failed regeneration
+  // must not erase either the source transcript or the last usable report.
+  await saveMediaReport(meeting.user_id,meeting.id,{ transcript: tr.text });
+  await takeBudget(meeting.user_id, "report-analysis", 5);
   const ai = await analyzeTranscript(tr.text, meeting.title, tr.participants);
   // If the analysis failed (e.g. truncated/invalid JSON), do NOT persist a blank 0-score
   // report. Keep the meeting in "processing" so the next poll retries cleanly.
   if (!(ai.summary && ai.summary.trim())) {
-    await sb(`meetings?id=eq.${meeting.id}`, { method: "PATCH", body: { status: "processing", status_synced_at: new Date().toISOString() } });
+    await saveMediaReport(meeting.user_id,meeting.id,null,{ status: "processing", status_synced_at: new Date().toISOString() });
     return { skipped: "analysis empty - will retry" };
   }
   assignTimestamps(ai, tr.turns); // accurate per-item timestamps from the transcript
@@ -303,7 +308,7 @@ export async function processMeeting(meeting, { force = false } = {}) {
     topics: ai.topics || [],
     chapters: ai.chapters || [],
     highlights: ai.highlights || [],
-    coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null },
+    coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, ...preserveRecordingManifest(previous?.coaching || {}), ...preserveRecordingManifest(meeting.stage_info?.media || {}) },
     participants,
     sentiment_timeline: ai.sentimentTimeline || [],
     sentiment_label: ai.sentimentLabel || "Neutral",
@@ -314,19 +319,11 @@ export async function processMeeting(meeting, { force = false } = {}) {
     report_version: ANALYSIS_VERSION,
   };
 
-  // Upsert: replace existing report on force, else insert (unique meeting_id dedupes races).
-  if (force) await sb(`reports?meeting_id=eq.${meeting.id}`, { method: "DELETE" });
-  try {
-    await sb("reports", { method: "POST", body: reportRow });
-  } catch (e) {
-    if (!/23505|duplicate/i.test(String(e.message || ""))) throw e;
-  }
-
   const mpatch = { status: "done", end_time: new Date().toISOString(), status_synced_at: new Date().toISOString() };
   if (participants.length) mpatch.participants = participants.map((p) => p.name);
   if (dur) mpatch.duration_min = dur;
   if (bot && bot.recordings && bot.recordings[0]) mpatch.recording_id = bot.recordings[0].id;
-  await sb(`meetings?id=eq.${meeting.id}`, { method: "PATCH", body: mpatch });
+  await saveMediaReport(meeting.user_id,meeting.id,reportRow,mpatch);
 
   // Post-meeting: write the score + report link into the real Google Calendar event.
   if (meeting.calendar_event_id) {
@@ -344,11 +341,12 @@ export async function processMeeting(meeting, { force = false } = {}) {
 // pick up prompt/field improvements (timestamps, chapter points, charisma, language, term
 // fixes…). Preserves per-speaker talk-time; refreshes the AI fields + bumps report_version.
 export async function reanalyzeStored(meeting) {
+  if (meeting.status === "skipped" || meeting.stage_info?.deletion) return { skipped: "meeting canceled" };
   const rows = await sb(`reports?meeting_id=eq.${meeting.id}&select=*`);
   const rep = rows[0];
   const text = rep && rep.transcript ? String(rep.transcript) : "";
   if (!rep || text.trim().length < 40) {
-    if (rep) await sb(`reports?meeting_id=eq.${meeting.id}`, { method: "PATCH", body: { report_version: ANALYSIS_VERSION } }); // bump so we don't loop
+    if (rep) await saveMediaReport(meeting.user_id,meeting.id,{ report_version: ANALYSIS_VERSION });
     return { skipped: "no transcript" };
   }
   // Name hints for the speaker-identification pass: existing report participants + the real
@@ -357,11 +355,10 @@ export async function reanalyzeStored(meeting) {
     ...(Array.isArray(rep.participants) ? rep.participants.map((p) => p && p.name).filter(Boolean) : []),
     ...(Array.isArray(meeting.attendees) ? meeting.attendees.map((a) => a && (a.name || a.email)).filter(Boolean) : []),
   ])];
+  await takeBudget(meeting.user_id, "report-analysis", 5);
   const ai = await analyzeTranscript(text, meeting.title, names);
-  // If the analysis came back empty, keep the existing report but still bump the version
-  // so we don't re-try in a loop every poll.
+  // A failed analysis is not a completed upgrade. Historical regeneration is explicit.
   if (!(ai.summary && ai.summary.trim())) {
-    await sb(`reports?meeting_id=eq.${meeting.id}`, { method: "PATCH", body: { report_version: ANALYSIS_VERSION } });
     return { skipped: "analysis empty" };
   }
   assignTimestamps(ai, parseStoredTurns(text)); // accurate per-item timestamps from the stored transcript
@@ -375,7 +372,7 @@ export async function reanalyzeStored(meeting) {
     summary: ai.summary || rep.summary || "",
     topics: ai.topics || [], key_questions: ai.keyQuestions || [], action_items: ai.actionItems || [],
     next_steps: ai.nextSteps || [], chapters: ai.chapters || [], highlights: ai.highlights || [],
-    coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, speakerTimeline: (rep.coaching && Array.isArray(rep.coaching.speakerTimeline)) ? rep.coaching.speakerTimeline : [], pipUrl: (rep.coaching && rep.coaching.pipUrl) || null, shareIntervals: (rep.coaching && Array.isArray(rep.coaching.shareIntervals)) ? rep.coaching.shareIntervals : [] }, sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",
+    coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, ...preserveRecordingManifest(rep.coaching || {}), ...preserveRecordingManifest(meeting.stage_info?.media || {}) }, sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",
     scores: { overall: sc.overall || 0, engagement: sc.engagement || 0, sentiment: sc.sentiment || 0, balance: sc.balance || 0, clarity: sc.clarity || 0, charisma: sc.charisma || 0 },
     read_score: sc.overall || rep.read_score || 0,
     category: ai.category || rep.category || null,
@@ -393,11 +390,10 @@ export async function reanalyzeStored(meeting) {
       const x = aiP[(name || "").toLowerCase()] || aiP[(p.name || "").toLowerCase()] || {};
       return { ...p, name, role: x.role || p.role, sentiment: x.sentiment || p.sentiment };
     });
-    // Meeting card shows meetings.participants (names array) - keep it in sync with the renames.
-    if (Object.keys(spkMap).length) {
-      sb(`meetings?id=eq.${meeting.id}`, { method: "PATCH", body: { participants: patch.participants.map((p) => p.name) } }).catch(() => {});
-    }
   }
-  await sb(`reports?meeting_id=eq.${meeting.id}`, { method: "PATCH", body: patch });
+  await saveMediaReport(meeting.user_id,meeting.id,patch, {
+    status: "done", error: null, status_synced_at: new Date().toISOString(),
+    ...(Object.keys(spkMap).length && patch.participants ? { participants: patch.participants.map((p) => p.name) } : {}),
+  });
   return { ok: true, version: ANALYSIS_VERSION };
 }

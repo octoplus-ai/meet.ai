@@ -2,8 +2,8 @@
 // api/lib/email.js -> GMAIL_NOREPLY_USER/PASS). Each recipient gets THEIR per-person
 // role link (?share=<token>). Authorized for the Owner (session) or an Editor (share token).
 import { sb } from "./lib/supa.js";
-import { parseCookies, randomToken } from "./lib/session.js";
-import { resolveShareToken } from "./lib/share.js";
+import { sessionUserId, randomToken } from "./lib/session.js";
+import { authorizedShare } from "./lib/share.js";
 import { reportEmail, sendViaGmail, getBotSender } from "./lib/email.js";
 import { getValidToken } from "./lib/google.js";
 
@@ -16,16 +16,13 @@ async function ownerInfo(ownerId) {
 }
 
 async function authMeeting(req, meetingId, shareToken) {
-  const t = parseCookies(req).om_session;
-  if (t) {
-    const s = await sb(`sessions?token=eq.${encodeURIComponent(t)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-    if (s.length) {
-      const m = await sb(`meetings?id=eq.${encodeURIComponent(meetingId)}&user_id=eq.${s[0].user_id}&select=*,reports(*)`);
-      if (m.length) { const o = await ownerInfo(s[0].user_id); return { meeting: m[0], ownerId: s[0].user_id, ownerEmail: o.email, sharer: o.name || o.email || "Someone" }; }
-    }
+  const uid = await sessionUserId(req);
+  if (uid) {
+    const m = await sb(`meetings?id=eq.${encodeURIComponent(meetingId)}&user_id=eq.${uid}&select=*,reports(*)`);
+    if (m.length) { const o = await ownerInfo(uid); return { meeting: m[0], ownerId: uid, ownerEmail: o.email, sharer: o.name || o.email || "Someone", isOwner: true }; }
   }
   if (shareToken) {
-    const r = await resolveShareToken(shareToken);
+    const r = await authorizedShare(req, shareToken);
     if (r && r.role === "Editor" && r.meeting.id === meetingId) { const o = await ownerInfo(r.meeting.user_id); return { meeting: r.meeting, ownerId: r.meeting.user_id, ownerEmail: o.email, sharer: r.email || o.name || "A teammate" }; }
   }
   return null;
@@ -53,7 +50,7 @@ export default async function handler(req, res) {
     const title = m.title || "a meeting report";
     let whenText = "";
     if (m.start_time) { try { whenText = new Date(m.start_time).toLocaleString("en-US", { month: "long", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) {} }
-    const role = body.role === "Editor" ? "Editor" : "Viewer";
+    const role = a.isOwner && body.role === "Editor" ? "Editor" : "Viewer";
 
     // Ensure every recipient has a per-person share entry + token (idempotent), so the email
     // link carries their role. Persist once after building.
@@ -69,7 +66,7 @@ export default async function handler(req, res) {
     for (const email of to) {
       const e = entryFor(email);
       const viewUrl = APP + "?share=" + e.token;
-      const coverUrl = m.cover_url || (m.bot_id && m.capture_mode !== "inhouse_bot" ? APP + "api/recall/thumb?botId=" + encodeURIComponent(m.bot_id) + "&share=" + e.token : "");
+      const coverUrl = APP + "email-cover.png"; // Email clients cannot verify the recipient's private media session.
       const { subject, html, text } = reportEmail({
         title, whenText, summary: rep.summary || "", chapters: rep.chapters || [], actionItems: rep.action_items || [],
         viewUrl, coverUrl, sharerName: a.sharer, kind: "share", message: body.message || "",

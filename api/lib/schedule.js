@@ -5,10 +5,16 @@ import { recordingGate } from "./plan.js";
 import { recallBase, transcriptProvider, CAPTIONS_PROVIDER } from "./recall.js";
 import { listUpcomingEvents, annotateEvent } from "./google.js";
 import { stopOrchestratorJob } from "./orch.js";
+import { normalizeMeetingUrl } from "./meeting-url.js";
 import { OCTO_AVATAR_JPEG_B64 } from "./avatar.js";
 import { listCalendarEvents, scheduleBotForEvent, botIdFromEvent } from "./recall-calendar.js";
 
 const RECALL_BASE = recallBase();
+
+function deniedRecording(gate) {
+  return { error: gate.unavailable ? "recording_unavailable" : "recording_limit", status: gate.unavailable ? 503 : 402,
+    detail: gate.reason, limit: !gate.unavailable, plan: gate.plan, usedMin: gate.usedMin, capMin: gate.capMin };
+}
 
 function googleEventId(ev) {
   return ev.platform_id || (ev.raw && (ev.raw.id || ev.raw.iCalUID)) || ev.ical_uid || ev.id;
@@ -18,11 +24,14 @@ function googleEventId(ev) {
 // meeting that doesn't already have one. Used on connect (initial pass) and by the
 // calendar webhook (ongoing). Dedups on meeting_url; skips meetings that already ended.
 export async function syncRecallCalendar(userId, calendarId, { botName, sinceTs } = {}) {
+  const gate = await recordingGate(userId);
+  if (!gate.allow) return deniedRecording(gate);
   const events = await listCalendarEvents(calendarId, sinceTs);
   const now = Date.now();
   let scheduled = 0;
   for (const e of events) {
     if (e.is_deleted || !e.meeting_url) continue;
+    try { e.meeting_url = normalizeMeetingUrl(e.meeting_url); } catch { continue; }
     if (e.end_time && new Date(e.end_time).getTime() < now - 5 * 60000) continue; // already ended
     const gid = googleEventId(e);
     // Early dedup: one row per calendar event (also enforced atomically by a DB unique index).
@@ -72,8 +81,10 @@ async function createRecallBot(recallBody) {
 
 // Create a Recall bot (optionally scheduled via join_at) + a meetings row.
 // Dedups on calendar_event_id so we never double-book a calendar meeting.
-export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarEventId, botName }) {
+export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarEventId, botName, explicitRetry = false }) {
   if (!meetingUrl) return { skipped: "no url" };
+  try { meetingUrl = normalizeMeetingUrl(meetingUrl); }
+  catch (error) { return { error: "invalid_meeting_url", detail: error.message, status: 400 }; }
   const OWN = process.env.BOT_ORCHESTRATOR_URL; // set once the in-house bot is live -> use it instead of Recall
   if (!OWN && !process.env.RECALL_API_KEY) return { error: "RECALL_API_KEY missing" };
 
@@ -103,8 +114,11 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarE
       const cooledDown = Date.now() - lastSync > 12 * 60000;
       const timeChanged = evStart && m0.start_time && Math.abs(new Date(m0.start_time).getTime() - evStart.getTime()) > 120000;
       const urlChanged = meetingUrl && m0.meeting_url && meetingUrl !== m0.meeting_url;
+      // Automatic retries of access denials require an explicit user retry instead.
+      // Match the primary error code, not a code mentioned in another error's details.
+      const accessBlocked = /^(?:Error:\s*)?(?:POLICY_BLOCKED|AUTH_REQUIRED|MEETING_DENIED)(?:\s*:|$)/i.test(String(m0.error || "").trim());
       const rearm = OWN && (
-        (m0.status === "error" && (futureEv || (ongoingEv && (cooledDown || timeChanged)))) ||
+        (m0.status === "error" && (!accessBlocked || explicitRetry === true) && (futureEv || (ongoingEv && (cooledDown || timeChanged)))) ||
         ((m0.status === "scheduled" || m0.status === "joining") && windowOpen && (timeChanged || urlChanged)) ||
         (m0.status === "skipped" && /cancelled or declined/i.test(m0.error || "") && futureEv)
       );
@@ -117,7 +131,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarE
       if (rearm) {
         // PLAN GATE: Free tier gets a 60m meeting cap + a monthly recording budget; paid = 4h + unlimited.
         const gate = await recordingGate(userId);
-        if (!gate.allow) return { error: "recording_limit", limit: true, plan: gate.plan, usedMin: gate.usedMin, capMin: gate.capMin };
+        if (!gate.allow) return deniedRecording(gate);
         const schedOwn = futureEv;
         // start_time is ALWAYS the event's real start (never now()): overwriting it to now() made
         // timeChanged permanently true on the next sweep -> infinite re-arm loop for past events.
@@ -141,13 +155,13 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarE
   if (exUrl && exUrl.length) return { already: true, meeting: exUrl[0] };
 
   const joinDate = joinAt ? new Date(joinAt) : null;
+  const gate = await recordingGate(userId);
+  if (!gate.allow) return deniedRecording(gate);
 
   // ===== In-house bot path (own orchestrator). Falls through to Recall if not configured. =====
   if (OWN) {
     // PLAN GATE: Free tier gets a 60m meeting cap + a monthly recording budget; paid = 4h + unlimited.
-    // Fails open (recordingGate returns allow:true on any lookup error) so a paid user is never blocked.
-    const gate = await recordingGate(userId);
-    if (!gate.allow) return { error: "recording_limit", limit: true, plan: gate.plan, usedMin: gate.usedMin, capMin: gate.capMin };
+    // The shared gate above covers both in-house and Recall allocation paths.
     const scheduledOwn = joinDate && joinDate.getTime() > Date.now() + 30 * 1000;
     const botId = "own_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
     const m = await sb("meetings", {

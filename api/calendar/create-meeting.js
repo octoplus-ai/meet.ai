@@ -3,7 +3,7 @@
 // POST { title, start (ISO w/ offset), durationMin, attendees:[email], timeZone, description? }
 import crypto from "node:crypto";
 import { sb } from "../lib/supa.js";
-import { parseCookies } from "../lib/session.js";
+import { sessionUserId } from "../lib/session.js";
 import { getValidToken } from "../lib/google.js";
 import { scheduleBot } from "../lib/schedule.js";
 
@@ -13,10 +13,8 @@ export default async function handler(req, res) {
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
   res.setHeader("Cache-Control", "no-store");
   try {
-    const t = parseCookies(req).om_session;
-    const s = t ? await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`) : [];
-    if (!s.length) return res.status(401).json({ error: "not authenticated" });
-    const userId = s[0].user_id;
+    const userId = await sessionUserId(req);
+    if (!userId) return res.status(401).json({ error: "not authenticated" });
 
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const title = String(body.title || "").trim().slice(0, 200) || "Meeting";

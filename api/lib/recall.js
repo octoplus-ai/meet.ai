@@ -22,9 +22,12 @@ export function transcriptProvider() {
 // defaults to the meeting's caption language (often English), so this is a true last resort.
 export const CAPTIONS_PROVIDER = { meeting_captions: {} };
 
-export async function getBot(botId) {
-  const r = await fetch(`${RECALL_BASE}/api/v1/bot/${botId}/`, {
+export async function getBot(botId, { signal } = {}) {
+  const timeout = AbortSignal.timeout(15000);
+  const r = await fetch(`${RECALL_BASE}/api/v1/bot/${encodeURIComponent(botId)}/`, {
     headers: { Authorization: `Token ${process.env.RECALL_API_KEY}` },
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    redirect: "error",
   });
   if (!r.ok) return null;
   return r.json();

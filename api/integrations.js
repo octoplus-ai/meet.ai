@@ -1,12 +1,11 @@
 // Store per-user integration configs (webhook URLs / Notion token) for "Push to…".
 // Free + no paid service: Slack/Discord/Zapier incoming webhooks + Notion API token.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { sessionUserId } from "./lib/session.js";
+import { integrationConfig } from "./lib/integration-config.js";
 
 async function userId(req) {
-  const t = parseCookies(req).om_session;
-  const s = await sb(`sessions?token=eq.${encodeURIComponent(t || "")}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-  return s.length ? s[0].user_id : null;
+  return sessionUserId(req);
 }
 
 export default async function handler(req, res) {
@@ -26,9 +25,12 @@ export default async function handler(req, res) {
       const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
       const { target, config } = body;
       if (!target) return res.status(400).json({ error: "no target" });
+      let checked;
+      try { checked = integrationConfig(target, config); }
+      catch (e) { return res.status(400).json({ error: e.message }); }
       const u = await sb(`app_users?id=eq.${id}&select=integrations`);
       const ints = (u[0] && u[0].integrations) || {};
-      if (config === null) delete ints[target]; else ints[target] = config;
+      if (checked === null) delete ints[target]; else ints[target] = checked;
       await sb(`app_users?id=eq.${id}`, { method: "PATCH", body: { integrations: ints } });
       return res.status(200).json({ ok: true });
     }

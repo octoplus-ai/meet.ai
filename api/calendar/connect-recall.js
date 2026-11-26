@@ -2,7 +2,7 @@
 // auto-syncs events and our calendar webhook schedules notetaker bots in real time.
 // Also runs an initial sync so upcoming meetings get bots immediately on connect.
 import { sb } from "../lib/supa.js";
-import { parseCookies } from "../lib/session.js";
+import { sessionUserId } from "../lib/session.js";
 import { createRecallCalendar, getRecallCalendar } from "../lib/recall-calendar.js";
 import { syncRecallCalendar } from "../lib/schedule.js";
 
@@ -12,10 +12,8 @@ export default async function handler(req, res) {
     // KILL SWITCH: with the in-house bot active, Recall's calendar must never (re)connect.
     // The orchestrator sweeps /api/cron/auto-join every 5 min + arm-all covers app loads.
     if (process.env.BOT_ORCHESTRATOR_URL) return res.status(200).json({ ok: true, disabled: "inhouse_bot" });
-    const t = parseCookies(req).om_session;
-    const s = await sb(`sessions?token=eq.${encodeURIComponent(t || "")}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-    if (!s.length) return res.status(401).json({ error: "not authenticated" });
-    const uid = s[0].user_id;
+    const uid = await sessionUserId(req);
+    if (!uid) return res.status(401).json({ error: "not authenticated" });
 
     const u = (await sb(`app_users?id=eq.${uid}&select=recall_calendar_id,email,auto_join,notetaker_name`))[0] || {};
     if (u.auto_join === false) return res.status(200).json({ ok: true, autoJoin: false });

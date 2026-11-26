@@ -4,6 +4,10 @@
 // POST { secret, meetingId?|botId?, title?, meetingUrl?, durationMin?, recordingUrl?, turns:[{speaker,text,t}] }
 import { sb } from "../lib/supa.js";
 import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants } from "../lib/process.js";
+import { recordingManifest } from "../lib/recording-manifest.js";
+import { isOwnedMediaRef, isMediaDeleted } from "../lib/media.js";
+import { takeBudget } from "../lib/ai-budget.js";
+import { saveMediaReport } from "../lib/report-delivery.js";
 
 const enc = encodeURIComponent;
 
@@ -22,11 +26,35 @@ export default async function handler(req, res) {
     else if (body.meetingUrl) rows = await sb(`meetings?meeting_url=eq.${enc(body.meetingUrl)}&status=neq.done&select=*&order=created_at.desc&limit=1`);
     const meeting = rows[0];
     if (!meeting) return res.status(404).json({ error: "meeting not found" });
-    if (meeting.status === "done") return res.status(200).json({ ok: true, alreadyDone: true, meeting_id: meeting.id });
+    if (meeting.status === "skipped") return res.status(200).json({ ok: true, skipped: "meeting canceled" });
+    if (isMediaDeleted(meeting)) return res.status(409).json({ error: "meeting_deleted" });
+    if (meeting.status === "done" && body.mediaOnly !== true) return res.status(200).json({ ok: true, alreadyDone: true, meeting_id: meeting.id });
     const uid = meeting.user_id;
+    for (const [field, kind] of [["recordingUrl", "recording"], ["coverUrl", "cover"], ["pipUrl", "pip"]]) {
+      if (body[field] && !isOwnedMediaRef(meeting, kind, body[field])) return res.status(400).json({ error: "invalid_media_reference", field });
+    }
+
+    // Persist playable media before any paid/optional analysis. Never make access to
+    // an already-recorded meeting depend on the availability of the AI provider.
+    const media = recordingManifest(body);
+    const stageInfo = { ...(meeting.stage_info || {}), ...(body.stage && typeof body.stage === "object" ? body.stage : {}), media };
+    const mediaPatch = { stage_info: stageInfo, capture_mode: "inhouse_bot", status_synced_at: new Date().toISOString() };
+    if (body.recordingUrl) mediaPatch.recording_url = body.recordingUrl;
+    if (body.coverUrl) mediaPatch.cover_url = body.coverUrl;
+    if (Number.isFinite(body.durationMin) && body.durationMin > 0) mediaPatch.duration_min = body.durationMin;
+    await saveMediaReport(uid,meeting.id,null,mediaPatch);
+    if (body.mediaOnly === true) {
+      const reports = await sb(`reports?meeting_id=eq.${enc(meeting.id)}&select=coaching`);
+      if (reports?.[0]) await saveMediaReport(uid,meeting.id,{ coaching: { ...(reports[0].coaching || {}), ...media } });
+      return res.status(200).json({ ok: true, mediaOnly: true, meeting_id: meeting.id });
+    }
 
     const turns = Array.isArray(body.turns) ? body.turns : [];
     const text = turns.map((t) => `[${t.t || ""}] ${t.speaker || "Speaker"}: ${t.text || ""}`).join("\n").trim();
+    const existingReports = await sb(`reports?meeting_id=eq.${enc(meeting.id)}&select=*`);
+    const previous = existingReports?.[0];
+    const preserved = { coaching: { ...(previous?.coaching || {}), ...media }, ...(text ? { transcript: text } : {}) };
+    await saveMediaReport(uid,meeting.id,preserved);
     if (!text) {
       // No speech captured (empty/silent meeting). Still persist the recording + cover so the video
       // isn't lost, and mark the meeting done-but-empty rather than a hard error.
@@ -34,7 +62,7 @@ export default async function handler(req, res) {
       if (body.recordingUrl) p.recording_url = body.recordingUrl;
       if (body.coverUrl) p.cover_url = body.coverUrl;
       if (body.durationMin) p.duration_min = body.durationMin;
-      await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: p });
+      await saveMediaReport(uid,meeting.id,null,p);
       return res.status(200).json({ ok: false, skipped: "no transcript" });
     }
     const title = body.title || meeting.title || "Meeting";
@@ -53,9 +81,10 @@ export default async function handler(req, res) {
       ...(Array.isArray(meeting.participants) ? meeting.participants.filter((x) => typeof x === "string") : []),
     ])];
 
+    await takeBudget(uid, "report-analysis", 5);
     const ai = await analyzeTranscript(text, title, hintNames);
     if (!(ai.summary && ai.summary.trim())) {
-      await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: { status: "processing", status_synced_at: new Date().toISOString() } });
+      await saveMediaReport(uid,meeting.id,null,{ status: "processing", status_synced_at: new Date().toISOString() });
       return res.status(200).json({ ok: false, skipped: "analysis empty - retry" });
     }
 
@@ -135,23 +164,19 @@ export default async function handler(req, res) {
       meeting_id: meeting.id, user_id: uid,
       summary: ai.summary || "", action_items: ai.actionItems || [], next_steps: ai.nextSteps || [],
       key_questions: ai.keyQuestions || [], topics: ai.topics || [], chapters: ai.chapters || [],
-      highlights: ai.highlights || [], coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, speakerTimeline: Array.isArray(body.speakerTimeline) ? body.speakerTimeline.slice(0, 4000) : [], pipUrl: body.pipUrl || null, shareIntervals: Array.isArray(body.shareIntervals) ? body.shareIntervals.slice(0, 500) : [] }, participants,
+      highlights: ai.highlights || [], coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, ...media }, participants,
       sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",
       transcript: finalText, scores: { overall: sc.overall || 0, engagement: sc.engagement || 0, sentiment: sc.sentiment || 0, balance: sc.balance || 0, clarity: sc.clarity || 0, charisma: sc.charisma || 0 },
       read_score: sc.overall || 0, category: ai.category || null, report_version: ANALYSIS_VERSION,
     };
-    await sb(`reports?meeting_id=eq.${enc(meeting.id)}`, { method: "DELETE" });
-    // Unique meeting_id dedupes concurrent deliveries (worker retry + poll): losing the race is fine.
-    try { await sb("reports", { method: "POST", body: reportRow }); }
-    catch (e) { if (!/23505|duplicate/i.test(String(e.message || ""))) throw e; }
     const patch = { status: "done", end_time: new Date().toISOString(), status_synced_at: new Date().toISOString(), participants: participants.map((p) => p.name), capture_mode: "inhouse_bot" };
     // Queryable stage verification from the worker ({spotlight: true/false}): confirms the
     // active-speaker layout was applied for THIS recording without digging through fly logs.
-    if (body.stage && typeof body.stage === "object") { patch.stage_info = body.stage; console.log("stage verification for", meeting.id, JSON.stringify(body.stage)); }
+    patch.stage_info = stageInfo;
     if (body.durationMin) patch.duration_min = body.durationMin;
     if (body.recordingUrl) patch.recording_url = body.recordingUrl;
     if (body.coverUrl) patch.cover_url = body.coverUrl; // real frame extracted by the worker -> report + recap email thumbnail
-    await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: patch });
+    await saveMediaReport(uid,meeting.id,reportRow,patch);
 
     // Auto-recap email THE MOMENT the meeting ends (this path never sent it - only the Recall
     // pipeline did). Recipients: all attendees + owner if the owner's autoRecap pref is on (the
@@ -161,7 +186,7 @@ export default async function handler(req, res) {
 
     res.status(200).json({ ok: true, meeting_id: meeting.id });
   } catch (e) {
-    console.error("bot ingest error:", e && (e.stack || e.message || e));
-    res.status(500).json({ error: String(e.message || e) });
+    console.error("bot ingest failed", { meetingId: req.body?.meetingId, error: e?.name || "Error" });
+    res.status(500).json({ error: "ingest_failed", message: "No se pudo completar el análisis. La entrega puede reintentarse." });
   }
 }

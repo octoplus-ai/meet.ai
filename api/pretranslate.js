@@ -2,10 +2,9 @@
 // so subtitles are instant (already there) before the viewer turns them on.
 // POST { meetingId, lang, texts:[...], shareToken? }. Owner (session) or any valid share token.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
-import { resolveShareToken } from "./lib/share.js";
+import { AIError, parseBody, meetingAccess, requireGeneration, anthropic, rateLimit, sendAIError } from "./lib/ai.js";
 
-export const config = { maxDuration: 60 }; // DeepL/Haiku translation of many subtitle lines
+export const config = { maxDuration: 180 };
 
 const enc = encodeURIComponent;
 
@@ -16,22 +15,23 @@ async function deeplTranslate(texts, lang) {
   const target = DEEPL_MAP[lang];
   if (!DEEPL || !target) return null;
   const host = DEEPL.trim().endsWith(":fx") ? "https://api-free.deepl.com" : "https://api.deepl.com";
-  // Cost guard: only use DeepL while inside the FREE monthly allowance. Once it would exceed it
-  // (and start charging the card), fall back to Haiku - which is cheaper than DeepL's paid rate.
+  // Check the account allowance before translating; usage checks are not an atomic cost cap.
+  // The application's durable daily budget is enforced separately before either provider.
   try {
     const reqChars = texts.reduce((a, t) => a + String(t == null ? "" : t).length, 0);
-    const ur = await fetch(host + "/v2/usage", { headers: { Authorization: "DeepL-Auth-Key " + DEEPL } });
+    const ur = await fetch(host + "/v2/usage", { headers: { Authorization: "DeepL-Auth-Key " + DEEPL }, signal: AbortSignal.timeout(8000) });
+    if (!ur.ok) return null;
     if (ur.ok) {
       const u = await ur.json();
       const used = u.character_count || 0, limit = u.character_limit || 0;
       if (limit && used + reqChars > limit) return null; // would exceed free quota -> use Haiku instead
     }
-  } catch (e) { /* if the usage check fails, proceed; a 456 quota error below still falls back */ }
+  } catch (e) { return null; }
   const out = [];
   try {
     for (let i = 0; i < texts.length; i += 50) { // DeepL allows up to 50 text params per request
       const chunk = texts.slice(i, i + 50).map((t) => String(t == null ? "" : t));
-      const r = await fetch(host + "/v2/translate", { method: "POST", headers: { Authorization: "DeepL-Auth-Key " + DEEPL, "Content-Type": "application/json" }, body: JSON.stringify({ text: chunk, target_lang: target }) });
+      const r = await fetch(host + "/v2/translate", { method: "POST", headers: { Authorization: "DeepL-Auth-Key " + DEEPL, "Content-Type": "application/json" }, body: JSON.stringify({ text: chunk, target_lang: target }), signal: AbortSignal.timeout(15000) });
       if (!r.ok) return null;
       const d = await r.json();
       const tr = d && d.translations;
@@ -43,52 +43,51 @@ async function deeplTranslate(texts, lang) {
 }
 async function haikuTranslate(texts, lang) {
   const sys = `You are a professional subtitle (closed-caption) translator. Translate each string in the input JSON array into ${lang}. Keep the SAME number of items and the SAME order. Make it sound NATURAL, like movie subtitles a person reads - concise, spoken-style, well punctuated. NEVER use em dashes or en dashes (— –); use commas or periods instead. Keep each line short. Return ONLY a JSON array of strings, no commentary.`;
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: "claude-haiku-4-5-20251001", max_tokens: 8000, system: sys, messages: [{ role: "user", content: JSON.stringify(texts).slice(0, 120000) }] }),
-  }).then((x) => x.json());
-  const outT = (r && r.content && r.content[0] && r.content[0].text) || "";
-  try { const lines = JSON.parse(outT.slice(outT.indexOf("["), outT.lastIndexOf("]") + 1)); return Array.isArray(lines) && lines.length ? lines.map((x) => String(x == null ? "" : x).replace(/[—–]/g, "-")) : null; } catch (e) { return null; }
-}
-
-async function canAccess(req, meetingId, shareToken) {
-  const t = parseCookies(req).om_session;
-  if (t) {
-    const s = await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`);
-    if (s.length) { const m = await sb(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${s[0].user_id}&select=id`); if (m.length) return true; }
+  const chunks = [];
+  let chunk = [], size = 0;
+  for (const text of texts) {
+    if (chunk.length && (chunk.length >= 40 || size + text.length > 10000)) { chunks.push(chunk); chunk = []; size = 0; }
+    chunk.push(text); size += text.length;
   }
-  if (shareToken) {
-    const r = await resolveShareToken(shareToken);
-    if (r && r.meeting.id === meetingId) return true;
-    const m = await sb(`meetings?share_token=eq.${enc(shareToken)}&id=eq.${enc(meetingId)}&select=id`);
-    if (m.length) return true;
+  if (chunk.length) chunks.push(chunk);
+  const out = [];
+  for (let i = 0; i < chunks.length; i += 4) {
+    const group = await Promise.all(chunks.slice(i, i + 4).map(async (part) => {
+      const response = await anthropic({ model: "claude-haiku-4-5-20251001", max_tokens: 8000, system: sys, messages: [{ role: "user", content: JSON.stringify(part) }] });
+      const data = await response.json();
+      const text = data.content?.filter((b) => b.type === "text").map((b) => b.text).join("\n") || "";
+      let lines; try { lines = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1)); } catch { lines = null; }
+      if (!Array.isArray(lines) || lines.length !== part.length || lines.some((s) => typeof s !== "string")) throw new AIError(502, "translate_failed", "La traducción quedó incompleta. Volvé a intentar.");
+      return lines.map((s) => s.replace(/[—–]/g, "-"));
+    }));
+    out.push(...group.flat());
   }
-  return false;
+  return out;
 }
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+    const body = parseBody(req);
     const { meetingId, lang, texts } = body;
     if (!meetingId || !lang || !Array.isArray(texts) || !texts.length) return res.status(400).json({ error: "bad request" });
-    if (!(await canAccess(req, meetingId, body.shareToken))) return res.status(403).json({ error: "not authorized" });
+    if (!Object.hasOwn(DEEPL_MAP, lang) || texts.length > 3000 || texts.some((t) => typeof t !== "string" || t.length > 10000) || texts.reduce((n, t) => n + t.length, 0) > 250000) throw new AIError(400, "invalid_subtitles", "El idioma o el tamaño de los subtítulos no es válido.");
+    const access = await meetingAccess(req, body);
 
     const rep = await sb(`reports?meeting_id=eq.${enc(meetingId)}&select=subtitles`);
     const subs = (rep[0] && rep[0].subtitles && typeof rep[0].subtitles === "object") ? rep[0].subtitles : {};
     if (Array.isArray(subs[lang]) && subs[lang].length === texts.length) return res.status(200).json({ lang, lines: subs[lang], cached: true });
+    requireGeneration(access);
+    await rateLimit(access.ownerId, "translate", 10);
 
     // DeepL first (free/near-$0), Claude Haiku as fallback (same quality bar).
     let lines = await deeplTranslate(texts, lang);
     if (!lines) lines = await haikuTranslate(texts, lang);
-    if (!Array.isArray(lines) || !lines.length) return res.status(502).json({ error: "translate_failed" });
-    // Pad/trim to match the input length so indices stay aligned.
-    while (lines.length < texts.length) lines.push("");
-    lines = lines.slice(0, texts.length).map((x) => String(x == null ? "" : x).replace(/[—–]/g, "-"));
+    if (!Array.isArray(lines) || lines.length !== texts.length) throw new AIError(502, "translate_failed", "La traducción quedó incompleta. Volvé a intentar.");
     await sb(`reports?meeting_id=eq.${enc(meetingId)}`, { method: "PATCH", body: { subtitles: { ...subs, [lang]: lines } } });
     res.status(200).json({ lang, lines });
   } catch (e) {
-    res.status(500).json({ error: String(e.message || e) });
+    return sendAIError(res, e);
   }
 }

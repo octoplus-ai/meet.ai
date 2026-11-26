@@ -1,0 +1,27 @@
+diff --git a/api/auth/google/callback.js b/api/auth/google/callback.js
+--- a/api/auth/google/callback.js
++++ b/api/auth/google/callback.js
+@@ -102,13 +102,20 @@ export default async function handler(req, res) {
+       return res.end();
+     }
+ 
+-    // Upsert the user (free plan).
+-    const users = await sb("app_users?on_conflict=email", {
++    // Only new accounts start free. Signing in must not reset an existing plan.
++    await sb("app_users?on_conflict=email", {
+       method: "POST",
+-      prefer: "resolution=merge-duplicates,return=representation",
++      prefer: "resolution=ignore-duplicates",
+       body: { email: ui.email.toLowerCase(), name: ui.name, picture: ui.picture, plan: "free" },
+     });
++    // Refresh the Google profile without touching billing or quota fields.
++    const users = await sb(`app_users?email=eq.${encodeURIComponent(ui.email.toLowerCase())}`, {
++      method: "PATCH",
++      prefer: "return=representation",
++      body: { name: ui.name, picture: ui.picture },
++    });
+     const user = users[0];
++    if (!user?.id) throw new Error("Could not load the signed-in user");
+ 
+     // Store/refresh the OAuth tokens. Only write refresh_token when Google actually returns
+     // one - a re-consent that omits it must NOT null out the previously stored refresh_token.

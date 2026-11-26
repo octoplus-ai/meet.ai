@@ -1,7 +1,7 @@
 // Returns the user's upcoming Google Calendar events (real data).
 // Refreshes the access token if expired.
 import { sb } from "../lib/supa.js";
-import { parseCookies } from "../lib/session.js";
+import { sessionUserId } from "../lib/session.js";
 
 async function getToken(userId) {
   const r = await sb(`oauth_tokens?user_id=eq.${userId}&provider=eq.google&select=*`);
@@ -10,11 +10,8 @@ async function getToken(userId) {
 
 export default async function handler(req, res) {
   try {
-    const t = parseCookies(req).om_session;
-    if (!t) return res.status(401).json({ error: "not authenticated" });
-    const s = await sb(`sessions?token=eq.${encodeURIComponent(t)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-    if (!s.length) return res.status(401).json({ error: "no session" });
-    const userId = s[0].user_id;
+    const userId = await sessionUserId(req);
+    if (!userId) return res.status(401).json({ error: "not authenticated" });
 
     let tk = await getToken(userId);
     if (!tk) return res.status(400).json({ error: "no google token" });

@@ -3,7 +3,7 @@
 // POST /api/event-bot { eventId, enable: true|false } -> arm / disarm the bot for that single event
 // Auth: OctoMeet session token (Authorization: Bearer <token>) or om_session cookie.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { sessionUserId } from "./lib/session.js";
 import { listUpcomingEvents } from "./lib/google.js";
 import { scheduleBot } from "./lib/schedule.js";
 import { ensureShareToken } from "./lib/share.js";
@@ -14,12 +14,7 @@ const APP = (process.env.APP_URL || "https://meet.octoplusteam.com").replace(/\/
 const TOGGLABLE = new Set(["scheduled", "joining", "skipped", "error"]); // done/processing = already recorded, leave alone
 
 async function sessionUser(req, body) {
-  const auth = req.headers.authorization || "";
-  const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : null;
-  const t = bearer || (body && body.token) || parseCookies(req).om_session;
-  if (!t) return null;
-  const s = await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`);
-  return s.length ? s[0].user_id : null;
+  return sessionUserId(req, { allowBearer: true, token: body?.token });
 }
 
 // Latest meetings row linked to this calendar event (the DB enforces one per event, but be safe).
@@ -130,6 +125,7 @@ export default async function handler(req, res) {
       meetingUrl, title: (ev && ev.title) || (m && m.title) || "Meeting",
       joinAt: (ev && ev.start) || (m && m.start_time) || null, calendarEventId: eventId,
       botName: (users[0] && users[0].notetaker_name) || "OctoMeet AI",
+      explicitRetry: true,
     });
     return res.status(200).json({ ok: !!(r.ok || r.already), enabled: true, detail: r.error || undefined });
   } catch (e) {

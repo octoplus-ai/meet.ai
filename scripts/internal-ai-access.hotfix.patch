@@ -1,0 +1,441 @@
+diff --git a/api/auth/google/callback.js b/api/auth/google/callback.js
+index a63834a..87bafe1 100644
+--- a/api/auth/google/callback.js
++++ b/api/auth/google/callback.js
+@@ -84,19 +84,27 @@ export default async function handler(req, res) {
+       headers: { Authorization: `Bearer ${tok.access_token}` },
+     }).then((r) => r.json());
+ 
+-    console.log("OAuth login attempt for:", ui.email);
++    if (ui.email_verified !== true) throw new Error("Google email is not verified");
++    console.log("OAuth login attempt for:", ui.email);
+     if (!ALLOWLIST.includes((ui.email || "").toLowerCase())) {
+       res.writeHead(302, { Location: "/?auth_error=" + encodeURIComponent(`Acceso limitado al usuario de prueba. Entraste con ${ui.email || "?"}; usá santiago@octoplusteam.com.`) });
+       return res.end();
+     }
+ 
+-    // Upsert the user (free plan).
+-    const users = await sb("app_users?on_conflict=email", {
+-      method: "POST",
+-      prefer: "resolution=merge-duplicates,return=representation",
+-      body: { email: ui.email.toLowerCase(), name: ui.name, picture: ui.picture, plan: "free" },
+-    });
+-    const user = users[0];
++    // Only new accounts start free. Signing in must not reset an existing plan.
++    await sb("app_users?on_conflict=email", {
++      method: "POST",
++      prefer: "resolution=ignore-duplicates",
++      body: { email: ui.email.toLowerCase(), name: ui.name, picture: ui.picture, plan: "free" },
++    });
++    // Refresh the Google profile without touching billing or quota fields.
++    const users = await sb(`app_users?email=eq.${encodeURIComponent(ui.email.toLowerCase())}`, {
++      method: "PATCH",
++      prefer: "return=representation",
++      body: { name: ui.name, picture: ui.picture },
++    });
++    const user = users[0];
++    if (!user?.id) throw new Error("Could not load the signed-in user");
+ 
+     // Store/refresh the OAuth tokens. Only write refresh_token when Google actually returns
+     // one - a re-consent that omits it must NOT null out the previously stored refresh_token.
+diff --git a/api/lib/plan.js b/api/lib/plan.js
+index 3a44632..18c1df4 100644
+--- a/api/lib/plan.js
++++ b/api/lib/plan.js
+@@ -3,7 +3,8 @@
+ // costs real money or is a paid feature reads its cap/flag from here, so pricing changes live in one
+ // place. Design rule: gates FAIL OPEN (never block on a lookup error) - a rare over-limit is far
+ // cheaper than blocking a paying customer mid-meeting.
+-import { sb } from "./supa.js";
++import { sb } from "./supa.js";
++import { effectivePlanForUser } from "./internal-plan.js";
+ 
+ const enc = encodeURIComponent;
+ const INF = Infinity;
+@@ -35,8 +36,8 @@ export function hasFeature(plan, feat) { return !!limitsForPlan(plan).features[f
+ // (treat null as "don't gate"). A successful lookup with no plan yields "free".
+ export async function getPlan(userId) {
+   try {
+-    const u = await sb(`app_users?id=eq.${enc(userId)}&select=plan`);
+-    return planKey(u && u[0] ? u[0].plan : "free");
++    const u = await sb(`app_users?id=eq.${enc(userId)}&select=id,email,plan`);
++    return planKey(u && u[0] ? effectivePlanForUser(u[0]) : "free");
+   } catch (e) { return null; }
+ }
+ 
+diff --git a/api/lib/limits.js b/api/lib/limits.js
+index a0df536..cecfa8f 100644
+--- a/api/lib/limits.js
++++ b/api/lib/limits.js
+@@ -4,7 +4,8 @@
+ // (no cache, or explicit regenerate) counts against the cap.
+ import crypto from "node:crypto";
+ import { sb } from "./supa.js";
+-import { PLANS, planKey } from "./plan.js";
++import { PLANS, planKey } from "./plan.js";
++import { effectivePlanForUser } from "./internal-plan.js";
+ 
+ const enc = encodeURIComponent;
+ const monthKey = () => new Date().toISOString().slice(0, 7); // "YYYY-MM"
+@@ -36,8 +37,8 @@ export async function saveArtifact(userId, kind, akey, payload, meta) {
+ // blocked and each paid tier gets its own allowance. Reads plan + usage in ONE query.
+ export async function consumeQuota(userId, kind) {
+   try {
+-    const u = (await sb(`app_users?id=eq.${enc(userId)}&select=plan,usage`))[0] || {};
+-    const cap = (PLANS[planKey(u.plan)] || PLANS.free)[kind];
++    const u = (await sb(`app_users?id=eq.${enc(userId)}&select=id,email,plan,usage`))[0] || {};
++    const cap = (PLANS[planKey(effectivePlanForUser(u))] || PLANS.free)[kind];
+     if (cap == null) return { ok: true };        // unknown kind -> not a metered generation
+     if (cap === Infinity) return { ok: true, cap }; // unlimited tier -> never track/block
+     const usage = (u.usage && typeof u.usage === "object") ? u.usage : {};
+diff --git a/api/lib/session.js b/api/lib/session.js
+index f46cf15..828907d 100644
+--- a/api/lib/session.js
++++ b/api/lib/session.js
+@@ -1,5 +1,6 @@
+ // Cookie + session helpers (no deps).
+-import { sb } from "./supa.js";
++import { sb } from "./supa.js";
++import { effectivePlanForUser } from "./internal-plan.js";
+ 
+ export function parseCookies(req) {
+   const h = req.headers.cookie || "";
+@@ -22,5 +23,5 @@ export async function currentUser(req) {
+   const s = await sb(`sessions?token=eq.${encodeURIComponent(t)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
+   if (!s.length) return null;
+   const u = await sb(`app_users?id=eq.${s[0].user_id}&select=*`);
+-  return u[0] || null;
++  return u[0] ? { ...u[0], plan: effectivePlanForUser(u[0]) } : null;
+ }
+diff --git a/api/lib/internal-plan.js b/api/lib/internal-plan.js
+new file mode 100644
+index 0000000..7be9944
+--- /dev/null
++++ b/api/lib/internal-plan.js
+@@ -0,0 +1,13 @@
++// Server-only entitlement projection. Call only with an authenticated/stored user row,
++// never request-body identity. This grants no login access and never updates billing data.
++export function isInternalAccount(user) {
++  if (typeof user?.id !== "string" || !user.id.trim() || typeof user.email !== "string") return false;
++  const email = user.email.trim().toLowerCase();
++  if (!email) return false;
++  return String(process.env.APP_INTERNAL_EMAILS || "").split(",")
++    .map((entry) => entry.trim().toLowerCase()).filter(Boolean).includes(email);
++}
++
++export function effectivePlanForUser(user) {
++  return isInternalAccount(user) ? "enterprise" : user?.plan;
++}
+diff --git a/api/document.js b/api/document.js
+index ea618dd..0df5005 100644
+--- a/api/document.js
++++ b/api/document.js
+@@ -87,11 +87,16 @@ export default async function handler(req, res) {
+     // Charge quota + cache to the meeting OWNER even on the share-token path, and let ONLY the
+     // signed-in owner force a regenerate - otherwise a share link allows unbounded paid AI spend.
+     const acct = ownerId || (m && m.user_id) || null;
+-    if (acct && !(ownerId && body.regenerate)) {
+-      const a = await getArtifact(acct, "doc", akey);
+-      if (a) return res.status(200).json({ doc: a.payload, meta: a.meta || {}, cached: true });
+-    }
+-    if (acct) {
++    if (acct && !(ownerId && body.regenerate)) {
++      const a = await getArtifact(acct, "doc", akey);
++      if (a) return res.status(200).json({ doc: a.payload, meta: a.meta || {}, cached: true });
++    }
++    // Shared links may read an existing artifact, never spend the owner's allowance.
++    // A signed-in collaborator is not necessarily the owner of the shared meeting.
++    const ownsAll = ownerId && mtgs.every((meeting) => meeting.user_id === ownerId)
++      && (!Array.isArray(body.meetingIds) || body.meetingIds.every((id) => mtgs.some((meeting) => meeting.id === id)));
++    if (!ownsAll) return res.status(403).json({ error: "owner_required" });
++    if (acct) {
+       const q = await consumeQuota(acct, "doc");
+       if (!q.ok) return res.status(429).json({ error: "limit", kind: "doc" });
+     }
+diff --git a/api/slides.js b/api/slides.js
+index fdc1d5f..b3058be 100644
+--- a/api/slides.js
++++ b/api/slides.js
+@@ -124,11 +124,15 @@ export default async function handler(req, res) {
+ 
+     // Saved-artifact cache + hidden monthly cap (owner session only).
+     const akey = artifactKey(mtgs.map((x) => x.id));
+-    if (acct && !(ownerId && body.regenerate)) {
+-      const a = await getArtifact(acct, kind, akey);
+-      if (a && a.payload && a.payload.deck) return res.status(200).json({ deck: a.payload.deck, genImages: a.payload.genImages || [], themeId: (a.meta && a.meta.themeId) || themeId, meta: a.meta || {}, cached: true });
+-    }
+-    if (acct) {
++    if (acct && !(ownerId && body.regenerate)) {
++      const a = await getArtifact(acct, kind, akey);
++      if (a && a.payload && a.payload.deck) return res.status(200).json({ deck: a.payload.deck, genImages: a.payload.genImages || [], themeId: (a.meta && a.meta.themeId) || themeId, meta: a.meta || {}, cached: true });
++    }
++    // Reading a saved deck via a share link does not grant paid generation access.
++    const ownsAll = ownerId && mtgs.every((meeting) => meeting.user_id === ownerId)
++      && (!Array.isArray(body.meetingIds) || body.meetingIds.every((id) => mtgs.some((meeting) => meeting.id === id)));
++    if (!ownsAll) return res.status(403).json({ error: "owner_required" });
++    if (acct) {
+       const q = await consumeQuota(acct, kind);
+       if (!q.ok) return res.status(429).json({ error: "limit", kind });
+     }
+diff --git a/tests/internal-access-hotfix.test.js b/tests/internal-access-hotfix.test.js
+new file mode 100644
+index 0000000..a775e5e
+--- /dev/null
++++ b/tests/internal-access-hotfix.test.js
+@@ -0,0 +1,149 @@
++// Run with: node --test tests/internal-access-hotfix.test.js
++// All database and OAuth calls are mocked; no environment credentials are read.
++import fs from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import path from 'node:path';
++import vm from 'node:vm';
++import assert from 'node:assert/strict';
++
++const root = fileURLToPath(new URL('../', import.meta.url));
++const source = file => fs.readFileSync(path.join(root, file), 'utf8')
++  .replace(/^import .*;\r?\n/gm, '').replace(/export default /g, '')
++  .replace(/export (?=(async )?function|const)/g, '');
++let count = 0;
++const pass = label => { count++; console.log(`PASS ${label}`); };
++const env = { APP_INTERNAL_EMAILS: ' SANTIAGO@OCTOPLUSTEAM.COM , other@octoplusteam.com ' };
++const helper = vm.createContext({ process: { env } });
++vm.runInContext(source('api/lib/internal-plan.js'), helper);
++const effectivePlanForUser = helper.effectivePlanForUser;
++
++for (const [label, user, expected] of [
++  ['internal identity', { id: 'u', email: 'santiago@octoplusteam.com', plan: 'free' }, 'enterprise'],
++  ['normalization', { id: 'u', email: ' SANTIAGO@OCTOPLUSTEAM.COM ', plan: 'free' }, 'enterprise'],
++  ['other free account', { id: 'u', email: 'other@example.com', plan: 'free' }, 'free'],
++  ['other paid account', { id: 'u', email: 'other@example.com', plan: 'pro' }, 'pro'],
++  ['email suffix forgery', { id: 'u', email: 'santiago@octoplusteam.com.evil.test', plan: 'free' }, 'free'],
++  ['email prefix forgery', { id: 'u', email: 'evilsantiago@octoplusteam.com', plan: 'free' }, 'free'],
++  ['missing stored id', { email: 'santiago@octoplusteam.com', plan: 'free' }, 'free'],
++  ['blank stored id', { id: ' ', email: 'santiago@octoplusteam.com', plan: 'free' }, 'free'],
++  ['non-string email', { id: 'u', email: ['santiago@octoplusteam.com'], plan: 'free' }, 'free'],
++  ['absent identity', null, undefined],
++]) {
++  assert.equal(effectivePlanForUser(user), expected);
++  pass(label);
++}
++env.APP_INTERNAL_EMAILS = '';
++assert.equal(effectivePlanForUser({ id: 'u', email: 'santiago@octoplusteam.com', plan: 'free' }), 'free');
++pass('empty configuration grants no privileges');
++env.APP_INTERNAL_EMAILS = 'santiago@octoplusteam.com';
++
++let row = { id: 'u', email: 'santiago@octoplusteam.com', plan: 'free', usage: {} };
++const plan = vm.createContext({ encodeURIComponent, Date, effectivePlanForUser,
++  sb: async query => { assert.match(query, /select=id,email,plan$/); return row ? [row] : []; },
++});
++vm.runInContext(source('api/lib/plan.js'), plan);
++let writes = 0;
++const limits = vm.createContext({ encodeURIComponent, Date, effectivePlanForUser,
++  PLANS: vm.runInContext('PLANS', plan), planKey: plan.planKey,
++  sb: async (query, options = {}) => {
++    if (options.method === 'PATCH') { writes++; row.usage = options.body.usage; return null; }
++    assert.match(query, /select=id,email,plan,usage$/);
++    return row ? [row] : [];
++  },
++});
++vm.runInContext(source('api/lib/limits.js'), limits);
++const session = vm.createContext({ encodeURIComponent, decodeURIComponent, Date, effectivePlanForUser,
++  sb: async query => query.startsWith('sessions?') ? [{ user_id: 'u' }] : row ? [row] : [],
++});
++vm.runInContext(source('api/lib/session.js'), session);
++
++assert.equal(await plan.getPlan('u'), 'enterprise');
++pass('getPlan uses the stored internal identity');
++for (const kind of ['doc', 'deck', 'deck_img']) {
++  const quota = await limits.consumeQuota('u', kind);
++  assert.equal(quota.ok, true);
++  assert.equal(quota.cap, Infinity);
++}
++assert.equal(writes, 0);
++pass('internal AI quotas require no billing/usage write');
++const projected = await session.currentUser({ headers: { cookie: 'om_session=valid' } });
++assert.equal(projected.plan, 'enterprise');
++assert.equal(row.plan, 'free');
++pass('existing session projects effective plan without changing stored plan');
++row = { id: 'u', email: 'ordinary@example.com', plan: 'free', usage: {} };
++assert.equal(await plan.getPlan('u'), 'free');
++assert.equal((await limits.consumeQuota('u', 'doc')).ok, false);
++pass('ordinary Free account remains blocked');
++const spoofed = await session.currentUser({
++  headers: { cookie: 'om_session=valid', 'x-email': 'santiago@octoplusteam.com' },
++  body: { email: 'santiago@octoplusteam.com', plan: 'enterprise' },
++});
++assert.equal(spoofed.plan, 'free');
++pass('request-body and header cannot spoof account identity');
++assert.equal(await session.currentUser({ headers: {}, body: { email: 'santiago@octoplusteam.com' } }), null);
++pass('body identity does not create a session');
++row = { id: 'u', email: 'ordinary@example.com', plan: 'pro', usage: {} };
++const paid = await limits.consumeQuota('u', 'doc');
++assert.equal(paid.ok, true);
++assert.equal(paid.cap, 40);
++assert.equal(paid.used, 1);
++assert.equal(writes, 1);
++pass('ordinary paid account retains normal metering');
++row = null;
++assert.equal(await plan.getPlan('missing'), 'free');
++pass('missing database record does not gain privileges');
++
++async function oauth(storedPlan, verified, concurrent = false) {
++  const usage = { '2026-10': { doc: 9 } };
++  let stored = storedPlan && !concurrent
++    ? { id: 'u', email: 'santiago@octoplusteam.com', plan: storedPlan, usage, stripe_customer_id: 'customer' } : null;
++  const calls = [];
++  const callback = vm.createContext({ URL, URLSearchParams, Date, encodeURIComponent,
++    process: { env: { GOOGLE_CLIENT_SECRET: 'mock', SUPABASE_SERVICE_ROLE_KEY: 'mock' } },
++    console: { log() {}, error() {} }, randomToken: () => 'mock-session',
++    fetch: async url => ({ json: async () => url.includes('/token') ? { access_token: 'mock-token' }
++      : { email: 'SANTIAGO@OCTOPLUSTEAM.COM', email_verified: verified, name: 'New name', picture: 'new-photo' } }),
++    sb: async (query, options = {}) => {
++      calls.push(query);
++      if (query === 'app_users?on_conflict=email') {
++        assert.equal(options.prefer, 'resolution=ignore-duplicates');
++        if (concurrent) stored = { id: 'u', email: options.body.email, plan: storedPlan, usage, stripe_customer_id: 'customer' };
++        if (!stored) stored = { id: 'u', ...options.body };
++        return null;
++      }
++      if (query.startsWith('app_users?email=eq.')) {
++        assert.deepEqual(Object.keys(options.body).sort(), ['name', 'picture']);
++        stored = { ...stored, ...options.body };
++        return [stored];
++      }
++      return null;
++    },
++  });
++  vm.runInContext(source('api/auth/google/callback.js'), callback);
++  let location;
++  await callback.handler({ url: '/api/auth/google/callback?code=mock-code' }, {
++    setHeader() {}, writeHead(status, headers) { assert.equal(status, 302); location = headers.Location; }, end() {},
++  });
++  if (verified !== true) {
++    assert.match(location, /auth_error=/);
++    assert.equal(calls.length, 0);
++    return;
++  }
++  assert.equal(location, '/');
++  assert.equal(stored.plan, storedPlan || 'free');
++  if (storedPlan) { assert.deepEqual(stored.usage, usage); assert.equal(stored.stripe_customer_id, 'customer'); }
++  assert.equal(calls.filter(query => query === 'sessions').length, 1);
++}
++for (const existing of ['starter', 'pro', 'business', 'internal']) {
++  await oauth(existing, true);
++  pass(`OAuth preserves ${existing} plan, usage, and billing`);
++}
++await oauth(null, true);
++pass('OAuth new account starts Free');
++await oauth('pro', true, true);
++pass('OAuth preserves concurrent paid-account creation');
++for (const invalid of [false, undefined, 'true']) {
++  await oauth('pro', invalid);
++  pass(`OAuth rejects unverified identity (${String(invalid)}) before any write`);
++}
++console.log(`${count} isolated hotfix checks passed; no real provider or database requests.`);
+diff --git a/tests/internal-owner-hotfix.test.js b/tests/internal-owner-hotfix.test.js
+new file mode 100644
+index 0000000..d9a8f2a
+--- /dev/null
++++ b/tests/internal-owner-hotfix.test.js
+@@ -0,0 +1,101 @@
++// Isolated hotfix integration tests. Every fetch is mocked, including DB and providers.
++// Run with: node --test tests/internal-owner-hotfix.test.js
++import test from "node:test";
++import assert from "node:assert/strict";
++import path from "node:path";
++import { pathToFileURL, fileURLToPath } from "node:url";
++
++const root = fileURLToPath(new URL("../", import.meta.url));
++Object.assign(process.env, {
++  SUPABASE_URL: "https://hotfix-db.test", SUPABASE_SERVICE_ROLE_KEY: "mock-only",
++  ANTHROPIC_API_KEY: "mock-only", OPENAI_API_KEY: "",
++  APP_INTERNAL_EMAILS: "santiago@octoplusteam.com",
++});
++const { default: document } = await import(pathToFileURL(path.join(root, "api/document.js")));
++const { default: slides } = await import(pathToFileURL(path.join(root, "api/slides.js")));
++const OWNER = "owner-fixture", FOREIGN = "other-fixture", SHARE = "a".repeat(48);
++const MEETING = { id: "meeting-fixture", user_id: OWNER, title: "Synthetic meeting", shares: [{ token: SHARE, email: "viewer@example.test", role: "Viewer" }], reports: [{ transcript: "Synthetic transcript only" }] };
++const json = (data) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
++const response = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
++
++function mockNetwork(t, { sessionUid = null, cached = false } = {}) {
++  const counts = { provider: 0, quotaLookup: 0, quotaWrite: 0 };
++  t.mock.method(globalThis, "fetch", async (input, options = {}) => {
++    const url = new URL(input);
++    if (url.hostname === "hotfix-db.test") {
++      if (url.pathname.endsWith("/sessions")) return json(sessionUid ? [{ user_id: sessionUid }] : []);
++      if (url.pathname.endsWith("/meetings")) {
++        const ownerFilter = url.searchParams.get("user_id"), idFilter = url.searchParams.get("id");
++        if (ownerFilter && ownerFilter !== `eq.${OWNER}`) return json([]);
++        if (idFilter?.startsWith("eq.") && idFilter !== `eq.${MEETING.id}`) return json([]);
++        return json([MEETING]);
++      }
++      if (url.pathname.endsWith("/app_users")) {
++        if (options.method === "PATCH") { counts.quotaWrite++; return json([]); }
++        counts.quotaLookup++;
++        const uid = url.searchParams.get("id")?.slice(3);
++        return json([{ id: uid, email: uid === OWNER ? "santiago@octoplusteam.com" : "other@example.test", plan: "free", usage: {} }]);
++      }
++      if (url.pathname.endsWith("/artifacts")) return json(cached && (!options.method || options.method === "GET") ? [{ payload: { title: "Saved synthetic", deck: { title: "Saved deck", slides: [] } }, meta: {} }] : []);
++      throw new Error("Unexpected mocked DB route");
++    }
++    if (url.hostname === "api.anthropic.com") {
++      counts.provider++;
++      return json({ content: [{ text: JSON.stringify({ title: "Synthetic result", sections: [], slides: [] }) }] });
++    }
++    throw new Error("External network disabled for isolated hotfix tests");
++  });
++  return counts;
++}
++
++for (const [name, handler] of [["document", document], ["slides", slides]]) {
++  test(`${name}: anonymous internal-owner share cannot generate or regenerate`, async (t) => {
++    const counts = mockNetwork(t);
++    for (const regenerate of [false, true]) {
++      const res = response();
++      await handler({ method: "POST", headers: {}, body: { shareToken: SHARE, regenerate, plan: "enterprise", email: "santiago@octoplusteam.com", userId: OWNER } }, res);
++      assert.equal(res.statusCode, 403);
++      assert.equal(res.body.error, "owner_required");
++    }
++    assert.deepEqual(counts, { provider: 0, quotaLookup: 0, quotaWrite: 0 });
++  });
++  test(`${name}: signed-in foreign user cannot spend internal-owner quota via a share`, async (t) => {
++    const counts = mockNetwork(t, { sessionUid: FOREIGN });
++    const res = response();
++    await handler({ method: "POST", headers: { cookie: "om_session=foreign-fixture" }, body: { meetingId: MEETING.id, shareToken: SHARE, regenerate: true } }, res);
++    assert.equal(res.statusCode, 403);
++    assert.deepEqual(counts, { provider: 0, quotaLookup: 0, quotaWrite: 0 });
++  });
++  test(`${name}: an expired owner session plus a share remains unauthorized to generate`, async (t) => {
++    const counts = mockNetwork(t);
++    const res = response();
++    await handler({ method: "POST", headers: { cookie: "om_session=expired-fixture" }, body: { meetingId: MEETING.id, shareToken: SHARE } }, res);
++    assert.equal(res.statusCode, 403);
++    assert.deepEqual(counts, { provider: 0, quotaLookup: 0, quotaWrite: 0 });
++  });
++  test(`${name}: authenticated real owner can generate and regenerate with internal entitlement`, async (t) => {
++    const counts = mockNetwork(t, { sessionUid: OWNER });
++    for (const regenerate of [false, true]) {
++      const res = response();
++      await handler({ method: "POST", headers: { cookie: "om_session=owner-fixture" }, body: { meetingId: MEETING.id, regenerate } }, res);
++      assert.equal(res.statusCode, 200);
++      assert.equal(res.body.cached, false);
++    }
++    assert.deepEqual(counts, { provider: 2, quotaLookup: 2, quotaWrite: 0 });
++  });
++  test(`${name}: partially owned multi-meeting selection cannot silently spend quota`, async (t) => {
++    const counts = mockNetwork(t, { sessionUid: OWNER });
++    const res = response();
++    await handler({ method: "POST", headers: { cookie: "om_session=owner-fixture" }, body: { meetingIds: [MEETING.id, "foreign-meeting-fixture"] } }, res);
++    assert.equal(res.statusCode, 403);
++    assert.deepEqual(counts, { provider: 0, quotaLookup: 0, quotaWrite: 0 });
++  });
++  test(`${name}: prior shared cache reads remain available without generation`, async (t) => {
++    const counts = mockNetwork(t, { cached: true });
++    const res = response();
++    await handler({ method: "POST", headers: {}, body: { shareToken: SHARE } }, res);
++    assert.equal(res.statusCode, 200);
++    assert.equal(res.body.cached, true);
++    assert.deepEqual(counts, { provider: 0, quotaLookup: 0, quotaWrite: 0 });
++  });
++}

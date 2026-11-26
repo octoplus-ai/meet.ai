@@ -14,6 +14,7 @@ export async function sb(path, { method = "GET", body, prefer } = {}) {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
   });
   const txt = await res.text();
   let data;

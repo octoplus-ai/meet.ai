@@ -1,55 +1,15 @@
 // Generate a polished, well-structured "smart document" of a meeting (AI-built like Gamma, but
 // as a rich text doc). Returns a structured JSON the front-end renders to PDF + Word.
-import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
-import { resolveShareToken } from "./lib/share.js";
-import { artifactKey, getArtifact, saveArtifact, consumeQuota } from "./lib/limits.js";
+import { artifactKey, getArtifact, saveArtifact, consumeQuota, releaseQuota } from "./lib/limits.js";
+import { AI_MODEL, AIError, parseBody, meetingAccess, requireGeneration, anthropic, rateLimit, sendAIError } from "./lib/ai.js";
 import { extractJson } from "./lib/aijson.js";
 import { noDashes } from "./lib/nodash.js";
 import { CLASSIFY_INTRO, DOC_GUIDANCE } from "./lib/meetingType.js";
+import { validDocument } from "./lib/ai-output.js";
 
 // The Claude call that builds the doc can run ~15-25s; without this it would hit the
 // platform's short default timeout and the generation would fail mid-flight.
 export const config = { maxDuration: 60 };
-
-const MODEL = "claude-sonnet-4-6";
-const enc = encodeURIComponent;
-
-async function sessionUser(req) {
-  const t = parseCookies(req).om_session;
-  if (!t) return null;
-  const s = await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`);
-  return s.length ? s[0].user_id : null;
-}
-
-async function loadMeeting(req, body, ownerId) {
-  // Owner session (ownerId already resolved once by the caller - no second session lookup)
-  if (ownerId && body.meetingId) {
-    const m = await sb(`meetings?id=eq.${enc(body.meetingId)}&user_id=eq.${ownerId}&select=*,reports(*)`);
-    if (m.length) return m[0];
-  }
-  // Shared viewer/editor token
-  if (body.shareToken) {
-    const r = await resolveShareToken(body.shareToken);
-    if (r && r.meeting) {
-      const m = await sb(`meetings?id=eq.${enc(r.meeting.id)}&select=*,reports(*)`);
-      if (m.length) return m[0];
-    }
-  }
-  return null;
-}
-
-// Returns an array of owned meetings (1 for the single path, many for multi-select).
-async function loadMeetings(req, body, ownerId) {
-  if (Array.isArray(body.meetingIds) && body.meetingIds.length) {
-    if (!ownerId) return [];
-    const ids = body.meetingIds.filter((x) => typeof x === "string").slice(0, 12).map(enc).join(",");
-    if (!ids) return [];
-    return (await sb(`meetings?id=in.(${ids})&user_id=eq.${ownerId}&select=*,reports(*)`)) || [];
-  }
-  const one = await loadMeeting(req, body, ownerId);
-  return one ? [one] : [];
-}
 
 function meetingSection(m, per) {
   const r = (Array.isArray(m.reports) ? m.reports[0] : m.reports) || {};
@@ -69,32 +29,31 @@ function meetingSection(m, per) {
 }
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
+  let quota, saved = false;
   try {
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) return res.status(500).json({ error: "ANTHROPIC_API_KEY not set" });
-    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    // Resolve the session -> owner id ONCE and reuse it for both the meeting load and the
-    // artifact-cache/quota checks below (previously this session row was queried twice, serially).
-    const ownerId = await sessionUser(req);
-    const mtgs = await loadMeetings(req, body, ownerId);
-    if (!mtgs.length) return res.status(401).json({ error: "not authorized" });
+    const body = parseBody(req);
+    const access = await meetingAccess(req, body);
+    const mtgs = access.meetings;
     const multi = mtgs.length > 1;
     const m = mtgs[0];
 
-    // Saved-artifact cache + hidden monthly cap (owner session only).
+    // Always read artifacts and quota from the actual meeting owner's account.
     const akey = artifactKey(mtgs.map((x) => x.id));
-    // Charge quota + cache to the meeting OWNER even on the share-token path, and let ONLY the
-    // signed-in owner force a regenerate - otherwise a share link allows unbounded paid AI spend.
-    const acct = ownerId || (m && m.user_id) || null;
-    if (acct && !(ownerId && body.regenerate)) {
+    // Shared viewers can open an existing artifact; only the signed-in owner can generate.
+    const acct = access.ownerId;
+    if (!(access.isOwner && body.regenerate)) {
       const a = await getArtifact(acct, "doc", akey);
-      if (a) return res.status(200).json({ doc: a.payload, meta: a.meta || {}, cached: true });
+      if (a) {
+        if (!validDocument(a.payload)) throw new AIError(502, "artifact_invalid", "El documento guardado tiene un formato inválido. El propietario debe generar una nueva versión.");
+        return res.status(200).json({ doc: a.payload, meta: a.meta || {}, cached: true });
+      }
     }
-    if (acct) {
-      const q = await consumeQuota(acct, "doc");
-      if (!q.ok) return res.status(429).json({ error: "limit", kind: "doc" });
-    }
+    requireGeneration(access);
+    if (!process.env.ANTHROPIC_API_KEY) throw new AIError(503, "ai_not_configured", "El servicio de IA no está configurado en este ambiente.");
+    quota = await consumeQuota(acct, "doc", akey);
+    if (!quota.ok) return res.status(quota.error === "upgrade_required" ? 403 : 429).json({ error: quota.error, kind: "doc", used: quota.used, cap: quota.cap, message: quota.error === "upgrade_required" ? "Tu plan no incluye documentos de IA. Revisá tu suscripción en Planes." : "Llegaste al límite mensual de documentos de tu plan." });
 
     const per = Math.max(1500, Math.floor(8000 / mtgs.length));
     const ctx = mtgs.map((x) => meetingSection(x, per)).join("\n\n---\n\n");
@@ -135,26 +94,27 @@ Return ONLY valid JSON (no markdown fences) with EXACTLY this shape:
 Rules: 4-7 sections, each earning its place. Prefer tight bullets over long paragraphs; paragraphs are 1-2 sentences max. bullets/paragraphs may be empty arrays where not needed. Omit "quote" if nothing stands out. Only include owners/dues that were actually stated.
 NEVER use em dashes or en dashes (the "—" or "–" characters) anywhere in any text value - use a normal hyphen "-", a comma, or rewrite. Em dashes make a document look AI-written, which we never want.`;
 
-    const up = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    await rateLimit(acct, "doc", 10);
+    const up = await anthropic({
       // 8000 (was 3000): a rich meeting's JSON doc was being truncated mid-object at 3000, which
       // then failed to parse and returned a 500. The robust extractJson below is the safety net;
       // the higher ceiling stops truncation from happening in the first place.
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, system: sys, messages: [{ role: "user", content: ctx }] }),
+      model: AI_MODEL, max_tokens: 8000, system: sys, messages: [{ role: "user", content: ctx }],
     });
-    if (!up.ok) { const tx = await up.text().catch(() => ""); return res.status(502).json({ error: "claude_failed", detail: tx.slice(0, 300) }); }
     const data = await up.json();
     const text = (data.content && data.content[0] && data.content[0].text) || "";
     // Truncation-proof parse: never throw a 500 on imperfect model output. A 502 tells the client
     // to simply retry (it already shows a friendly toast) instead of surfacing a crash.
     // Strip any em/en dashes the model produced anyway (belt-and-suspenders on top of the prompt rule).
     const doc = noDashes(extractJson(text));
-    if (!doc || typeof doc !== "object") return res.status(502).json({ error: "doc_parse_failed", stop: data.stop_reason || "" });
+    if (!validDocument(doc)) throw new AIError(502, "doc_parse_failed", "La IA devolvió un documento con formato inválido. Volvé a intentar.");
     const meta = { title: multi ? `${mtgs.length} meetings` : (m.title || "Meeting"), date: m.start_time || m.created_at || "", meetingType: doc.meetingType || "", meetingTypeLabel: doc.meetingTypeLabel || "" };
-    if (acct) await saveArtifact(acct, "doc", akey, doc, meta);
+    meta.meetingIds = mtgs.map((x) => x.id);
+    if (acct) await saveArtifact(acct, "doc", akey, doc, meta, quota);
+    saved = true;
     return res.status(200).json({ doc, meta, cached: false });
   } catch (e) {
-    res.status(500).json({ error: String(e.message || e) });
+    if (!saved) await releaseQuota(quota).catch(() => console.error("[document] quota release failed"));
+    return sendAIError(res, e);
   }
 }

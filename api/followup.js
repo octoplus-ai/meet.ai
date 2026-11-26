@@ -1,35 +1,37 @@
 // "Write a follow-up email" - Claude drafts a professional follow-up from the meeting, the user
 // reviews it, then sends it from their own Gmail (or copies it). action: "draft" | "send".
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { sessionUserId } from "./lib/session.js";
+import { AI_MODEL, AIError, parseBody, rateLimit, anthropic, sendAIError } from "./lib/ai.js";
 import { getValidToken } from "./lib/google.js";
 import { sendViaGmail, getBotSender } from "./lib/email.js";
 import { stripDashes } from "./lib/nodash.js";
 
 export const config = { maxDuration: 60 }; // Claude draft call needs headroom past the default timeout
 
-const MODEL = "claude-sonnet-4-6";
 const enc = encodeURIComponent;
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 async function ownerMeeting(req, meetingId) {
-  const t = parseCookies(req).om_session;
-  if (!t || !meetingId) return null;
-  const s = await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`);
-  if (!s.length) return null;
-  const m = await sb(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${s[0].user_id}&select=*,reports(*)`);
-  return m.length ? { meeting: m[0], ownerId: s[0].user_id } : null;
+  const uid = await sessionUserId(req);
+  if (!uid || !meetingId) return null;
+  const m = await sb(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${enc(uid)}&select=*,reports(*)`);
+  return m.length ? { meeting: m[0], ownerId: uid } : null;
 }
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+    const body = parseBody(req);
     const a = await ownerMeeting(req, body.meetingId);
     if (!a) return res.status(401).json({ error: "not authorized" });
     const m = a.meeting;
+    if (!["draft", "send"].includes(body.action)) throw new AIError(400, "invalid_request", "La acción solicitada no es válida.");
+    await rateLimit(a.ownerId, body.action === "send" ? "followup-send" : "followup", 10);
 
     if (body.action === "send") {
+      if (!Array.isArray(body.to) || body.to.length > 50 || typeof body.body !== "string" || body.body.length > 50000 || typeof body.subject !== "string" || body.subject.length > 250 || /[\r\n]/.test(body.subject)) throw new AIError(400, "invalid_email", "Revisá los destinatarios, el asunto y el contenido del correo.");
       // The app_users lookup is independent of the bot/token resolution - run them concurrently.
       const [bot, u] = await Promise.all([
         getBotSender(), // sender = bot mailbox when connected, else the owner's Gmail
@@ -51,8 +53,6 @@ export default async function handler(req, res) {
     }
 
     // action: draft
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) return res.status(500).json({ error: "ANTHROPIC_API_KEY not set" });
     const r = (Array.isArray(m.reports) ? m.reports[0] : m.reports) || {};
     const ai = (r.action_items || []).map((x) => `- ${x.task || ""}${x.owner ? " (" + x.owner + ")" : ""}${x.due ? " [due " + x.due + "]" : ""}`).join("\n");
     const ns = (r.next_steps || []).map((x) => `- ${typeof x === "string" ? x : (x && x.task) || ""}`).join("\n");
@@ -92,12 +92,7 @@ Then write it so it feels real:
 The subject line must be specific and human (e.g. referencing the topic or next step) - never "Meeting Recap" or "Follow-up".
 NEVER use em dashes or en dashes (the "—" or "–" characters) anywhere in the subject or body - use a normal hyphen "-", a comma, or rewrite the sentence. Em dashes make an email look AI-written, which we never want.
 Return ONLY JSON: {"subject":"...","body":"..."} where body is plain text with line breaks (\\n). No markdown, no fences.`;
-    const up = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 900, system: sys, messages: [{ role: "user", content: ctx }] }),
-    });
-    if (!up.ok) { const tx = await up.text().catch(() => ""); return res.status(502).json({ error: "claude_failed", detail: tx.slice(0, 200) }); }
+    const up = await anthropic({ model: AI_MODEL, max_tokens: 1200, system: sys, messages: [{ role: "user", content: ctx.slice(0, 40000) }] });
     const data = await up.json();
     let text = (data.content && data.content[0] && data.content[0].text || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
     let draft; try { draft = JSON.parse(text); } catch (e) { const s = text.indexOf("{"), end = text.lastIndexOf("}"); draft = JSON.parse(text.slice(s, end + 1)); }
@@ -108,6 +103,6 @@ Return ONLY JSON: {"subject":"...","body":"..."} where body is plain text with l
     const recipients = [...new Set(to)].filter((e) => e && e !== (u.email || "").toLowerCase());
     return res.status(200).json({ subject: stripDashes(draft.subject || ("Follow-up: " + (m.title || "our meeting"))), body: stripDashes(draft.body || ""), to: recipients });
   } catch (e) {
-    res.status(500).json({ error: String(e.message || e) });
+    return sendAIError(res, e);
   }
 }

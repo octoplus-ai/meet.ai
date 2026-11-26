@@ -2,8 +2,8 @@
 // action-item owners) - like Read.ai. Prefix-anchored rewrite: only "Name:" turn prefixes are
 // touched, never quoted mentions inside the dialogue text. Owner or per-person Editor token.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
-import { resolveShareToken } from "./lib/share.js";
+import { sessionUserId } from "./lib/session.js";
+import { authorizedShare } from "./lib/share.js";
 
 const enc = encodeURIComponent;
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -20,16 +20,13 @@ export default async function handler(req, res) {
 
     // Auth: session owner, or an Editor share token for this same meeting.
     let allowed = false;
-    const t = parseCookies(req).om_session;
-    if (t) {
-      const s = await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`);
-      if (s.length) {
-        const own = await sb(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${s[0].user_id}&select=id`);
-        allowed = own.length > 0;
-      }
+    const uid = await sessionUserId(req);
+    if (uid) {
+      const own = await sb(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${uid}&select=id`);
+      allowed = own.length > 0;
     }
     if (!allowed && body.shareToken) {
-      const r = await resolveShareToken(body.shareToken);
+      const r = await authorizedShare(req, body.shareToken);
       allowed = !!(r && r.role === "Editor" && r.meeting && r.meeting.id === meetingId);
     }
     if (!allowed) return res.status(403).json({ error: "not allowed" });

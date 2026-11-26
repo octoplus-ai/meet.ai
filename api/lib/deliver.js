@@ -1,7 +1,10 @@
 // Deliver a report to one connected integration (Slack/Discord/Notion/generic webhook).
 // Shared by /api/push (manual) and the report pipeline (auto-push). Returns {ok,status,detail}.
+import { integrationConfig } from "./integration-config.js";
 export async function deliverReport(target, cfg, data) {
   if (!cfg || !(cfg.url || cfg.token)) return { ok: false, error: "not_connected" };
+  try { cfg = integrationConfig(target, cfg); } catch (e) { return { ok: false, error: e.message }; }
+  const send = (url, options) => fetch(url, { ...options, redirect: "error", signal: AbortSignal.timeout(15000) });
   const title = data.title || "Meeting";
   const summary = data.summary || "";
   const score = data.score || 0;
@@ -11,7 +14,7 @@ export async function deliverReport(target, cfg, data) {
   let resp;
   try {
     if (target === "notion") {
-      resp = await fetch("https://api.notion.com/v1/pages", {
+      resp = await send("https://api.notion.com/v1/pages", {
         method: "POST",
         headers: { Authorization: `Bearer ${cfg.token}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -27,11 +30,11 @@ export async function deliverReport(target, cfg, data) {
         }),
       });
     } else if (target === "slack") {
-      resp = await fetch(cfg.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: `*${title}*  ·  OctoMeet Score ${score}\n${summary}\n\n*Action items:*\n${actions || "-"}\n\n<${link}|Open full report>` }) });
+      resp = await send(cfg.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: `*${title}*  ·  OctoMeet Score ${score}\n${summary}\n\n*Action items:*\n${actions || "-"}\n\n<${link}|Open full report>` }) });
     } else if (target === "discord") {
-      resp = await fetch(cfg.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: `**${title}** · OctoMeet Score ${score}\n${summary}\n\nAction items:\n${actions || "-"}\n${link}` }) });
+      resp = await send(cfg.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: `**${title}** · OctoMeet Score ${score}\n${summary}\n\nAction items:\n${actions || "-"}\n${link}` }) });
     } else {
-      resp = await fetch(cfg.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, date: data.date, score, summary, action_items: actionItems, next_steps: data.nextSteps || [], link }) });
+      resp = await send(cfg.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, date: data.date, score, summary, action_items: actionItems, next_steps: data.nextSteps || [], link }) });
     }
     if (!resp.ok) { const tx = await resp.text().catch(() => ""); return { ok: false, error: "delivery_failed", status: resp.status, detail: tx.slice(0, 200) }; }
     return { ok: true };

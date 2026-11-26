@@ -3,6 +3,7 @@
 // this on startup + every few minutes so scheduled meetings SURVIVE orchestrator restarts and
 // a failed "arm" POST is self-healed. Source of truth = the meetings table.
 import { sb } from "../lib/supa.js";
+import { recordingGate } from "../lib/plan.js";
 
 export default async function handler(req, res) {
   try {
@@ -59,15 +60,18 @@ export default async function handler(req, res) {
     // Resolve each owner's notetaker display name (best-effort).
     const uids = [...new Set(rows.map((r) => r.user_id).filter(Boolean))];
     const names = {};
+    const gates = {};
     if (uids.length) {
       const us = await sb(`app_users?id=in.(${uids.map(encodeURIComponent).join(",")})&select=id,notetaker_name`).catch(() => []);
       (us || []).forEach((u) => { names[u.id] = u.notetaker_name || ""; });
+      await Promise.all(uids.map(async (id) => { gates[id] = await recordingGate(id); }));
     }
 
     res.status(200).json({
-      pending: rows.map((r) => ({
+      pending: rows.filter((r) => gates[r.user_id]?.allow && gates[r.user_id]?.plan).map((r) => ({
         meetingId: r.id, botId: r.bot_id, userId: r.user_id, meetingUrl: r.meeting_url,
         joinAt: r.start_time, title: r.title || "", botName: names[r.user_id] || "OctoMeet AI",
+        maxMeetingMin: gates[r.user_id].maxMeetingMin,
       })),
     });
   } catch (e) {

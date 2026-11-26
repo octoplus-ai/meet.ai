@@ -9,7 +9,7 @@ export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   try {
     const SECRET = process.env.BOT_INGEST_SECRET;
-    const given = (req.headers.authorization || "").replace(/^Bearer\s+/i, "") || req.headers["x-bot-ingest-secret"] || (req.query && req.query.secret) || "";
+    const given = (req.headers.authorization || "").replace(/^Bearer\s+/i, "") || req.headers["x-bot-ingest-secret"] || "";
     if (!SECRET || given !== SECRET) return res.status(401).json({ error: "unauthorized" });
 
     const q = (req.query && req.query.q) || "";

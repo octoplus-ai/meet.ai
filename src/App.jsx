@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback, useId } from "react";
 import {
   Users, Sparkles, ClipboardList, FolderPlus, Folder, Calendar, Star,
   Presentation, Lightbulb, ShieldCheck, LayoutGrid, PlusCircle, Link2, Globe,
@@ -14,6 +14,7 @@ import {
 import { THEME_LIST, getTheme, customTheme, coerceDeck, deckHTML } from "./slides/deck.js";
 import { exportPptx } from "./slides/pptx.js";
 import { EXTRA_LANGS } from "./i18n-extra.js";
+import SpeakerOverlay from "./media/SpeakerOverlay.jsx";
 import {
   Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area,
 } from "recharts";
@@ -323,14 +324,22 @@ function notetakerName() {
 }
 
 /* ---------------------------- Claude API --------------------------- */
+function apiError(data, status, fallback = "No se pudo completar la solicitud.") {
+  if (typeof data?.message === "string") return data.message;
+  if (status === 401) return "Tu sesión venció. Volvé a iniciar sesión con Google.";
+  if (status === 403) return "Tu cuenta no tiene acceso a esta función. Revisá tu plan y los permisos.";
+  if (status === 429) return "Se alcanzó el límite de uso. Revisá tu plan o intentá más tarde.";
+  if (status === 503) return "El servicio no está disponible. Contactá al administrador.";
+  return fallback;
+}
 async function callClaude(messages, system) {
   const res = await fetch("/api/anthropic", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 3000, system, messages }),
   });
-  if (!res.ok) throw new Error("API request failed (" + res.status + ")");
   const data = await res.json();
+  if (!res.ok) throw new Error(apiError(data, res.status));
   // Strip em/en dashes from every client-side Claude output (chat answers, uploaded-report JSON) -
   // they read as an AI tell. Safe for the JSON path too (JSON syntax never uses these characters).
   return (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").replace(/[—–]/g, "-");
@@ -732,13 +741,14 @@ function adaptReal(m) {
     highlights: hl,
     coverAt,
     coaching: r.coaching || null,
+    media: m.stage_info?.media || r.coaching || {},
     pitchAnalysis: (r.coaching && r.coaching.pitch) || null,
     nextSteps: r.next_steps || [],
     participants: richParts.map((p) => ({ name: p.name || "Speaker", role: p.role || "", talkPct: p.talkPct || 0, wpm: p.wpm || 0, sentiment: p.sentiment || "Neutral", isHost: !!p.isHost, initials: (p.name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase() })),
     transcript: r.transcript ? parseTranscript(r.transcript) : [],
     subtitles: (r.subtitles && typeof r.subtitles === "object") ? r.subtitles : {},
     dubs: (m.dubs && typeof m.dubs === "object") ? m.dubs : {},
-    video: (done && m.capture_mode === "inhouse_bot" && m.recording_url) ? m.recording_url
+    video: m.recording_url ? m.recording_url
       : ((done && (m.source === "Recall") && m.bot_id) ? `/api/recall/media?botId=${encodeURIComponent(m.bot_id)}` : null),
     // Owner's Link Access choice; legacy rows with a minted token default to public (their
     // links were already out in the wild), token-less rows default to restricted.
@@ -1136,16 +1146,20 @@ export default function App() {
   const [lang, setLangState] = useState("en");
   const [calTab, setCalTab] = useState("upcoming");
   const [authed, setAuthed] = useState(null);
+  const [sessionError, setSessionError] = useState("");
   const [user, setUser] = useState(null);
   const [realMeetings, setRealMeetings] = useState([]);
+  const [meetingsError, setMeetingsError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [folderFilter, setFolderFilter] = useState(null);
 
   const loadReal = useCallback(async () => {
     try {
       const mr = await fetch("/api/meetings", { cache: "no-store" });
-      if (mr.ok) { const md = await mr.json(); setRealMeetings((md.meetings || []).map(adaptReal)); }
-    } catch (e) { /* not connected */ }
+      if (mr.status === 401) { setUser(null); setAuthed(false); setRealMeetings([]); setSessionError("Tu sesión venció. Volvé a iniciar sesión."); return; }
+      if (!mr.ok) throw new Error("meetings_unavailable");
+      const md = await mr.json(); setRealMeetings((md.meetings || []).map(adaptReal)); setMeetingsError("");
+    } catch { setMeetingsError("No pudimos cargar los informes. Tus datos no se modificaron; intentá nuevamente."); }
   }, []);
 
   // Retro-apply analysis improvements to ALL past meetings: re-analyze any report whose
@@ -1164,18 +1178,16 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      let m = await store.get("octomeet:meetings:v1", null);
-      if (!m) { m = seedMeetings(); await store.set("octomeet:meetings:v1", m); }
-      setMeetings(m);
+      setMeetings([]);
       setLangState(await store.get("octomeet:lang", "en"));
-      const localAuthed = await store.get("octomeet:authed", false);
-      // Check for a real backend session (Google login).
+      // Only a verified server session grants entry. Browser storage is never authentication.
       try {
         const r = await fetch("/api/me", { cache: "no-store" });
         const d = await r.json();
-        if (d && d.user) { setUser(d.user); setAuthed(true); store.set("octomeet:authed", true); loadReal(); catchUpStale(); return; }
-      } catch (e) { /* backend not configured yet */ }
-      setAuthed(localAuthed);
+        if (!r.ok) throw new Error("session_unavailable");
+        if (d && d.user) { setUser(d.user); setAuthed(true); loadReal(); return; }
+      } catch (e) { setSessionError("No pudimos verificar tu sesión. Reintentá en unos minutos."); }
+      setUser(null); setAuthed(false);
     })();
   }, []);
 
@@ -1229,11 +1241,10 @@ export default function App() {
     return () => { stopped = true; clearInterval(id); };
   }, [authed, loadReal]);
 
-  const login = () => { setAuthed(true); store.set("octomeet:authed", true); loadReal(); };
   const loginGoogle = () => { window.location.href = "/api/auth/google/start"; };
   const logout = async () => {
-    try { await fetch("/api/auth/logout"); } catch (e) { /* ignore */ }
-    setAuthed(false); setUser(null); store.set("octomeet:authed", false); setView("reports");
+    try { await fetch("/api/auth/logout", { method: "POST" }); } catch (e) { /* login gate still closes locally */ }
+    setAuthed(false); setUser(null); setMeetings([]); setRealMeetings([]); setActiveId(null); setSessionError(""); setView("reports");
   };
   const setLang = (l) => { setLangState(l); store.set("octomeet:lang", l); };
   CUR_LANG = lang; // keep the module-level translator (tr) in sync for prop-less components
@@ -1255,12 +1266,18 @@ export default function App() {
   const [navPinned, setNavPinned] = useState(false); // sidebar pinned open -> main content shifts to make room (no overlap)
   const openMeeting = (id, opts) => { setActiveId(id); setShareIntent(!!(opts && opts.share)); setView("meeting"); };
   const renameMeeting = async (m, title) => {
-    persist(allMeetings.map((x) => (x.id === m.id ? { ...x, title } : x)));
-    if (m.real) { try { await fetch("/api/meeting-rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: m.id, title }) }); } catch (e) { /* ignore */ } }
+    if (m.real) {
+      const response = await fetch("/api/meeting-rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: m.id, title }) });
+      if (!response.ok) throw new Error(apiError(await response.json().catch(() => ({})), response.status, "No se pudo renombrar el informe."));
+      setRealMeetings((rows) => rows.map((x) => x.id === m.id ? { ...x, title } : x));
+    } else await persist(meetings.map((x) => x.id === m.id ? { ...x, title } : x));
   };
   const deleteMeeting = async (m) => {
-    persist(allMeetings.filter((x) => x.id !== m.id));
-    if (m.real) { try { await fetch("/api/meeting-delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: m.id }) }); } catch (e) { /* ignore */ } }
+    if (m.real) {
+      const response = await fetch("/api/meeting-delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: m.id }) });
+      if (!response.ok) throw new Error(apiError(await response.json().catch(() => ({})), response.status, "No se pudo borrar el informe. No se confirmó la eliminación."));
+      setRealMeetings((rows) => rows.filter((x) => x.id !== m.id));
+    } else await persist(meetings.filter((x) => x.id !== m.id));
   };
   const goAsk = (q) => { setAskSeed(q || ""); setView("ask"); };
   const handleUploadSave = useCallback(async (m) => {
@@ -1268,9 +1285,9 @@ export default function App() {
   }, [meetings]);
   // A real audio/video upload was accepted for transcription: close the modal and let the new
   // "processing" meeting surface in Reports, updating to done when AssemblyAI finishes.
-  const handleMediaUploaded = (meetingId) => {
+  const handleMediaUploaded = (meetingId, { ready = false } = {}) => {
     setUploadOpen(false); setView("reports");
-    toast("Transcribing your upload - the report will appear in Reports shortly.");
+    toast(ready ? "Transcripción guardada y analizada. El informe ya está disponible." : "Transcribing your upload - the report will appear in Reports shortly.");
     try { loadReal && loadReal(); } catch (e) {}
   };
 
@@ -1286,7 +1303,7 @@ export default function App() {
       </div>
     );
   }
-  if (!authed) return <LoginView onLogin={login} onGoogle={loginGoogle} />;
+  if (!authed) return <LoginView onGoogle={loginGoogle} sessionError={sessionError} />;
 
   return (
     <div dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body relative flex h-screen w-full overflow-hidden bg-[#F4F5FA] text-slate-800">
@@ -1296,21 +1313,22 @@ export default function App() {
       {/* Reserve the collapsed width always; when PINNED, shift content to the expanded width so the
           sidebar never covers the header/cards. Hover-preview stays an overlay (no full-page reflow). */}
       <main className={"flex flex-1 flex-col overflow-hidden transition-[padding] duration-200 " + (navPinned ? "pl-60" : "pl-[68px]")}>
-        {user && user.gmailReady === false && gmailNudge && (
+        {meetingsError && <div role="alert" className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><span className="flex-1">{meetingsError}</span><button onClick={loadReal} className="min-h-11 font-semibold underline">Reintentar</button></div>}
+        {user && (user.gmailReady === false || user.googleReconnectRequired) && gmailNudge && (
           <div className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-900">
             <Mail size={15} className="shrink-0 text-amber-600" />
-            <span className="flex-1">{tr("gmailNudgeMsg")}</span>
+            <span className="flex-1">{user.googleReconnectRequired ? "Reconectá Google para actualizar el calendario y habilitar el envío de reportes." : tr("gmailNudgeMsg")}</span>
             <button onClick={() => { window.location.href = "/api/auth/google/start"; }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-violet-500">{tr("reconnectGoogle")}</button>
             <button onClick={() => setGmailNudge(false)} className="text-amber-500 transition hover:text-amber-700"><X size={16} /></button>
           </div>
         )}
         {view === "reports" && <ReportsList meetings={allMeetings} onOpen={openMeeting} onUpload={() => setUploadOpen(true)} onAsk={goAsk} t={t} onRefresh={loadReal} folderFilter={folderFilter} onClearFolder={() => setFolderFilter(null)} user={user} onRename={renameMeeting} onDelete={deleteMeeting} />}
-        {view === "meeting" && active && <MeetingDetail meeting={active} onBack={() => setView("reports")} onUpdate={persist} meetings={allMeetings} initialShare={shareIntent} onRename={renameMeeting} onDelete={(m) => { deleteMeeting(m); setView("reports"); }} user={user} />}
+        {view === "meeting" && active && <MeetingDetail meeting={active} onBack={() => setView("reports")} onUpdate={persist} meetings={allMeetings} initialShare={shareIntent} onRename={renameMeeting} onDelete={async (m) => { try { await deleteMeeting(m); setView("reports"); toast("Informe eliminado. Los archivos externos requieren revisión de soporte."); } catch (error) { toast(error.message); } }} user={user} />}
         {view === "ask" && <ChatView meetings={allMeetings} onOpen={openMeeting} seed={askSeed} />}
         {view === "add-people" && <CreateWorkspace onCancel={() => setView("reports")} onDone={() => setView("reports")} />}
         {view === "plans" && <PlansView onBack={() => setView("plan-billing")} plan={user?.plan} />}
         {view === "plan-billing" && <PlanBillingView onBack={() => setView("reports")} onComparePlans={() => setView("plans")} user={user} />}
-        {view === "account" && <AccountSettings onBack={() => setView("reports")} lang={lang} setLang={setLang} user={user} />}
+        {view === "account" && <AccountSettings onBack={() => setView("reports")} onOpenIntegrations={() => setView("integrations")} lang={lang} setLang={setLang} user={user} />}
         {view === "support" && <SupportView onBack={() => setView("reports")} />}
         {view === "logout" && <LogoutView onCancel={() => setView("reports")} onLogout={logout} />}
         {view === "folders" && <FoldersView onAsk={goAsk} meetings={allMeetings} onOpenFolder={(name) => { setFolderFilter(name); setView("reports"); }} user={user} />}
@@ -1371,16 +1389,15 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
   const [durOpen, setDurOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
   const [liveUrl, setLiveUrl] = useState("");
+  // Navigation closes temporary overlays so the newly opened view remains clickable.
+  useEffect(() => { setHovered(false); setMenuOpen(false); setDurOpen(false); setLangOpen(false); }, [view]);
   // Collapsed by default; expands on hover or when pinned, and stays open while any popup is active.
   const collapsed = !(pinned || hovered || langOpen || menuOpen || durOpen || liveOpen);
   const copyLink = async () => {
-    try { await navigator.clipboard.writeText("https://cal.octomeet.ai/nicolas-82n88"); } catch {}
-    setCopied(true); setTimeout(() => setCopied(false), 1600);
+    toast("Los enlaces públicos de agenda todavía no están disponibles. Usá Calendar para crear una reunión.");
   };
   const copyDur = async (d) => {
-    const slug = d === "Any duration" ? "" : "/" + d.split("-")[0] + "-min";
-    try { await navigator.clipboard.writeText("https://cal.octomeet.ai/nicolas-82n88" + slug); } catch {}
-    setCopied(true); setDurOpen(false); setTimeout(() => setCopied(false), 1600);
+    setDurOpen(false); copyLink();
   };
 
   return (
@@ -1491,8 +1508,8 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
                 {t("smartScheduler")} <span className="text-slate-600">ⓘ</span>
               </div>
               <div className="flex gap-1.5">
-                <button onClick={() => setDurOpen((v) => !v)} className={"flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-semibold text-white transition " + (copied ? "bg-emerald-500" : "bg-violet-600 hover:bg-violet-500")}>
-                  {copied ? <><Check size={12} /> {t("copied")}</> : <><Link2 size={12} /> {t("copyLink")}</>}
+                <button onClick={copyLink} className="flex flex-1 items-center justify-center gap-1.5 rounded-md bg-white/10 px-2 py-1.5 text-[12px] font-semibold text-slate-300">
+                  <Link2 size={12} /> Próximamente
                 </button>
                 <button onClick={openScheduling} className="rounded-md bg-white/10 px-2.5 py-1.5 text-[12px] font-medium text-slate-200 hover:bg-white/15">{t("manage")}</button>
               </div>
@@ -2008,7 +2025,6 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
   const [q, setQ] = useState("");
   const [ask, setAsk] = useState("");
   const [tab, setTab] = useState("reports");
-  const [showCrm, setShowCrm] = useState(true);
   const [renaming, setRenaming] = useState(null);   // meeting being renamed
   const [renameVal, setRenameVal] = useState("");
   const [deleting, setDeleting] = useState(null);    // meeting pending delete confirm
@@ -2026,16 +2042,34 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
   const toggleSel = (id) => setSel((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   // Auto-share reports with their meeting participants (backed by the same `autoRecap` sharing pref
   // as Settings > Report Sharing, so this toggle and that switch stay in sync). Default ON.
-  const [autoShare, setAutoShare] = useState(true);
-  useEffect(() => { fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { const p = d && d.sharing_prefs; if (p) setAutoShare(p.autoRecap !== false); }).catch(() => {}); }, []);
-  const toggleAutoShare = () => { const v = !autoShare; setAutoShare(v); fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sharing_prefs: { autoRecap: v } }) }).then(() => toast(v ? t("autoShareOnMsg") : t("autoShareOffMsg"))).catch(() => {}); };
+  const [autoShare, setAutoShare] = useState(false);
+  const [autoShareReady, setAutoShareReady] = useState(false);
+  const [autoShareBusy, setAutoShareBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/settings").then((r) => { if (!r.ok) throw new Error("settings unavailable"); return r.json(); })
+      .then((d) => { if (active) { setAutoShare(d.sharing_prefs?.autoRecap !== false); setAutoShareReady(true); } })
+      .catch(() => { if (active) setAutoShareReady(false); });
+    return () => { active = false; };
+  }, []);
+  const toggleAutoShare = async () => {
+    if (!autoShareReady || autoShareBusy) return;
+    const next = !autoShare;
+    setAutoShareBusy(true);
+    try {
+      const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sharing_prefs: { autoRecap: next } }) });
+      if (!r.ok) throw new Error("Could not save sharing preference. Try again.");
+      setAutoShare(next);
+      toast(next ? t("autoShareOnMsg") : t("autoShareOffMsg"));
+    } catch { toast("Could not save sharing preference. Try again."); }
+    finally { setAutoShareBusy(false); }
+  };
   const genBulkDoc = async (regenerate) => {
     if (bulkBusy) return; setBulkBusy("doc");
     try {
       const r = await fetch("/api/document", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingIds: [...sel], regenerate: !!regenerate }) });
       const d = await r.json();
-      if (r.status === 429) { toast("You've hit your plan's limit for AI documents - upgrade in Plans for more."); return; }
-      if (!r.ok || !d.doc) { toast("Couldn't generate the document"); return; }
+      if (!r.ok || !d.doc) { toast(apiError(d, r.status, "No se pudo generar el documento.")); return; }
       setBulkDoc({ doc: d.doc, meta: d.meta });
     } catch (e) { toast("Network error"); } finally { setBulkBusy(""); }
   };
@@ -2044,10 +2078,10 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
     try {
       const r = await fetch("/api/slides", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingIds: [...sel], slideCount: 10, themeId: "sleek-dark", regenerate: !!regenerate }) });
       const d = await r.json();
-      if (r.status === 429) { toast("You've hit your plan's limit for presentations - upgrade in Plans for more."); return; }
-      if (!r.ok || !d.deck) { toast("Couldn't generate the deck"); return; }
-      const deck = coerceDeck(d.deck, { wantN: 10, imageCount: (d.genImages || []).length });
-      setBulkDeck({ deck, theme: getTheme(d.themeId || "sleek-dark"), imgUrls: d.genImages || [], meta: d.meta });
+      if (!r.ok || !d.deck) { toast(apiError(d, r.status, "No se pudo generar la presentación.")); return; }
+      const imgUrls = d.images || d.genImages || [];
+      const deck = coerceDeck(d.deck, { wantN: d.meta?.slideCount || 10, imageCount: imgUrls.length });
+      setBulkDeck({ deck, theme: getTheme(d.themeId || "sleek-dark"), imgUrls, meta: d.meta });
     } catch (e) { toast("Network error"); } finally { setBulkBusy(""); }
   };
   const [manualFolders, setManualFolders] = useState([]);
@@ -2057,8 +2091,11 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
   // a folder appears here once a meeting actually uses it (or you create it).
   const allFolders = useMemo(() => [...new Set([...meetings.flatMap((m) => m.folders || (m.folder ? [m.folder] : [])).filter(Boolean), ...manualFolders])].sort(), [meetings, manualFolders]);
   const saveFolders = async (meetingId, folders) => {
-    try { await fetch("/api/meeting-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId, folders }) }); } catch (e) { /* ignore */ }
-    toast(folders.length ? "Saved to " + folders.length + (folders.length > 1 ? " folders" : " folder") : "Removed from folders"); if (onRefresh) onRefresh();
+    try {
+      const response = await fetch("/api/meeting-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId, folders }) });
+      if (!response.ok) throw new Error(apiError(await response.json().catch(() => ({})), response.status, "No se pudo guardar la carpeta."));
+      toast(folders.length ? "Saved to " + folders.length + (folders.length > 1 ? " folders" : " folder") : "Removed from folders"); if (onRefresh) onRefresh();
+    } catch (error) { toast(error.message || "Error de conexión."); }
   };
   const createFolder = (name) => setManualFolders((prev) => { const next = [...new Set([...prev, name])]; store.set("octomeet:folders", next); return next; });
 
@@ -2075,12 +2112,17 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
     const a = document.createElement("a"); a.href = url; a.download = `${m.title.replace(/[^\w\s-]/g, "").trim() || "report"}.md`; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000); toast("Downloaded");
   };
-  const submitRename = () => { if (renaming && renameVal.trim()) { onRename && onRename(renaming, renameVal.trim()); toast("Renamed"); } setRenaming(null); };
-  const confirmDelete = () => { if (deleting) { onDelete && onDelete(deleting); toast("Report deleted"); } setDeleting(null); };
+  const submitRename = async () => {
+    try { if (renaming && renameVal.trim() && onRename) { await onRename(renaming, renameVal.trim()); toast("Renamed"); setRenaming(null); } }
+    catch (error) { toast(error.message || "No se pudo renombrar el informe."); }
+  };
+  const confirmDelete = async () => {
+    try { if (deleting && onDelete) { await onDelete(deleting); toast("Report deleted"); setDeleting(null); } }
+    catch (error) { toast(error.message || "No se pudo borrar el informe."); }
+  };
 
-  // "error" is intentionally excluded: a failed capture never shows anywhere -
-  // it's either a real report (recorded) or nothing at all.
-  const INCOMPLETE = ["scheduled", "joining", "in_call", "recording", "processing"];
+  // Failed captures must stay visible so a customer can see and investigate the failure.
+  const INCOMPLETE = ["scheduled", "joining", "in_call", "recording", "processing", "error", "failed"];
   const sourceOpts = useMemo(() => [{ value: "all", label: tr("allSources") }, ...[...new Set(meetings.map((m) => m.source).filter(Boolean))].map((s) => ({ value: s, label: s }))], [meetings]);
   const folderOpts = useMemo(() => [{ value: "all", label: tr("allFoldersOpt") }, ...[...new Set(meetings.flatMap((m) => m.folders || (m.folder ? [m.folder] : [])).filter(Boolean))].map((s) => ({ value: s, label: s }))], [meetings]);
   const typeOpts = [{ value: "all", label: tr("allTypes2") }, { value: "completed", label: tr("completed2") }, { value: "processing", label: tr("inProgress") }];
@@ -2158,23 +2200,23 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
 
   return (
     <>
-      <div className="border-b border-slate-200 bg-white px-6 pt-3">
+      <div className="border-b border-slate-200 bg-white px-3 pt-3 sm:px-6">
         {/* Single top row: the active "Reports" tab on the LEFT (a bit larger), auto-share toggle +
             refresh + Upload on the RIGHT. One row shorter than the old layout (no dead space). */}
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <span className="border-b-2 border-violet-600 pb-1.5 text-lg font-bold text-violet-700">{t("reportsTab")}</span>
-          <div className="flex items-center gap-3">
-            <button onClick={toggleAutoShare} role="switch" aria-checked={autoShare}
+          <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:gap-3">
+            <button onClick={toggleAutoShare} role="switch" aria-checked={autoShare} disabled={!autoShareReady || autoShareBusy}
               title={t("autoShareParticipants")}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-[13px] font-semibold transition ${autoShare ? "bg-violet-600 text-white shadow-sm hover:bg-violet-500" : "border border-slate-200 bg-white text-slate-500 hover:border-violet-300 hover:text-violet-700"}`}>
-              <Share2 size={15} />
+              className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-[13px] font-semibold transition disabled:opacity-50 sm:w-auto ${autoShare ? "bg-violet-600 text-white shadow-sm hover:bg-violet-500" : "border border-slate-200 bg-white text-slate-600 hover:border-violet-300 hover:text-violet-700"}`}>
+              <Share2 size={15} className="shrink-0" />
               {t("autoShareParticipants")}
-              <span className={`ml-0.5 flex h-4 w-7 items-center rounded-full p-0.5 transition ${autoShare ? "justify-end bg-white/30" : "justify-start bg-slate-200"}`}>
+              <span className={`ml-auto flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition ${autoShare ? "justify-end bg-white/30" : "justify-start bg-slate-200"}`}>
                 <span className="h-3 w-3 rounded-full bg-white shadow" />
               </span>
             </button>
-            <button onClick={() => { if (onRefresh) onRefresh(); toast("Refreshed"); }} className="flex items-center gap-1.5 text-[13px] text-slate-400 transition hover:text-slate-600"><RefreshCw size={13} /> {t("lastRefreshed")}</button>
-            <button onClick={onUpload} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-violet-500">
+            <button onClick={() => onRefresh?.()} className="flex min-h-11 items-center gap-1.5 text-[13px] text-slate-600 transition hover:text-slate-800"><RefreshCw size={13} /> {tr("refreshBtn")}</button>
+            <button onClick={onUpload} className="ml-auto flex min-h-11 items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-violet-500 lg:ml-0">
               <Upload size={15} /> {t("upload")}
             </button>
           </div>
@@ -2183,14 +2225,14 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
           className="mb-3 flex items-center gap-2 rounded-xl border border-slate-200 bg-white shadow-sm px-3 py-2 focus-within:border-violet-400">
           <button type="button" className="flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-slate-400"><Globe size={15} /><ChevronDown size={13} /></button>
           <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t("askAnything")}
-            className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400" />
-          <button type="submit" className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-600 text-white transition hover:bg-violet-500 disabled:opacity-40" disabled={!ask.trim()}>
+            aria-label={t("askAnything")} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400" />
+          <button type="submit" aria-label={t("askAnything")} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white transition hover:bg-violet-500 disabled:opacity-40" disabled={!ask.trim()}>
             <Send size={15} />
           </button>
         </form>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div className="min-w-0 flex-1 overflow-y-auto px-3 py-5 sm:px-6">
           <>
             {(live.length > 0 || proc.length > 0) && (
               <div className={"mb-5 flex items-center gap-3 rounded-xl border px-4 py-3 " + (live.length ? "border-rose-200 bg-rose-50" : "border-violet-200 bg-violet-50")}>
@@ -2205,21 +2247,12 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
                 <button onClick={() => window.location.reload()} className="flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-[12px] font-semibold text-slate-600 shadow-sm hover:bg-slate-50"><RefreshCw size={12} /> {tr("refreshBtn")}</button>
               </div>
             )}
-            {tab === "reports" && showCrm && (
-              <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-cyan-100 bg-gradient-to-r from-cyan-50 to-violet-50 px-4 py-3">
-                <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700">✨ {tr("newBadge")}</span>
-                <span className="flex-1 text-sm text-slate-700">{tr("crmBannerMsg")}</span>
-                <button onClick={() => toast("Connect HubSpot - coming soon")} className="flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-[13px] font-semibold text-white hover:bg-slate-800"><span className="rounded bg-white p-0.5"><BrandIcon name="hubspot" size={14} /></span> {tr("addHubspot")}</button>
-                <button onClick={() => toast("Connect Salesforce - coming soon")} className="flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-[13px] font-semibold text-white hover:bg-slate-800"><span className="rounded bg-white p-0.5"><BrandIcon name="salesforce" size={14} /></span> {tr("addSalesforce")}</button>
-                <button onClick={() => setShowCrm(false)} className="text-[13px] font-medium text-slate-500 hover:text-slate-700">{tr("dismiss")}</button>
-              </div>
-            )}
 
             <div className="mb-1 flex flex-wrap items-center gap-2">
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" />
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("searchMCP")}
-                  className="w-72 rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-[13px] outline-none focus:border-violet-400" />
+                  aria-label={tr("searchMCP")} className="min-h-11 w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-[13px] outline-none focus:border-violet-400 sm:w-72" />
               </div>
               {folderFilter && (
                 <span className="flex items-center gap-1.5 rounded-lg bg-violet-50 px-3 py-2 text-[13px] font-semibold text-violet-700"><Folder size={13} /> {folderFilter}<button onClick={onClearFolder} className="ml-1 text-violet-400 hover:text-violet-700"><X size={13} /></button></span>
@@ -2263,7 +2296,8 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
             {showAnalytics ? (
               <AnalyticsPanel meetings={selectedMeetings} onOpen={onOpen} onClose={() => setShowAnalytics(false)} />
             ) : (
-            <div className="mt-4 overflow-hidden">
+            <div className="mt-4 overflow-x-auto" role="region" aria-label={t("reportsTab")} tabIndex={0} data-testid="reports-table">
+              <div className="min-w-[960px]">
               <div className="grid grid-cols-[1.4fr_1fr_0.9fr_0.8fr_0.5fr_40px] items-center border-b border-slate-200 px-3 pb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-400">
                 <div className="flex items-center gap-6"><span>{t("source")}</span><span>{t("report")}</span></div>
                 <button onClick={() => setSortDir((s) => (s === "desc" ? "asc" : "desc"))}
@@ -2282,6 +2316,7 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
                   <div className="bg-slate-50/70 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t(BUCKET_TKEY[g.label] || "today")}</div>
                   {g.items.map((m) => (
                     <div key={m.id} onClick={() => onOpen(m.id)} role="button" tabIndex={0}
+                      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(m.id); } }}
                       className="grid w-full cursor-pointer grid-cols-[1.4fr_1fr_0.9fr_0.8fr_0.5fr_40px] items-center border-b border-slate-100 px-3 py-3 text-left transition hover:bg-violet-50/40">
                       <div className="flex min-w-0 items-center gap-3">
                         <button onClick={(e) => { e.stopPropagation(); toggleSel(m.id); }} title="Select" className={"flex h-5 w-5 shrink-0 items-center justify-center rounded border transition " + (sel.has(m.id) ? "border-violet-600 bg-violet-600 text-white" : "border-slate-300 text-transparent hover:border-violet-400")}><Check size={13} /></button>
@@ -2325,6 +2360,7 @@ function ReportsList({ meetings, onOpen, onUpload, onAsk, t, onRefresh, folderFi
                 </div>
               ))}
               {!filtered.length && <div className="py-16 text-center text-sm text-slate-400">{tab === "incomplete" ? (q ? tf("noIncompleteMatch", { q }) : tr("noMeetingsInProgress")) : (q ? tf("noReportsMatch", { q }) : tr("noReportsYet2"))}</div>}
+              </div>
             </div>
             )}
           </>
@@ -2384,122 +2420,17 @@ function Toggle({ on, onChange }) {
   );
 }
 
-function CreateWorkspace({ onCancel, onDone }) {
-  const [step, setStep] = useState(1);
-  const [name, setName] = useState("");
-  const [agreed, setAgreed] = useState(false);
-  const [invites, setInvites] = useState([{ email: "", role: "Member" }]);
-  const [perms, setPerms] = useState({ viewMetrics: true, shareDefault: false, approveJoin: true });
-  const total = 5;
-  const canNext = step === 1 ? !!(name.trim() && agreed) : true;
-  const back = () => (step === 1 ? onCancel() : setStep(step - 1));
-  const next = () => (step >= total ? onDone() : setStep(step + 1));
-
+function CreateWorkspace({ onCancel }) {
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3">
-        <button onClick={onCancel}><ChevronLeft size={18} className="text-slate-400" /></button>
-        <h1 className="text-lg font-bold text-slate-900">Create Workspace</h1>
+      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-4">
+        <button onClick={onCancel} aria-label="Back to reports"><ChevronLeft size={18} /></button>
+        <h1 className="text-lg font-bold text-slate-900">Team access</h1>
       </div>
-
-      <div className="mx-auto max-w-2xl px-6 py-10">
-        <div className="mb-6 flex items-center gap-3 text-sm text-slate-500">
-          <button onClick={back} className="text-slate-400 hover:text-slate-700"><ArrowLeft size={18} /></button>
-          <span className="h-4 w-px bg-slate-200" /> Step {step} of {total}
-        </div>
-
-        {step === 1 && (
-          <>
-            <h2 className="text-3xl font-bold text-slate-900">Create a Workspace</h2>
-            <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-slate-500">Workspaces allow companies to build holistic views of meeting metrics, and allow for custom permissions across teams and individuals.</p>
-            <label className="mt-7 block text-sm font-medium text-slate-600">Name your new organization</label>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your workspace name, e.g., Acme Inc..."
-              className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-violet-400" />
-            <button onClick={() => setAgreed(!agreed)} className="mt-5 flex items-center gap-2.5 text-left text-sm text-slate-600">
-              <span className={"flex h-5 w-5 shrink-0 items-center justify-center rounded border " + (agreed ? "border-violet-600 bg-violet-600 text-white" : "border-slate-300 bg-white")}>{agreed && <Check size={13} />}</span>
-              <span>I have read and agree to the <span className="font-medium text-violet-600">Data Processing Agreement</span></span>
-            </button>
-          </>
-        )}
-
-        {step === 2 && (
-          <>
-            <h2 className="text-3xl font-bold text-slate-900">Invite your team</h2>
-            <p className="mt-3 text-[15px] text-slate-500">Add the people you want in this workspace. You can skip and do this later.</p>
-            <div className="mt-6 space-y-3">
-              {invites.map((iv, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" />
-                    <input value={iv.email} onChange={(e) => setInvites(invites.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} placeholder="name@company.com"
-                      className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-violet-400" />
-                  </div>
-                  <select value={iv.role} onChange={(e) => setInvites(invites.map((x, j) => j === i ? { ...x, role: e.target.value } : x))}
-                    className="rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-600 outline-none">
-                    <option>Member</option><option>Admin</option><option>Viewer</option>
-                  </select>
-                  {invites.length > 1 && <button onClick={() => setInvites(invites.filter((_, j) => j !== i))} className="text-slate-300 hover:text-rose-500"><Trash2 size={16} /></button>}
-                </div>
-              ))}
-            </div>
-            <button onClick={() => setInvites([...invites, { email: "", role: "Member" }])} className="mt-3 flex items-center gap-1.5 text-sm font-medium text-violet-600 hover:text-violet-800"><Plus size={15} /> Add another</button>
-          </>
-        )}
-
-        {step === 3 && (
-          <>
-            <h2 className="text-3xl font-bold text-slate-900">Set permissions</h2>
-            <p className="mt-3 text-[15px] text-slate-500">Choose the defaults for this workspace. You can change these anytime.</p>
-            <div className="mt-6 space-y-3">
-              {[
-                { k: "viewMetrics", label: "Allow members to view team metrics", desc: "Everyone can see aggregated meeting metrics." },
-                { k: "shareDefault", label: "Share reports by default", desc: "New reports are shared with the workspace automatically." },
-                { k: "approveJoin", label: "Require approval to join", desc: "Admins must approve new members." },
-              ].map((p) => (
-                <div key={p.k} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4">
-                  <div className="pr-4"><div className="text-sm font-medium text-slate-700">{p.label}</div><div className="text-xs text-slate-400">{p.desc}</div></div>
-                  <Toggle on={perms[p.k]} onChange={(v) => setPerms({ ...perms, [p.k]: v })} />
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {step === 4 && (
-          <>
-            <h2 className="text-3xl font-bold text-slate-900">Connect a calendar</h2>
-            <p className="mt-3 text-[15px] text-slate-500">Connect a calendar so Octomeet can auto-join your meetings. Optional.</p>
-            <div className="mt-6 grid gap-3 sm:grid-cols-2">
-              {[{ label: "Google Calendar", brand: "googleCalendar" }, { label: "Outlook Calendar", brand: "outlook" }].map((c) => (
-                <button key={c.label} onClick={() => toast("Connecting " + c.label + "…")} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-violet-300">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white"><BrandIcon name={c.brand} size={20} /></div>
-                  <div><div className="text-sm font-medium text-slate-700">{c.label}</div><div className="text-xs text-slate-400">Connect</div></div>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-
-        {step === 5 && (
-          <>
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-500"><Check size={24} /></div>
-            <h2 className="mt-4 text-3xl font-bold text-slate-900">You're all set</h2>
-            <p className="mt-3 text-[15px] text-slate-500">Review your workspace before finishing.</p>
-            <div className="mt-6 space-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm">
-              <div className="flex justify-between"><span className="text-slate-400">Workspace</span><span className="font-medium text-slate-700">{name || "-"}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Invites</span><span className="font-medium text-slate-700">{invites.filter((i) => i.email.trim()).length}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">Share by default</span><span className="font-medium text-slate-700">{perms.shareDefault ? "On" : "Off"}</span></div>
-            </div>
-          </>
-        )}
-
-        <div className="mt-8 flex items-center gap-3">
-          <button onClick={next} disabled={!canNext}
-            className={"rounded-lg px-5 py-2.5 text-sm font-semibold transition " + (canNext ? "bg-violet-600 text-white hover:bg-violet-500" : "cursor-not-allowed bg-slate-200 text-slate-400")}>
-            {step >= total ? "Finish" : "Next Step"}
-          </button>
-          <button onClick={onCancel} className="rounded-lg px-4 py-2.5 text-sm font-medium text-violet-600 hover:bg-violet-50">Cancel</button>
-        </div>
+      <div className="mx-auto max-w-2xl space-y-4 px-6 py-8">
+        <SecHead icon={Users} title="Workspaces are not available yet" desc="OctoMeet currently provides private accounts and access to individual meeting reports." />
+        <p className="text-sm leading-relaxed text-slate-600">You can invite viewers or editors from a report's Share menu. Team workspaces, shared licenses and organization-wide permissions cannot be created from this screen.</p>
+        <a href="mailto:sales@octoplusteam.com?subject=OctoMeet%20team%20access" className="inline-flex min-h-11 items-center rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600">Request team access</a>
       </div>
     </div>
   );
@@ -2847,26 +2778,9 @@ function CalendarView({ onAsk, initialTab, meetings, onOpen }) {
         ) : tab === "schedule" ? (
           <ScheduleMeeting onCreated={loadEvents} />
         ) : (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-4 py-3 text-sm">
-              <span className="flex items-center gap-1.5 text-slate-600"><BrandIcon name="googleCalendar" size={16} /> Scheduling based on: <b>nicolas@octomeet.ai</b> (Google Calendar)</span>
-              <span className="flex gap-4 text-[13px] font-semibold text-violet-600"><button onClick={() => toast("Change calendar - coming soon")}>Change Calendar</button><button onClick={() => toast("Scheduling settings - coming soon")}>Scheduling Settings</button></span>
-            </div>
-            <div>
-              <h3 className="text-lg font-bold text-slate-900">Default scheduling links</h3>
-              <p className="mb-4 text-sm text-slate-500">Allows others to schedule a meeting with you. <span className="text-violet-600">cal.octomeet.ai/nicolas-82n88</span></p>
-              <div className="space-y-3">
-                {links.map((l) => (
-                  <div key={l.m} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4">
-                    <div className="flex items-center gap-3">
-                      <CalToggle on={true} />
-                      <div><div className="text-sm font-semibold text-slate-800">{l.m}-minute Meeting</div><div className="text-[12px] text-violet-600">cal.octomeet.ai/nicolas-82n88/{l.m}-min</div></div>
-                    </div>
-                    <Link2 size={16} className="text-slate-400" />
-                  </div>
-                ))}
-              </div>
-            </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-6">
+            <h3 className="text-lg font-bold text-slate-900">Enlaces públicos de agenda</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">Esta función todavía no está disponible. Podés consultar tu calendario conectado y crear reuniones desde la pestaña Schedule.</p>
           </div>
         )}
       </div>
@@ -3728,66 +3642,54 @@ function IntegrationsView({ onAsk }) {
 /* ============================ MEETING POLICY ===================== */
 const DEFAULT_POLICY = { autoJoin: true, recording: true, consent: true, affective: true, externalShare: false, lockMembers: false, which: "all", who: "any", retention: "90", notetakerName: "OctoMeet AI" };
 function MeetingPolicyView({ onAsk }) {
-  const [p, setP] = useState(DEFAULT_POLICY);
-  // Single source of truth = the DB (so the auto-join cron + bot honor it). Falls back to the
-  // local copy while the request is in flight.
-  useEffect(() => {
-    (async () => { const saved = await store.get(POLICY_KEY, null); if (saved) setP((s) => ({ ...s, ...saved })); })();
-    fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.policy && Object.keys(d.policy).length) setP((s) => ({ ...DEFAULT_POLICY, ...s, ...d.policy })); else if (d) setP((s) => ({ ...s, autoJoin: d.auto_join !== false, notetakerName: d.notetaker_name || s.notetakerName })); }).catch(() => {});
-  }, []);
-  const set1 = (k, v) => setP((s) => {
-    const next = { ...s, [k]: v };
-    store.set(POLICY_KEY, next);
-    fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ policy: next }) }).then(() => toast("Policy saved")).catch(() => toast("Policy saved locally"));
-    return next;
-  });
-  const which = p.which, who = p.who, retention = p.retention;
+  const [p, setP] = useState({ autoJoin: true, notetakerName: "OctoMeet AI" });
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const load = async () => {
+    setLoading(true); setLoaded(false); setError("");
+    try {
+      const r = await fetch("/api/settings", { cache: "no-store" });
+      if (!r.ok) throw new Error("Could not load your recording preferences.");
+      const d = await r.json();
+      setP({ autoJoin: d.auto_join !== false, notetakerName: d.notetaker_name || "OctoMeet AI" });
+      setLoaded(true);
+    } catch (e) { setError(e.message); } finally { setLoading(false); }
+  };
+  useEffect(() => { load(); }, []);
+  const save = async () => {
+    if (!loaded || saving) return;
+    const name = p.notetakerName.trim();
+    if (!name) return setError("Enter a name for your notetaker.");
+    setSaving(true); setError("");
+    try {
+      const next = { autoJoin: p.autoJoin, notetakerName: name };
+      const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ policy: next }) });
+      if (!r.ok) throw new Error("Could not save your preferences. Please retry.");
+      await store.set(POLICY_KEY, next);
+      toast("Recording preferences saved");
+    } catch (e) { setError(e.message); } finally { setSaving(false); }
+  };
   return (
     <>
       <SectionTop title="Meeting Policy" onAsk={onAsk} />
       <div className="flex-1 overflow-y-auto px-6 py-6">
         <div className="mx-auto max-w-2xl space-y-5">
-          <SecHead icon={ShieldCheck} title={tr("meetingPolicyHead")} desc={tr("meetingPolicyDesc")} />
-          <div className="rounded-lg bg-violet-50 p-3 text-[13px] text-violet-700">{tr("policyDefaultsNote")}</div>
-
-          <div className="text-sm font-bold text-slate-800">Auto-Join</div>
-          <ToggleRow title={tr("autoJoinMeetings")} desc="Octomeet automatically joins scheduled meetings from connected calendars." on={p.autoJoin} onChange={(v) => set1("autoJoin", v)}>
-            {p.autoJoin && (
-              <div className="mt-3 space-y-3">
-                <div>
-                  <div className="mb-1 text-[13px] font-semibold text-slate-700">Which meetings</div>
-                  <Radio label="All calendar events" desc="Join every meeting on members' calendars" def checked={which === "all"} onClick={() => set1("which", "all")} />
-                  <Radio label="Events the member is hosting" desc="Only join meetings the member created or owns" checked={which === "host"} onClick={() => set1("which", "host")} />
-                </div>
-                <div>
-                  <div className="mb-1 text-[13px] font-semibold text-slate-700">Who's invited</div>
-                  <Radio label="Any participants" desc="Join regardless of who is invited" def checked={who === "any"} onClick={() => set1("who", "any")} />
-                  <Radio label="Internal only" desc="Only when all invitees are @octomeet.ai" checked={who === "internal"} onClick={() => set1("who", "internal")} />
-                </div>
-              </div>
-            )}
-          </ToggleRow>
-
-          <div className="text-sm font-bold text-slate-800">{tr("recordingData")}</div>
-          <ToggleRow title={tr("allowRecordingTranscription")} desc="Let Octomeet record and transcribe meetings for reports." on={p.recording} onChange={(v) => set1("recording", v)} />
-          <ToggleRow title={tr("requireConsent")} desc="Announce and require consent before recording starts." on={p.consent} onChange={(v) => set1("consent", v)} />
-          <ToggleRow title="Affective metrics" desc="Allow engagement, sentiment, charisma and bias scoring across the org." on={p.affective} onChange={(v) => set1("affective", v)} />
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-sm font-semibold text-slate-800">{tr("dataRetention")}</div>
-            <p className="mb-2 text-[13px] text-slate-500">{tr("dataRetentionDesc")}</p>
-            <select value={retention} onChange={(e) => set1("retention", e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400">
-              <option value="30">{tr("days30")}</option><option value="90">90 days</option><option value="365">1 year</option><option value="forever">{tr("keepForever")}</option>
-            </select>
+          <SecHead icon={ShieldCheck} title="Your recording preferences" desc="These settings apply to your account and new meeting scheduling." />
+          {error && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error} <button onClick={load} className="font-semibold underline">Reload</button></div>}
+          {loading && <p role="status" className="text-sm text-slate-600">Loading preferences…</p>}
+          <fieldset disabled={!loaded || loading || saving} className="space-y-4 disabled:opacity-60">
+            <ToggleRow title="Automatically join calendar meetings" desc="Schedule the notetaker for meetings from your connected Google Calendar. Use each meeting's toggle to cancel an already scheduled notetaker." on={p.autoJoin} onChange={(v) => setP((s) => ({ ...s, autoJoin: v }))} />
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <label htmlFor="policy-notetaker" className="text-sm font-semibold text-slate-800">Notetaker display name</label>
+              <input id="policy-notetaker" value={p.notetakerName} maxLength={80} onChange={(e) => setP((s) => ({ ...s, notetakerName: e.target.value }))} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-violet-500 focus:outline-none" />
+            </div>
+            <button onClick={save} className="min-h-11 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500">{saving ? "Saving…" : "Save preferences"}</button>
+          </fieldset>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-relaxed text-slate-600">
+            Organization-wide rules, host-only filters, automatic retention and consent enforcement are not available yet. Access to each report is managed from its Share menu.
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-sm font-semibold text-slate-800">{tr("notetakerDisplayName")}</div>
-            <p className="mb-2 text-[13px] text-slate-500">{tr("notetakerNameDesc")}</p>
-            <input value={p.notetakerName} onChange={(e) => set1("notetakerName", e.target.value)} placeholder="OctoMeet AI" className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
-          </div>
-
-          <div className="text-sm font-bold text-slate-800">{tr("permissions")}</div>
-          <ToggleRow title={tr("allowExternalSharing")} desc="Members can share reports with people outside octomeet.ai." on={p.externalShare} onChange={(v) => set1("externalShare", v)} />
-          <ToggleRow title={tr("lockSettingsMembers")} desc="Members cannot override these workspace defaults." on={p.lockMembers} onChange={(v) => set1("lockMembers", v)} />
         </div>
       </div>
     </>
@@ -3881,11 +3783,7 @@ function BrandIcon({ name, size = 20 }) {
   }
 }
 
-function LoginView({ onLogin, onGoogle }) {
-  const [mode, setMode] = useState("signin");
-  const [email, setEmail] = useState("");
-  const [tip, setTip] = useState(false);
-  const signup = mode === "signup";
+function LoginView({ onGoogle, sessionError }) {
   const [authError, setAuthError] = useState("");
   useEffect(() => {
     try {
@@ -3893,58 +3791,31 @@ function LoginView({ onLogin, onGoogle }) {
       if (e) { setAuthError(e); window.history.replaceState({}, "", window.location.pathname); }
     } catch (er) { /* ignore */ }
   }, []);
-  const providers = [
-    { label: tr("continueWithGoogle"), icon: <GoogleIcon />, real: true },
-    { label: tr("continueWithMicrosoft"), icon: <MicrosoftIcon /> },
-    { label: tr("continueWithApple"), icon: <AppleIcon /> },
-    { label: tr("continueWithSSO"), icon: <KeyRound size={17} className="text-slate-500" /> },
-  ];
   return (
     <div className="rai-body flex min-h-screen w-full items-center justify-center bg-[#F4F5FA] px-4">
       <StyleInject />
       <div className="w-full max-w-sm py-10">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-3"><OctoLogo size={56} /></div>
-          <h1 className="text-2xl font-bold text-slate-900">{signup ? tr("createAccountTitle") : tr("signInTitle")}</h1>
-          <p className="mt-1 text-sm text-slate-500">{signup ? tr("signupSubtitle") : tr("signinSubtitle")}</p>
+          <h1 className="text-2xl font-bold text-slate-900">{tr("signInTitle")}</h1>
+          <p className="mt-1 text-sm text-slate-500">Acceso privado para usuarios autorizados.</p>
         </div>
-        {authError && (
-          <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" /> <span><b>No se pudo iniciar sesión:</b> {authError}</span>
+        {(authError || sessionError) && (
+          <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" /> <span>{sessionError || "No se pudo iniciar sesión. Verificá que tu cuenta esté autorizada y volvé a intentar."}</span>
           </div>
         )}
         <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          {providers.map((p) => (
-            <button key={p.label} onClick={p.real ? onGoogle : onLogin} className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:shadow-sm">
-              <span className="flex w-5 justify-center">{p.icon}</span> {p.label}
-            </button>
-          ))}
-          <div className="flex items-center gap-3 py-1 text-[12px] text-slate-400"><span className="h-px flex-1 bg-slate-200" /> or <span className="h-px flex-1 bg-slate-200" /></div>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder={tr("emailPlaceholder")} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
-          <button onClick={onLogin} className="w-full rounded-lg bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500">{signup ? tr("createAccountBtn") : tr("continueWithEmail")}</button>
+          <button onClick={onGoogle} className="flex min-h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600">
+            <GoogleIcon /> {tr("continueWithGoogle")}
+          </button>
+          <p className="pt-2 text-center text-sm text-slate-600">Usá la cuenta de Google habilitada por tu administrador.</p>
         </div>
 
-        <div className="mt-4 text-center text-[13px] text-slate-500">
-          {signup
-            ? <>Already have an account? <button onClick={() => setMode("signin")} className="font-semibold text-violet-600">Sign in</button></>
-            : <>{tr("newToOctomeet")} <button onClick={() => setMode("signup")} className="font-semibold text-violet-600">{tr("createAnAccountLink")}</button></>}
-        </div>
-
-        <div className="relative mt-6 flex justify-center">
-          <button onMouseEnter={() => setTip(true)} onMouseLeave={() => setTip(false)} className="text-[13px] font-medium text-violet-600 underline">{tr("whyCalendarAccess")}</button>
-          {tip && (
-            <div className="absolute bottom-full left-1/2 z-10 mb-2 w-72 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-2xl">
-              <div className="text-sm font-bold text-slate-800">Effortless meeting notes.</div>
-              <p className="mt-1 text-[13px] leading-relaxed text-slate-500">Octomeet syncs your calendar events so you can choose which meetings to join and summarize automatically. Works with Zoom, Microsoft Teams, and Google Meet.</p>
-            </div>
-          )}
-        </div>
-
-        {signup && (
-          <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-400">
-            By creating an account, I agree to Octomeet's <a href="https://octomeet.ai/termsofservice" target="_blank" rel="noreferrer" className="text-violet-500 underline">Terms of Service</a> and acknowledge I have read the <a href="https://octomeet.ai/privacy-policy" target="_blank" rel="noreferrer" className="text-violet-500 underline">Privacy Policy</a>.
-          </p>
-        )}
+        <details className="mt-6 text-sm text-slate-600">
+          <summary className="cursor-pointer font-medium text-violet-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600">{tr("whyCalendarAccess")}</summary>
+          <p className="mt-2 leading-relaxed">OctoMeet usa el calendario para encontrar tus reuniones y Gmail para enviar los reportes que compartís. Podés gestionar estas opciones desde tu cuenta.</p>
+        </details>
       </div>
     </div>
   );
@@ -3995,80 +3866,37 @@ function LogoutView({ onCancel, onLogout }) {
 
 /* ============================ PLANS / PRICING ===================== */
 function PlanBillingView({ onBack, onComparePlans, user }) {
-  const planName = (user && user.plan && user.plan[0] ? user.plan[0].toUpperCase() + user.plan.slice(1) : "Enterprise");
-  const history = [
-    { date: "Jun 4, 2026", period: "Jun 4 - Jul 4, 2026" },
-    { date: "May 4, 2026", period: "May 4 - Jun 4, 2026" },
-    { date: "Apr 4, 2026", period: "Apr 4 - May 4, 2026" },
-    { date: "Mar 4, 2026", period: "Mar 4 - Apr 4, 2026" },
-  ];
+  const plan = String(user?.plan || "free").toLowerCase();
+  const planName = plan.charAt(0).toUpperCase() + plan.slice(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const manageBilling = async () => {
+    setBusy(true); setError("");
+    try {
+      const r = await fetch("/api/billing/portal", { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.url) throw new Error(d.error === "no_subscription" ? "This account has no Stripe billing profile. Contact support if you need help with a subscription." : "Could not open billing. Please try again.");
+      window.location.assign(d.url);
+    } catch (e) { setError(e.message); setBusy(false); }
+  };
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
-        <button onClick={onBack}><ChevronLeft size={18} className="text-slate-400" /></button>
+      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-4">
+        <button onClick={onBack} aria-label="Back"><ChevronLeft size={18} /></button>
         <h1 className="text-lg font-bold text-slate-900">{tr("planBilling")}</h1>
       </div>
-      <div className="mx-auto max-w-5xl px-6 py-6">
-        <div className="grid gap-5 lg:grid-cols-2">
-          {/* Current Plan */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">{tr("currentPlan")}</h2>
-              <button onClick={onComparePlans} className="flex items-center gap-1 text-[13px] font-semibold text-violet-600 hover:text-violet-800">{tr("comparePlans")} <ArrowDown size={13} className="-rotate-90" /></button>
-            </div>
-            <div className="flex items-center gap-2"><span className="text-xl font-bold text-slate-900">{planName}</span><span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">Monthly</span></div>
-            <p className="mt-1 text-[13px] text-slate-500">Next invoice July 4, 2026. ($29.75)</p>
-            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-              <button onClick={onComparePlans} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("changePlan")}</button>
-              <button onClick={() => toast("Create a Workspace - coming soon")} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("createWorkspace")}</button>
-              <button onClick={() => { if (window.confirm(tr("cancelPlanConfirm"))) toast("Plan cancellation requested"); }} className="rounded-lg px-4 py-2 text-[13px] font-semibold text-rose-600 hover:bg-rose-50">{tr("cancelPlan")}</button>
-            </div>
-          </div>
-          {/* License Usage */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="mb-3 text-base font-bold text-slate-900">{tr("licenseUsage")}</h2>
-            <p className="text-sm text-slate-600">1 of 1 license is in use</p>
-            <div className="mt-2 h-2 w-full rounded-full bg-slate-100"><div className="h-2 rounded-full bg-violet-600" style={{ width: "100%" }} /></div>
-            <button onClick={() => toast("Add licenses - coming soon")} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("addLicenses")}</button>
-          </div>
-          {/* File Upload Credits */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="mb-3 text-base font-bold text-slate-900">{tr("fileUploadCredits")}</h2>
-            <div className="flex gap-8">
-              <div><div className="text-[12px] text-slate-400">Monthly credits</div><div className="text-xl font-bold text-slate-900">200 minutes</div></div>
-              <div><div className="text-[12px] text-slate-400">Purchased credits</div><div className="text-xl font-bold text-slate-900">0 minutes</div></div>
-            </div>
-            <p className="mt-1 text-[12px] text-slate-400">Resets Jul 1, 2026</p>
-            <button onClick={() => toast("Buy file upload credits - coming soon")} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("buyUploadCredits")}</button>
-          </div>
-          {/* Payment Method */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="mb-3 text-base font-bold text-slate-900">{tr("paymentMethod")}</h2>
-            <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3">
-              <span className="flex items-center gap-2 text-sm text-slate-700">Visa ending in 9878 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Default</span></span>
-              <span className="text-[13px] text-slate-400">Expires 1/2030</span>
-            </div>
-            <div className="mt-4 flex items-center gap-3">
-              <button onClick={() => toast("Update payment method - coming soon")} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("updatePaymentMethod")}</button>
-              <button onClick={() => toast("Add Tax ID - coming soon")} className="flex items-center gap-1 rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-semibold text-violet-600 hover:bg-slate-50"><Plus size={14} /> Add Tax ID</button>
-            </div>
+      <div className="mx-auto max-w-3xl space-y-5 px-6 py-6">
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="text-sm font-semibold text-slate-600">{tr("currentPlan")}</h2>
+          <p className="mt-2 text-2xl font-bold text-slate-900">{planName}</p>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">View your actual invoices, payment method, renewal details and cancellation options in the secure Stripe billing portal.</p>
+          {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button onClick={manageBilling} disabled={busy} className="min-h-11 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? "Opening billing…" : "Manage billing and subscription"}</button>
+            <button onClick={onComparePlans} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">{tr("comparePlans")}</button>
           </div>
         </div>
-        {/* Billing History */}
-        <h2 className="mb-2 mt-7 text-base font-bold text-slate-900">{tr("billingHistory")}</h2>
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="grid grid-cols-[1fr_1.4fr_0.6fr_1fr_40px] border-b border-slate-200 px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-slate-400">
-            <div>{tr("invoiceDate")}</div><div>{tr("description")}</div><div>Qty</div><div>{tr("billingPeriod")}</div><div></div>
-          </div>
-          {history.map((h) => (
-            <div key={h.date} className="grid grid-cols-[1fr_1.4fr_0.6fr_1fr_40px] items-center border-b border-slate-100 px-4 py-3 text-[13px] text-slate-600 last:border-0">
-              <div>{h.date}</div><div>{planName} Plan</div><div>1</div><div>{h.period}</div>
-              <div className="flex justify-end gap-2 text-[12px] font-semibold text-violet-600">
-                <button onClick={() => toast("Opening invoice…")}>Invoice</button>
-              </div>
-            </div>
-          ))}
-        </div>
+        <p className="text-sm text-slate-600">Shared workspace licenses and upload-credit purchases are not available yet. For billing help, <a href="mailto:sales@octoplusteam.com?subject=OctoMeet%20billing" className="font-semibold text-violet-700 underline">contact support</a>.</p>
       </div>
     </div>
   );
@@ -4083,21 +3911,21 @@ function PlansView({ onBack, plan: currentPlan }) {
     try {
       const r = await fetch("/api/billing/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan: key, interval: annual ? "year" : "month" }) });
       const d = await r.json();
-      if (d.url) { window.location.href = d.url; return; }
+      if (r.ok && d.url) { window.location.href = d.url; return; }
       throw new Error(d.error || "checkout failed");
     } catch (e) { toast("Couldn't start checkout - try again"); setBusy(""); }
   };
   const plans = [
     { key: "free", name: "Free", monthly: "$0", annual: "$0", note: "Always free, no credit card",
-      features: ["5 recording hrs / month", "60-minute meetings", "Full AI report, scores & coaching", "Ask Octo (AI search)", "Recommendations & Meeting Policy", "16+ languages", "Mobile & desktop apps"] },
-    { key: "starter", name: "Starter", monthly: "$29", annual: "$23", note: "per seat / month",
-      features: ["Everything in Free", "Unlimited recording", "4-hour max meetings", "15 AI docs & 10 decks / month", "20-language AI dubbing (pay-per-use)", "Free viewer seats", "Calendar auto-join"] },
-    { key: "pro", name: "Pro", monthly: "$49", annual: "$39", note: "per seat / month", popular: true,
-      features: ["Everything in Starter", "40 AI docs & 30 decks / month", "Priority processing", "Calendar browser extension"] },
-    { key: "business", name: "Business", monthly: "$99", annual: "$79", note: "per seat / month · 3+ seats",
-      features: ["Everything in Pro", "200 AI docs & 100 decks / month", "Team dashboards & benchmarking", "Admin controls + SSO-lite", "Shared folders / library", "1-year retention"] },
-    { key: "enterprise", name: "Enterprise", monthly: "Custom", annual: "Custom", note: "5+ seats", contact: true,
-      features: ["Everything in Business", "SSO/SAML + SCIM", "HIPAA & signed DPA", "Domain-wide capture", "Data residency", "Hot-standby joins", "Priority support"] },
+      features: ["5 recording hrs / month", "60-minute meetings", "AI reports, scores & coaching", "Ask Octo", "Individual report sharing", "Responsive web app"] },
+    { key: "starter", name: "Starter", monthly: "$29", annual: "$23", note: "per account / month",
+      features: ["Everything in Free", "No monthly recording-hour cap", "2-hour max meetings", "15 AI docs & 10 decks / month", "AI dubbing", "Calendar auto-join"] },
+    { key: "pro", name: "Pro", monthly: "$49", annual: "$39", note: "per account / month", popular: true,
+      features: ["Everything in Starter", "40 AI docs & 30 decks / month"] },
+    { key: "business", name: "Business", monthly: "$99", annual: "$79", note: "per account / month",
+      features: ["Everything in Pro", "200 AI docs & 100 decks / month"] },
+    { key: "enterprise", name: "Enterprise", monthly: "Custom", annual: "Custom", note: "By agreement", contact: true,
+      features: ["Discuss your requirements", "Scope and terms agreed before purchase", "No automatic enterprise provisioning"] },
   ];
   return (
     <div className="flex-1 overflow-y-auto">
@@ -4110,7 +3938,7 @@ function PlansView({ onBack, plan: currentPlan }) {
           <span className="rounded-full bg-violet-50 px-3 py-1 text-[12px] font-semibold capitalize text-violet-700">Your current plan: {cur}</span>
           <h2 className="mt-3 text-2xl font-bold text-slate-900">{tr("choosePlanHeading")}</h2>
           <div className="mt-4 inline-flex items-center rounded-lg border border-slate-200 bg-white p-1 text-sm">
-            <button onClick={() => setAnnual(true)} className={"rounded-md px-3 py-1.5 font-medium transition " + (annual ? "bg-violet-600 text-white" : "text-slate-500")}>Annual <span className="text-[11px] opacity-80">-25%</span></button>
+            <button onClick={() => setAnnual(true)} className={"rounded-md px-3 py-1.5 font-medium transition " + (annual ? "bg-violet-600 text-white" : "text-slate-500")}>Annual</button>
             <button onClick={() => setAnnual(false)} className={"rounded-md px-3 py-1.5 font-medium transition " + (!annual ? "bg-violet-600 text-white" : "text-slate-500")}>Monthly</button>
           </div>
         </div>
@@ -4135,7 +3963,7 @@ function PlansView({ onBack, plan: currentPlan }) {
               ) : p.contact ? (
                 <button onClick={() => { window.location.href = "mailto:sales@octoplusteam.com?subject=OctoMeet%20Enterprise"; }} className="mt-4 rounded-lg bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500">Contact sales</button>
               ) : (
-                <button disabled={busy === p.key} onClick={() => checkout(p.key)} className="mt-4 rounded-lg bg-violet-600 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-60">{busy === p.key ? "Redirecting…" : "Choose " + p.name}</button>
+                <button disabled={!!busy} onClick={() => checkout(p.key)} className="mt-4 rounded-lg bg-violet-600 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-60">{busy === p.key ? "Redirecting…" : "Choose " + p.name}</button>
               )}
               <ul className="mt-5 space-y-2">
                 {p.features.map((f, i) => (
@@ -4148,7 +3976,7 @@ function PlansView({ onBack, plan: currentPlan }) {
           );})}
         </div>
         <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 text-[12px] text-slate-500">
-          <span className="font-semibold text-slate-600">Recording is unlimited on every paid plan.</span> Teammates who only watch recordings and read docs are free - you only pay for seats that record. Annual saves ~25% vs monthly.
+          <span className="font-semibold text-slate-600">Paid plans allow recordings up to 2 hours each.</span> Prices shown for annual billing are monthly equivalents; checkout confirms the total and applicable taxes. AI requests are also subject to operational safety limits and provider availability. Team workspaces, SSO, regulated-compliance commitments and retention guarantees are not included in these self-service plans.
         </div>
       </div>
     </div>
@@ -4210,9 +4038,7 @@ function EditableField({ label, value, onSave, placeholder }) {
   );
 }
 
-// GDPR "delete everything" control. Requires typing the exact account email, then calls
-// /api/account/delete (which erases all rows across every table + revokes the Google token) and
-// bounces to the logged-out home.
+// Account removal is irreversible. External recording-object erasure is a separate pending task.
 function DangerZone({ email }) {
   const [confirming, setConfirming] = useState(false);
   const [input, setInput] = useState("");
@@ -4223,15 +4049,16 @@ function DangerZone({ email }) {
     setBusy(true);
     try {
       const r = await fetch("/api/account/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmEmail: input.trim() }) });
-      if (!r.ok) throw new Error("delete failed");
-      toast("Your account and all data were deleted");
-      setTimeout(() => { window.location.href = "/"; }, 800);
-    } catch (e) { toast("Could not delete the account - try again"); setBusy(false); }
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(apiError(data, r.status, "No se pudo completar el borrado. La cuenta se conserva para reintentar."));
+      toast(data.recordingStorageDeletionPending ? "Cuenta eliminada. La eliminación de archivos externos debe completarse con soporte." : "Cuenta eliminada.");
+      setTimeout(() => { window.location.href = "/"; }, 3500);
+    } catch (e) { toast(e.message || "Could not delete the account - try again"); setBusy(false); }
   };
   return (
     <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-5">
       <div className="flex items-center gap-2 text-sm font-bold text-rose-700"><AlertTriangle size={16} /> Danger zone</div>
-      <p className="mt-1 text-[13px] text-slate-600">Permanently delete your account and <b>all</b> your data - meetings, recordings, transcripts, AI documents and settings. This cannot be undone.</p>
+      <p className="mt-1 text-[13px] text-slate-600">Eliminá tu cuenta, informes y ajustes, y cancelá la suscripción activa. Es irreversible. Los archivos de grabación y las copias en proveedores externos todavía requieren eliminación con soporte; esta acción no confirma su borrado.</p>
       {!confirming ? (
         <button onClick={() => setConfirming(true)} className="mt-3 rounded-lg border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50">Delete my account</button>
       ) : (
@@ -4248,288 +4075,107 @@ function DangerZone({ email }) {
   );
 }
 
-function AccountSettings({ onBack, lang, setLang, user }) {
-  // Default from the real signed-in Google account (name / email / profile photo).
-  const [profile, setProfile] = useState(() => ({ name: user?.name || "Your Name", jobTitle: "", roleLevel: "", department: "", email: user?.email || "you@company.com", photo: user?.picture || null }));
-  // Keep in sync if the user object loads after this view mounts (and the user hasn't edited yet).
-  useEffect(() => { if (user) setProfile((p) => ({ ...p, name: p.name === "Your Name" ? (user.name || p.name) : p.name, email: p.email === "you@company.com" ? (user.email || p.email) : p.email, photo: p.photo || user.picture || null })); }, [user]);
-  const [vocab, setVocab] = useState([]);
-  const [newWord, setNewWord] = useState("");
-  const [slug, setSlug] = useState(((user?.email || "user").split("@")[0]) + "-82n88");
-  const fileRef = useRef(null);
-  const onPhoto = (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    const reader = new FileReader();
-    reader.onload = () => { setProfile((p) => ({ ...p, photo: reader.result })); toast("Photo updated"); };
-    reader.readAsDataURL(f);
-  };
-  const setP = (k, val) => setProfile((p) => ({ ...p, [k]: val }));
-  const SUBNAV = [tr("navProfileAccount"), "Integrations", tr("navMeetingRecording"), tr("navReportContent"), tr("navReportSharing"), "Notifications", "Ask Octo", tr("navSmartScheduler"), "Folders", tr("navContactsGroups"), tr("navCustomVocabulary"), "Advanced"];
+function AccountSettings({ onBack, onOpenIntegrations, lang, setLang, user }) {
   const [sec, setSec] = useState(0);
-  const [tg, setTg] = useState({
-    autoJoinCal: true, autoJoinUnsched: true, autoNotes: true, transcription: true, playback: true, affective: true,
-    internalAccess: true, externalAccess: false, oneClick: true, mtgReports: true, preReads: false, updateCal: false, thumb: true, liveDash: false, pipDuringShare: true, pipCorner: "br",
-    daily: false, topicReadouts: true, weeklyRecaps: true, recs: true, productUpdates: true, accountInfo: true,
-    chatHistory: true, smartLinks: true, availHours: true, minNotice: true, domainDiscovery: true, cxp: false,
-  });
-  const [whichEvents, setWhichEvents] = useState("all");
-  const [whoInvited, setWhoInvited] = useState("any");
-  // Report Sharing toggles that persist server-side (Report Distribution + access).
-  const PREF_MAP = { mtgReports: "autoRecap", internalAccess: "internalAccess", externalAccess: "externalAccess", oneClick: "oneClick", updateCal: "updateCalendar", pipDuringShare: "pipDuringShare" };
-  const set1 = (k, v) => {
-    setTg((p) => ({ ...p, [k]: v }));
-    if (PREF_MAP[k]) { fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sharing_prefs: { [PREF_MAP[k]]: v } }) }).then(() => toast("Saved")).catch(() => {}); }
+  const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState("");
+  const [prefs, setPrefs] = useState({ autoJoin: true, autoRecap: true, pipDuringShare: true, pipCorner: "br" });
+  const load = async () => {
+    setLoading(true); setLoaded(false); setError("");
+    try {
+      const r = await fetch("/api/settings", { cache: "no-store" });
+      if (!r.ok) throw new Error("Could not load account preferences.");
+      const d = await r.json(), sharing = d.sharing_prefs || {};
+      setPrefs({ autoJoin: d.auto_join !== false, autoRecap: sharing.autoRecap !== false, pipDuringShare: sharing.pipDuringShare !== false, pipCorner: /^(tl|tr|bl|br)$/.test(sharing.pipCorner || "") ? sharing.pipCorner : "br" });
+      setLoaded(true);
+    } catch (e) { setError(e.message); } finally { setLoading(false); }
   };
-  // Which corner the burned-in presenter cam sits in during a screen share (persisted; read by the bot at record time).
-  const setPipCorner = (c) => { setTg((p) => ({ ...p, pipCorner: c })); fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sharing_prefs: { pipCorner: c } }) }).then(() => toast("Saved")).catch(() => {}); };
-  // Load persisted sharing preferences on mount.
-  useEffect(() => { fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { const p = d && d.sharing_prefs; if (p) setTg((t) => ({ ...t, mtgReports: p.autoRecap !== false, internalAccess: p.internalAccess !== false, externalAccess: !!p.externalAccess, oneClick: p.oneClick !== false, updateCal: !!p.updateCalendar, pipDuringShare: p.pipDuringShare !== false, pipCorner: /^(tl|tr|bl|br)$/.test(p.pipCorner || "") ? p.pipCorner : "br" })); }).catch(() => {}); }, []);
-
+  useEffect(() => { load(); }, []);
+  const save = async (key, value) => {
+    if (!loaded || saving) return;
+    setSaving(true); setError("");
+    try {
+      const body = key === "autoJoin" ? { auto_join: value } : { sharing_prefs: { [key]: value } };
+      const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error("Could not save this preference. Please retry.");
+      setPrefs((p) => ({ ...p, [key]: value }));
+      toast("Preference saved");
+    } catch (e) { setError(e.message); } finally { setSaving(false); }
+  };
+  const signOut = async (all) => {
+    setSigningOut(true); setError("");
+    try {
+      const r = await fetch("/api/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ all }) });
+      if (!r.ok) throw new Error("Could not sign out. Please retry.");
+      window.location.assign("/");
+    } catch (e) { setError(e.message); setSigningOut(false); }
+  };
+  const sections = ["Profile", "Integrations", "Recording", "Report sharing", "Security"];
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
-        <button onClick={onBack}><ChevronLeft size={18} className="text-slate-400" /></button>
+      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-4">
+        <button onClick={onBack} aria-label="Back"><ChevronLeft size={18} /></button>
         <h1 className="text-lg font-bold text-slate-900">{tr("accountSettings")}</h1>
       </div>
-
-      <div className="flex">
-        {/* sub-nav */}
-        <div className="w-56 shrink-0 border-r border-slate-200 bg-white py-3">
-          {SUBNAV.map((s, i) => (
-            <button key={s} onClick={() => setSec(i)}
-              className={"block w-full px-5 py-2.5 text-left text-[14px] transition " + (sec === i ? "bg-violet-50 font-semibold text-violet-700" : "text-slate-600 hover:bg-slate-50")}>
-              {s}
-            </button>
-          ))}
-        </div>
-
-        {/* content */}
-        <div className="flex-1 overflow-y-auto px-8 py-7">
+      <div className="flex flex-col md:flex-row">
+        <nav aria-label="Account settings" className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white p-3 md:w-52 md:shrink-0 md:flex-col md:border-b-0 md:border-r">
+          {sections.map((label, i) => <button key={label} onClick={() => setSec(i)} aria-current={sec === i ? "page" : undefined} className={"min-h-11 shrink-0 rounded-lg px-4 py-2 text-left text-sm font-medium transition " + (sec === i ? "bg-violet-50 text-violet-700" : "text-slate-600 hover:bg-slate-50")}>{label}</button>)}
+        </nav>
+        <div className="min-w-0 flex-1 px-4 py-6 sm:px-8">
           <div className="mx-auto max-w-2xl space-y-5">
-
-            {sec === 0 && (<>
-              <SecHead icon={Users} title="Profile & Account" desc="Manage name, role, email, password, and SSO settings." />
-              <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-5">
-                <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full text-xl font-bold text-white" style={{ background: ownerColor(initialsOf(profile.name)) }}>
-                  {profile.photo ? <img src={profile.photo} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : initialsOf(profile.name)}
-                </div>
-                <input ref={fileRef} type="file" accept="image/*" onChange={onPhoto} className="hidden" />
-                <button onClick={() => fileRef.current && fileRef.current.click()} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">{tr("uploadPhoto")}</button>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white">
-                <EditableField label="Name" value={profile.name} onSave={(v) => setP("name", v)} />
-                <EditableField label="Job title" value={profile.jobTitle} placeholder="Not provided" onSave={(v) => setP("jobTitle", v)} />
-                <EditableField label="Role level" value={profile.roleLevel} placeholder="Not provided" onSave={(v) => setP("roleLevel", v)} />
-                <EditableField label="Department" value={profile.department} placeholder="Not provided" onSave={(v) => setP("department", v)} />
-                <div className="border-t border-slate-100 p-4">
-                  <div className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-[13px] text-amber-800">
-                    <AlertTriangle size={15} className="mt-0.5 shrink-0" /> Your primary email cannot be changed because it is connected to an SSO account. To update it, you must first add a password below.
-                  </div>
-                </div>
-                <EditableField label="Primary Email" value={profile.email} onSave={(v) => setP("email", v)} />
-              </div>
+            {error && <div role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error} <button onClick={load} className="font-semibold underline">Reload preferences</button></div>}
+            {sec === 0 && <>
+              <SecHead icon={Users} title="Your profile" desc="Identity and sign-in are managed through your authorized Google account." />
               <div className="rounded-xl border border-slate-200 bg-white p-5">
-                <label className="text-sm font-semibold text-slate-800">{tr("defaultLanguage")}</label>
-                <p className="mb-2 text-[13px] text-slate-500">Set your default language for the Octomeet dashboard</p>
-                <select value={lang} onChange={(e) => setLang(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400">
-                  {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
-                </select>
+                <p className="text-base font-semibold text-slate-900">{user?.name || user?.email}</p>
+                <p className="mt-1 break-all text-sm text-slate-600">{user?.email}</p>
+                <p className="mt-3 text-sm text-slate-600">To update your name or photo, update your Google profile and sign in again. Password sign-in is not available.</p>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
-                <div className="text-sm font-semibold text-slate-800">Sign-In Methods</div>
-                <p className="mb-3 text-[13px] text-slate-500">Connect your accounts to sign in to Octomeet using your credentials from these providers.</p>
-                <div className="flex items-center gap-3 rounded-lg border border-slate-200 px-4 py-3"><BrandIcon name="google" size={18} /> <span className="text-sm font-medium text-slate-700">Google</span><Check size={15} className="ml-auto text-emerald-500" /></div>
-                <div className="mt-3 flex gap-2">
-                  <button onClick={() => toast("Sign-in method - coming soon")} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500">Add Sign-In Method</button>
-                  <button onClick={() => toast("Add password - coming soon")} className="rounded-lg border border-violet-300 px-4 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50">Add Account Password</button>
-                </div>
-              </div>
-              <DangerZone email={user?.email || profile.email} />
-            </>)}
-
-            {sec === 1 && (<>
-              <SecHead icon={LayoutGrid} title="Integrations" desc="Manage and connect external tools and services to Octomeet." />
-              <div>
-                <div className="mb-2 text-sm font-bold text-slate-800">Calendar & Meetings</div>
-                <p className="mb-3 text-[13px] text-slate-500">Allow Octomeet to join your meetings and automatically generate meeting summaries</p>
-                <div className="rounded-xl border border-slate-200 bg-white">
-                  <IntegRow name="Google Calendar" brand="googleCalendar" connectedAs="nicolas@octomeet.ai" />
-                  <IntegRow name="Google Meet" brand="googleMeet" connectedAs="nicolas@octomeet.ai" />
-                  <IntegRow name="Outlook Calendar" brand="outlook" />
-                  <IntegRow name="Zoom Calendar" brand="zoom" />
-                </div>
-              </div>
-              <div>
-                <div className="mb-2 text-sm font-bold text-slate-800">Apps</div>
-                <div className="rounded-xl border border-slate-200 bg-white">
-                  <IntegRow name="Octomeet Web Extension" brand="extension" connectedAs="nicolas@octomeet.ai" />
-                  <IntegRow name="Slack" brand="slack" />
-                  <IntegRow name="HubSpot" brand="hubspot" />
-                  <IntegRow name="Salesforce" brand="salesforce" />
-                </div>
-              </div>
-            </>)}
-
-            {sec === 2 && (<>
-              <SecHead icon={Video} title="Meeting Recording" desc="Manage how your Octomeet Assistant joins and appears in meetings." />
-              <div className="text-sm font-bold text-slate-800">Auto-Join Preferences</div>
-              <ToggleRow title="Auto-Join Calendar Events" desc="Auto-joins scheduled meetings from your connected calendar(s)." on={tg.autoJoinCal} onChange={(v) => set1("autoJoinCal", v)}>
-                {tg.autoJoinCal && (
-                  <div className="mt-3 space-y-3">
-                    <div className="inline-flex items-center gap-1.5 rounded bg-emerald-50 px-2 py-0.5 text-[12px] text-emerald-700"><BrandIcon name="googleCalendar" size={13} /> Google Calendar <Check size={12} /></div>
-                    <div>
-                      <div className="mb-1 text-[13px] font-semibold text-slate-700">Which Calendar Events</div>
-                      <Radio label="All calendar events" desc="Octomeet joins every meeting on your calendar" def checked={whichEvents === "all"} onClick={() => setWhichEvents("all")} />
-                      <Radio label="Calendar events I'm hosting" desc="Octomeet only joins meetings you created or own" checked={whichEvents === "host"} onClick={() => setWhichEvents("host")} />
-                    </div>
-                    <div>
-                      <div className="mb-1 text-[13px] font-semibold text-slate-700">Who's Invited</div>
-                      <Radio label="Any participants" desc="Join regardless of who is on the calendar invite" def checked={whoInvited === "any"} onClick={() => setWhoInvited("any")} />
-                      <Radio label="Internal participants only" desc="Only join when all invitees are from your domain (@octomeet.ai)" checked={whoInvited === "internal"} onClick={() => setWhoInvited("internal")} />
-                    </div>
-                  </div>
-                )}
-              </ToggleRow>
-              <ToggleRow title="Auto-Join Unscheduled Meetings" desc="Octomeet automatically joins unscheduled calls started in Google Meet or Zoom." on={tg.autoJoinUnsched} onChange={(v) => set1("autoJoinUnsched", v)} />
-              <div className="text-sm font-bold text-slate-800">Assistant Appearance</div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="text-sm font-semibold text-slate-800">Assistant Name</div>
-                <p className="mb-2 text-[13px] text-slate-500">Choose the name your Assistant will show when it joins a meeting.</p>
-                <select className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400">
-                  <option>octomeet.ai meeting notes</option><option>Meeting Analytics from Octomeet</option><option>Nicolas's Assistant</option><option>Nicolas's Notetaker</option>
-                </select>
+                <label htmlFor="account-language" className="text-sm font-semibold text-slate-800">{tr("defaultLanguage")}</label>
+                <select id="account-language" value={lang} onChange={(e) => setLang(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">{LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select>
               </div>
-            </>)}
-
-            {sec === 3 && (<>
-              <SecHead icon={Sparkles} title="Report Content" desc="Manage what's captured in your reports and how it's presented." />
-              <ToggleRow title="Automatic Meeting Notes" desc="Automatically generate AI-powered summaries, chapters, action items, and key questions, even when transcripts or recordings are disabled." on={tg.autoNotes} onChange={(v) => set1("autoNotes", v)} />
-              <ToggleRow title="Transcription" desc="Enable transcription for meeting reports you own." on={tg.transcription} onChange={(v) => set1("transcription", v)} />
+            </>}
+            {sec === 1 && <>
+              <SecHead icon={LayoutGrid} title="Your integrations" desc="Review or configure the connections saved to your account." />
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="text-sm font-semibold text-slate-800">Output Language</div>
-                <p className="mb-2 text-[13px] text-slate-500">Octomeet generates transcripts and notes in the meeting's primary language. You can override this.</p>
-                <select className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400"><option>Auto-Detected (Default)</option>{LANGS.map((l) => <option key={l.code}>{l.label}</option>)}</select>
+                <p className="text-sm text-slate-600">Google account: {user?.email}</p>
+                <p className="mt-2 text-sm text-slate-600">{user?.googleReconnectRequired ? "Google needs to be reconnected before Calendar and email can work." : "Calendar and email permissions are managed through Google."}</p>
+                <a href="/api/auth/google/start" className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-violet-300 px-4 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50">Reconnect Google</a>
               </div>
-              <ToggleRow title="Audio & Video Playback" desc="Enable playback for meeting reports you own. Only available with an Enterprise or Enterprise+ plan." on={tg.playback} onChange={(v) => set1("playback", v)} />
-              <ToggleRow title="Affective metrics" desc="Include metrics that calculate engagement, sentiment, charisma, and bias in reports." on={tg.affective} onChange={(v) => set1("affective", v)} />
-              <ToggleRow title="Show presenter during screen share" desc="On for every meeting: the active speaker's camera is composited straight into the recording (a small corner tile) whenever someone shares their screen - perfectly in sync, and it transitions as the speaker changes. Great for trainings. Turn it off for a clean full-screen share. Applies to new recordings." on={tg.pipDuringShare} onChange={(v) => set1("pipDuringShare", v)} />
-              {tg.pipDuringShare && (
-                <div className="ml-1 mt-1 flex items-center gap-3 pl-1">
-                  <span className="text-[13px] text-slate-500">Presenter corner</span>
-                  <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1" style={{ width: 52, height: 36 }} title="Where the presenter camera sits during a screen share">
-                    {["tl", "tr", "bl", "br"].map((c) => (
-                      <button key={c} onClick={() => setPipCorner(c)} aria-label={c}
-                        className={"rounded-sm transition " + (tg.pipCorner === c ? "bg-violet-600" : "bg-slate-300 hover:bg-slate-400")} />
-                    ))}
-                  </div>
-                  <span className="text-[12px] font-medium text-slate-400">{{ tl: "Top left", tr: "Top right", bl: "Bottom left", br: "Bottom right" }[tg.pipCorner] || "Bottom right"}</span>
-                </div>
-              )}
-            </>)}
-
-            {sec === 4 && (<>
-              <SecHead icon={Share2} title="Report Sharing" desc="Manage how reports are shared with meeting participants." />
-              <div className="text-sm font-bold text-slate-800">Sharing Preferences</div>
-              <ToggleRow title="Internal Participant Access" desc="Automatically grant report access for internal (octomeet.ai) meeting participants" on={tg.internalAccess} onChange={(v) => set1("internalAccess", v)} />
-              <ToggleRow title="External Participant Access" desc="Automatically grant report access for external (not octomeet.ai) meeting participants" on={tg.externalAccess} onChange={(v) => set1("externalAccess", v)} />
-              <ToggleRow title="One-Click Sharing" desc="Share reports instantly with a single click for quicker collaboration." on={tg.oneClick} onChange={(v) => set1("oneClick", v)} />
-              <div className="text-sm font-bold text-slate-800">Report Distribution</div>
-              <ToggleRow title="Meeting Reports" desc="Send meeting notes, transcript, and more after a meeting ends" on={tg.mtgReports} onChange={(v) => set1("mtgReports", v)} />
-              <ToggleRow title="Meeting Pre-Reads" desc="Send a recap of the previous meeting before an upcoming meeting" on={tg.preReads} onChange={(v) => set1("preReads", v)} />
-              <ToggleRow title="Update Calendar Event" desc="After a meeting, update the calendar event description with a summary and report link" on={tg.updateCal} onChange={(v) => set1("updateCal", v)} />
-              <ToggleRow title="Display Meeting Thumbnail" desc="Display thumbnail images in Meeting Recap and Pre-Read emails for reports you own." on={tg.thumb} onChange={(v) => set1("thumb", v)} />
-              <div className="text-sm font-bold text-slate-800">Live Meeting Dashboard Access</div>
-              <ToggleRow title="Automatically share the Live Meeting Dashboard" desc="Post a link to the live dashboard in the meeting chat." on={tg.liveDash} onChange={(v) => set1("liveDash", v)} />
-            </>)}
-
-            {sec === 5 && (<>
-              <SecHead icon={Bell} title="Notifications" desc="Manage notifications preferences and email subscriptions." />
-              <ToggleRow title="Daily Summaries" desc="Receive daily summaries that highlight the most important updates that may require a response." on={tg.daily} onChange={(v) => set1("daily", v)} />
-              <ToggleRow title="Topic Readouts" desc="When Octomeet generates a new Readout from email or messaging, automatically notify me." on={tg.topicReadouts} onChange={(v) => set1("topicReadouts", v)} />
-              <ToggleRow title="Weekly Recaps" desc="Receive a Monday summary of last week's meetings and a Thursday wrap-up of remaining action items." on={tg.weeklyRecaps} onChange={(v) => set1("weeklyRecaps", v)} />
-              <ToggleRow title="Recommendations" desc="Notify me when Octomeet generates personalized suggestions and action items" on={tg.recs} onChange={(v) => set1("recs", v)} />
-              <div className="text-sm font-bold text-slate-800">Your Email Preferences</div>
-              <ToggleRow title="Product Updates" desc="Get product updates and announcements from Octomeet" on={tg.productUpdates} onChange={(v) => set1("productUpdates", v)} />
-              <ToggleRow title="Account Info" desc="Receive information from Octomeet about your account" on={tg.accountInfo} onChange={(v) => set1("accountInfo", v)} />
-            </>)}
-
-            {sec === 6 && (<>
-              <SecHead icon={Sparkles} title="Ask Octo" desc="Manage Ask Octo settings and chat history." />
-              <ToggleRow title="Chat History" desc="Automatically save your past chats so you can revisit them later. Only visible to you." on={tg.chatHistory} onChange={(v) => set1("chatHistory", v)}>
-                <button onClick={() => toast("Chat history deleted")} className="mt-3 rounded-lg border border-rose-300 px-4 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50">Delete All Chat History</button>
-              </ToggleRow>
-            </>)}
-
-            {sec === 7 && (<>
-              <SecHead icon={Calendar} title="Smart Scheduler" desc="Configure scheduling links, calendar, conference platform, URL, and availability." />
-              <ToggleRow title="Smart Scheduler Links" desc="Smart Scheduler links allow others to find a time to meet with you via a scheduling link." on={tg.smartLinks} onChange={(v) => set1("smartLinks", v)} />
-              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-                <div><div className="text-sm font-semibold text-slate-800">Scheduling Calendar</div><select className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none"><option>Google Calendar</option></select></div>
-                <div><div className="text-sm font-semibold text-slate-800">Default conferencing platform</div><select className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-500 outline-none"><option>Select one</option><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></div>
-                <div>
-                  <div className="text-sm font-semibold text-slate-800">Custom URL</div>
-                  <div className="mt-1 flex items-center gap-2"><span className="text-sm text-slate-500">cal.octomeet.ai/</span><input value={slug} onChange={(e) => setSlug(e.target.value)} className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" /><button onClick={async () => { try { await navigator.clipboard.writeText("https://cal.octomeet.ai/" + slug); } catch (e) {} toast("Link copied"); }} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white">Copy</button></div>
-                </div>
-              </div>
-              <ToggleRow title="Available hours" desc="Restrict scheduling to the hours you've designated as available (Mon-Fri, 9:00 AM - 5:00 PM)." on={tg.availHours} onChange={(v) => set1("availHours", v)} />
-              <ToggleRow title="Minimum notice" desc="Enforce minimum notice for scheduling meetings (4 hours before event start time)." on={tg.minNotice} onChange={(v) => set1("minNotice", v)} />
-            </>)}
-
-            {sec === 8 && (<>
-              <SecHead icon={Folder} title="Folders" desc="Control how meeting reports are sorted and displayed in folders." />
-              <div><div className="mb-1 text-sm font-bold text-slate-800">Custom Folders</div><p className="mb-3 text-[13px] text-slate-500">Create and manage your own folders to organize meeting reports your way.</p><button onClick={() => toast("New folder - coming soon")} className="flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"><FolderPlus size={16} /> Add New Folder</button></div>
-              <div>
-                <div className="mb-1 text-sm font-bold text-slate-800">Smart Folders</div>
-                <p className="mb-3 text-[13px] text-slate-500">Auto-organize reports by topic. Show or hide folders that aren't relevant to you.</p>
-                <div className="flex flex-wrap gap-2">
-                  {["Account Review","Business Review","Coaching Session","Customer Feedback","Customer Success","Educational","Investor Pitch","Job Interview","One-on-One","Partnership Alignment","Planning Meeting","Sales Call","Sales Strategy","Status Update","Training"].map((f) => (
-                    <span key={f} className="flex items-center gap-1.5 rounded-md bg-slate-100 px-2.5 py-1.5 text-[12px] text-slate-600"><Folder size={12} className="text-violet-400" /> {f}</span>
-                  ))}
-                </div>
-              </div>
-            </>)}
-
-            {sec === 9 && (<>
-              <SecHead icon={Users} title="Contacts & Groups" desc="Manage your contact preferences and groups." />
-              <ToggleRow title="Domain Discovery" desc="Improve sharing by making yourself discoverable within your domain." on={tg.domainDiscovery} onChange={(v) => set1("domainDiscovery", v)} />
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
-                <div className="text-sm font-semibold text-slate-800">Sync Contacts</div>
-                <p className="mb-3 text-[13px] text-slate-500">Sync your contacts from Google or Microsoft to simplify sharing.</p>
-                <div className="flex gap-2"><button onClick={() => toast("Connect Google contacts - coming soon")} className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><BrandIcon name="google" size={16} /> Connect Google</button><button onClick={() => toast("Connect Microsoft contacts - coming soon")} className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><BrandIcon name="microsoft" size={16} /> Connect Microsoft</button></div>
-              </div>
-              <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">No contact groups created<br /><span className="text-[13px]">Create a new group for easier sharing</span></div>
-            </>)}
-
-            {sec === 10 && (<>
-              <SecHead icon={Type} title="Custom Vocabulary" desc="Boost words for better transcript accuracy." />
-              <div className="rounded-lg bg-violet-50 p-3 text-[13px] text-violet-700">Maximum 100 entries.</div>
-              <div className="text-sm font-semibold text-slate-700">{vocab.length} custom words</div>
-              <div className="flex gap-2">
-                <input value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && newWord.trim()) { setVocab((v) => [...v, newWord.trim()]); setNewWord(""); toast("Word added"); } }} placeholder={tr("addWordPlaceholder")} className="flex-1 rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
-                <button onClick={() => { if (newWord.trim()) { setVocab((v) => [...v, newWord.trim()]); setNewWord(""); toast("Word added"); } }} className="flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"><Plus size={16} /> Add new</button>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {vocab.map((w, i) => (<span key={i} className="flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-700">{w}<button onClick={() => setVocab((v) => v.filter((_, j) => j !== i))} className="text-slate-400 hover:text-rose-500"><X size={13} /></button></span>))}
-              </div>
-            </>)}
-
-            {sec === 11 && (<>
-              <SecHead icon={Settings} title="Advanced" desc="Manage additional controls for your account, security, and preferences." />
-              <ToggleRow title="Customer Experience Program" desc="Participate in a voluntary program that stores meeting data to help improve the features in our service." on={tg.cxp} onChange={(v) => set1("cxp", v)} />
+              <button onClick={onOpenIntegrations} disabled={!onOpenIntegrations} className="min-h-11 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">Manage report integrations</button>
+            </>}
+            {(sec === 2 || sec === 3) && loading && <p role="status" className="text-sm text-slate-600">Loading preferences…</p>}
+            {sec === 2 && <fieldset disabled={!loaded || loading || saving} className="space-y-4 disabled:opacity-60">
+              <SecHead icon={Video} title="Recording" desc="Preferences for new meeting scheduling and new recordings." />
+              <ToggleRow title="Automatically join calendar meetings" desc="Turn this off to stop automatically scheduling new notetakers. Cancel already scheduled notetakers from the Calendar meeting toggle." on={prefs.autoJoin} onChange={(v) => save("autoJoin", v)} />
+              <ToggleRow title="Show presenter during screen sharing" desc="Include the active speaker's camera in the recording while someone shares their screen. This setting applies to new recordings." on={prefs.pipDuringShare} onChange={(v) => save("pipDuringShare", v)} />
+              {prefs.pipDuringShare && <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <label htmlFor="presenter-corner" className="text-sm font-semibold text-slate-800">Presenter corner</label>
+                <select id="presenter-corner" value={prefs.pipCorner} onChange={(e) => save("pipCorner", e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="tl">Top left</option><option value="tr">Top right</option><option value="bl">Bottom left</option><option value="br">Bottom right</option></select>
+              </div>}
+              <p className="text-sm leading-relaxed text-slate-600">Host-only scheduling filters, separate transcription controls and automated retention are not available yet. You can delete reports individually.</p>
+            </fieldset>}
+            {sec === 3 && <fieldset disabled={!loaded || loading || saving} className="space-y-4 disabled:opacity-60">
+              <SecHead icon={Share2} title="Report sharing" desc="Choose whether meeting participants receive an automatic recap." />
+              <ToggleRow title="Email recaps to calendar participants" desc="When enabled, calendar invitees receive a report link and recap. When disabled, only the report owner receives the recap. Integration deliveries have their own settings." on={prefs.autoRecap} onChange={(v) => save("autoRecap", v)} />
+              <p className="text-sm leading-relaxed text-slate-600">Manage viewers, editors and public-link access from each report's Share menu. Organization-wide sharing rules, pre-meeting recaps and scheduled notification digests are not available yet.</p>
+            </fieldset>}
+            {sec === 4 && <>
+              <SecHead icon={ShieldCheck} title="Security" desc="Manage access to your account." />
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="text-sm font-semibold text-slate-800">Active Sessions</div>
-                <p className="mb-3 text-[13px] text-slate-500">See where your account is signed in.</p>
-                <div className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3"><div><div className="text-sm font-medium text-slate-700">Chrome Browser (Current)</div><div className="text-[12px] text-slate-400">BR · Active just now</div></div><button onClick={() => toast("Session logged out")} className="text-[13px] font-semibold text-violet-600">Log out</button></div>
-                <button onClick={() => toast("Logged out of all sessions")} className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white">Log out of all sessions</button>
+                <p className="text-sm text-slate-600">Sign out of this browser, or revoke every OctoMeet session for your account, including extension and add-on sessions.</p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button onClick={() => signOut(false)} disabled={signingOut} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-60">Sign out here</button>
+                  <button onClick={() => signOut(true)} disabled={signingOut} className="min-h-11 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{signingOut ? "Signing out…" : "Sign out of all sessions"}</button>
+                </div>
               </div>
-              <div className="rounded-xl border border-rose-200 bg-white p-4">
-                <div className="text-sm font-semibold text-slate-800">Delete Account</div>
-                <p className="mb-3 text-[13px] text-slate-500">This action is permanent and cannot be undone.</p>
-                <button onClick={() => toast("Account deletion requested")} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700">Delete my account</button>
-              </div>
-            </>)}
-
+              <DangerZone email={user?.email} />
+            </>}
+            {saving && <p role="status" className="text-sm text-slate-600">Saving preference…</p>}
           </div>
         </div>
       </div>
@@ -4652,12 +4298,13 @@ function splitPhrases(text) {
   return out.map((s) => s.charAt(0).toUpperCase() + s.slice(1));
 }
 
-function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meetingId, shareTok, coverDone, coverUrl, durationMin, dubs = {}, nameMap = {}, speakerTimeline = [], pipUrl = null, shareIntervals = [] }) {
+export function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meetingId, shareTok, coverDone, coverUrl, durationMin, dubs = {}, nameMap = {}, speakerTimeline = [], media = {} }) {
   const [dur, setDur] = useState(0);
   const [cur, setCur] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [everPlayed, setEverPlayed] = useState(false); // until the user hits play, show 0:00 (poster sits at the cover frame)
   const [hover, setHover] = useState(null);
+  const markerTooltipId = useId();
   const [hovering, setHovering] = useState(false);
   const [mode, setMode] = useState(null);
   const [fading, setFading] = useState(false);
@@ -4668,11 +4315,6 @@ function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meeti
   const [showMetrics, setShowMetrics] = useState(true);
   const [showHighlights, setShowHighlights] = useState(true);
   const [showNames, setShowNames] = useState(false); // Read.ai-style active-speaker name label - OFF by default: Meet already paints each person's name onto their tile in the composited video, so our overlay is redundant (toggle kept in Settings for anyone who wants the lower-third)
-  const [showPip, setShowPip] = useState(false); // training PiP: overlay the speaker's camera during a screen share - OFF by default (button turns it on); shows only when activated AND inside a share
-  const [pipCorner, setPipCorner] = useState("tr"); // which of the 4 corners the pip sits in (drag to move)
-  const [pipDragPos, setPipDragPos] = useState(null); // live {left,top} while dragging
-  const pipRef = useRef(null);
-  const pipDragRef = useRef(null);
   const [autoplayClick, setAutoplayClick] = useState(true);
   const [volume, setVolume] = useState(1);
   const [volOpen, setVolOpen] = useState(false);
@@ -4800,7 +4442,10 @@ function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meeti
   // Seek-bar hover preview (YouTube-style): as the cursor moves over the bar, seek a hidden <video> to that
   // moment and show it in a small thumbnail that follows the cursor. Guarded so we never pile up seeks.
   const onBarHover = (e) => {
+    // Marker movement bubbles here too: it must show text, not seek a thumbnail.
+    if (e.target.closest("[data-timeline-marker]")) { setScrub(null); return; }
     const b = barRef.current; if (!b || !dur) return;
+    setHover(null);
     const r = b.getBoundingClientRect();
     const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     const t = frac * dur;
@@ -4809,6 +4454,7 @@ function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meeti
     if (pv && Number.isFinite(t) && !pv.seeking && Math.abs((pv.currentTime || 0) - t) > 0.15) { try { pv.currentTime = t; } catch (err) {} }
   };
   const onBarLeave = () => setScrub(null);
+  const showMarker = (mk) => { setScrub(null); setHover(mk); };
   const fs = () => { const w = wrapRef.current; if (!w) return; try { document.fullscreenElement ? document.exitFullscreen() : w.requestFullscreen(); } catch (e) {} };
   const setD = (e) => { const d = e.currentTarget.duration; if (isFinite(d)) setDur(d); };
   const toggleMute = () => { const v = videoRef.current; if (!v) return; v.muted = !v.muted; setMuted(v.muted); };
@@ -4935,39 +4581,6 @@ function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meeti
   // chosen language (translated cache when available, else the original text).
   // Netflix-style subtitle: the active phrase for the chosen language (same logic the dub uses).
   const capText = cc ? phraseAt(subLang, cur).text : "";
-  // Training PiP: whether the current playback time is inside a screen-share span (only then do we overlay
-  // the speaker's camera). shareIntervals come from the worker (in the main video's time base).
-  const inShare = !!(showPip && pipUrl && (shareIntervals || []).some((iv) => Array.isArray(iv) && cur >= iv[0] && cur < iv[1]));
-  // Keep the PiP overlay <video> tightly locked to the main video. Big drift (after a seek) -> hard snap;
-  // small continuous drift -> nudge playbackRate so it eases back into lock WITHOUT a visible jump; also
-  // mirrors play/pause and the main video's speed. Driven by the main video's own events + a 250ms poll.
-  useEffect(() => {
-    const pv = pipRef.current, mv = videoRef.current;
-    if (!pv || !mv || !pipUrl || !showPip) return;
-    const sync = () => {
-      try {
-        const rate = mv.playbackRate || 1;
-        const drift = (pv.currentTime || 0) - (mv.currentTime || 0);
-        // The PiP is MUTED, so we can correct hard without any audio artifact. Snap sooner (0.12s) and, for a
-        // residual drift, nudge the rate by ±25% (was a weak ±5% that took ~4s to close a 0.2s gap = the "lots
-        // of delay" the user saw). This keeps the presenter cam within ~0.1s of the main video.
-        if (Math.abs(drift) > 0.12) { pv.currentTime = mv.currentTime; pv.playbackRate = rate; } // hard snap (after a seek / big drift)
-        else if (Math.abs(drift) > 0.02) { pv.playbackRate = rate * (drift > 0 ? 0.75 : 1.25); } // strong ease back into lock
-        else if (pv.playbackRate !== rate) { pv.playbackRate = rate; }
-        if (mv.paused && !pv.paused) pv.pause();
-        else if (!mv.paused && pv.paused) { const p = pv.play(); if (p && p.catch) p.catch(() => {}); }
-      } catch (e) {}
-    };
-    sync();
-    const ev = ["timeupdate", "seeked", "play", "pause", "ratechange"];
-    ev.forEach((n) => mv.addEventListener(n, sync));
-    // Prefer per-rendered-frame sync (requestVideoFrameCallback) for frame-tight lock; fall back to a fast poll.
-    let rafId = 0, useRvfc = typeof mv.requestVideoFrameCallback === "function";
-    const rvfc = () => { sync(); rafId = mv.requestVideoFrameCallback(rvfc); };
-    if (useRvfc) rafId = mv.requestVideoFrameCallback(rvfc);
-    const id = setInterval(sync, useRvfc ? 250 : 100);
-    return () => { clearInterval(id); if (useRvfc && rafId) { try { mv.cancelVideoFrameCallback(rafId); } catch (e) {} } ev.forEach((n) => mv.removeEventListener(n, sync)); };
-  }, [showPip, pipUrl, playing, videoRef]);
 
   // "started" = the user actually pressed play (NOT just the poster frame seeked to coverAt).
   // So a freshly opened report shows "Recording" and plays from 0; only after real playback
@@ -5019,34 +4632,7 @@ function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meeti
           <ChevronsDownUp size={18} />
         </button>
       )}
-      {/* Training PiP toggle (only when this recording captured a speaker-cam stream): show/hide the person
-          talking over a screen share, like the CC button but on top. */}
-      {!collapsed && pipUrl && (
-        <button onClick={() => setShowPip((s) => !s)} title={tr("presenterScreen")}
-          className={"group/pipbtn absolute right-24 top-3 z-40 flex h-9 w-9 items-center justify-center rounded-lg shadow transition " + (showPip ? "bg-violet-600 text-white hover:bg-violet-500" : "bg-white/90 text-violet-700 hover:bg-white")}>
-          <Users size={17} />
-          <span className="pointer-events-none absolute right-0 top-11 z-50 whitespace-nowrap rounded-md bg-black/85 px-2 py-1 text-[11px] font-medium text-white opacity-0 transition group-hover/pipbtn:opacity-100">{tr("presenterScreen")}</span>
-        </button>
-      )}
-      {/* Training PiP overlay: the speaker's camera, synced to the main video, shown only during a share.
-          Draggable to any of the 4 corners (like a Meet self-tile) - snaps to the nearest corner on release. */}
-      {!collapsed && pipUrl && showPip && (() => {
-        const cls = { tr: "right-3 top-14", tl: "left-3 top-14", br: "right-3 bottom-20", bl: "left-3 bottom-20" };
-        return (
-          <div
-            className={"group/pip absolute z-30 w-[26%] max-w-[320px] rounded-xl border-2 border-white/80 bg-black shadow-2xl transition-opacity duration-200 " + (pipDragPos ? "cursor-grabbing" : cls[pipCorner] + " cursor-grab") + " " + (inShare ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none")}
-            style={{ aspectRatio: "16 / 9", ...(pipDragPos ? { left: pipDragPos.left, top: pipDragPos.top, right: "auto", bottom: "auto" } : {}) }}
-            onPointerDown={(e) => { if (!inShare) return; try { e.currentTarget.setPointerCapture(e.pointerId); } catch (er) {} pipDragRef.current = { moved: false }; }}
-            onPointerMove={(e) => { const d = pipDragRef.current; if (!d) return; d.moved = true; const wrap = wrapRef.current && wrapRef.current.getBoundingClientRect(); const box = e.currentTarget.getBoundingClientRect(); if (!wrap) return; setPipDragPos({ left: Math.max(4, Math.min(wrap.width - box.width - 4, e.clientX - wrap.left - box.width / 2)), top: Math.max(4, Math.min(wrap.height - box.height - 4, e.clientY - wrap.top - box.height / 2)) }); }}
-            onPointerUp={(e) => { const d = pipDragRef.current; pipDragRef.current = null; const wrap = wrapRef.current && wrapRef.current.getBoundingClientRect(); if (d && d.moved && wrap) { const x = e.clientX - wrap.left, y = e.clientY - wrap.top; setPipCorner((y < wrap.height / 2 ? "t" : "b") + (x < wrap.width / 2 ? "l" : "r")); } setPipDragPos(null); }}>
-            <video ref={pipRef} src={pipUrl} muted playsInline preload="auto" className="pointer-events-none h-full w-full rounded-[10px] object-cover" />
-            <span className="pointer-events-none absolute left-1/2 top-1 -translate-x-1/2 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-medium text-white opacity-0 transition group-hover/pip:opacity-100">drag to move</span>
-          </div>
-        );
-      })()}
-      {/* The presenter pip shows ONLY in 2 cases: (1) it is activated (the button, ON by default), AND (2) the
-          playback is inside a screen share. No "armed" indicator outside a share - nothing presenter-related shows
-          when there is no share, so the overlay never appears in a third, unexpected condition. */}
+      <SpeakerOverlay mainRef={videoRef} containerRef={wrapRef} collapsed={collapsed} time={cur} meetingId={meetingId} media={media} language={CUR_LANG} />
       {/* Dubbing in progress indicator */}
       {!collapsed && dubStatus === "dubbing" && (
         <div className="absolute left-3 top-3 z-40 flex items-center gap-2 rounded-lg bg-black/75 px-3 py-1.5 text-[12px] font-medium text-white"><Loader2 size={13} className="animate-spin" /> {tr("translatingAudio")} {dubLang}…</div>
@@ -5156,11 +4742,11 @@ function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meeti
             </div>
           </>
         )}
-        {showMetrics && hover && dur > 0 && !isTrailer && (
+        {showHighlights && hover && dur > 0 && !isTrailer && (
           // z-50 so it sits above the controls/menus; clamp the center to >=130px (half the max
           // width) from each edge so a near-left/right marker's tooltip is never clipped by the
           // player's overflow-hidden wrapper.
-          <div className="pointer-events-none absolute bottom-12 z-50 max-w-[260px] -translate-x-1/2 rounded-lg bg-slate-900/95 px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-lg" style={{ left: `clamp(130px, ${(hover.at / dur) * 100}%, calc(100% - 130px))` }}>
+          <div id={markerTooltipId} role="tooltip" className="pointer-events-none absolute bottom-12 z-50 max-w-[260px] -translate-x-1/2 rounded-lg bg-slate-900/95 px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-lg" style={{ left: `clamp(130px, ${(hover.at / dur) * 100}%, calc(100% - 130px))` }}>
             <span className="font-semibold" style={{ color: MARKER_STYLE[hover.type].color }}>{MARKER_STYLE[hover.type].label}</span>
             <span className="text-white/85"> · {hover.label}</span>
           </div>
@@ -5168,8 +4754,8 @@ function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meeti
         {/* Seek-bar hover preview: a mini video of the exact moment under the cursor. Always mounted (kept
             warm) but invisible until hovering; positioned to follow the cursor, clamped away from the edges. */}
         {!collapsed && src && dur > 0 && (
-          <div className={"pointer-events-none absolute bottom-12 z-50 -translate-x-1/2 overflow-hidden rounded-lg border border-white/20 bg-black shadow-2xl transition-opacity duration-100 " + (scrub ? "opacity-100" : "opacity-0")}
-            style={{ left: `clamp(90px, ${(scrub ? scrub.frac : 0) * 100}%, calc(100% - 90px))` }}>
+          <div aria-hidden={!scrub || !!hover} className={"pointer-events-none absolute bottom-12 z-50 -translate-x-1/2 overflow-hidden rounded-lg border border-white/20 bg-black shadow-2xl transition-opacity duration-100 " + (scrub && !hover ? "opacity-100" : "opacity-0")}
+            style={{ visibility: scrub && !hover ? "visible" : "hidden", left: `clamp(90px, ${(scrub ? scrub.frac : 0) * 100}%, calc(100% - 90px))` }}>
             <video ref={scrubRef} src={src} muted playsInline preload="metadata" className="block h-[96px] w-[168px] bg-black object-cover" />
             <div className="absolute inset-x-0 bottom-0 bg-black/75 py-0.5 text-center font-mono text-[10px] font-medium text-white">{fmtClock(scrub ? scrub.t : 0)}</div>
           </div>
@@ -5184,10 +4770,12 @@ function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meeti
           /* Recording / Highlights: chapter-segmented track with colored dots ABOVE it. */
           <div ref={barRef} onClick={onBar} onMouseMove={onBarHover} onMouseLeave={onBarLeave} className="relative h-4 cursor-pointer">
             {showHighlights && dur > 0 && markers.map((mk, i) => (
-              <button key={i} onMouseEnter={() => setHover(mk)} onMouseLeave={() => setHover(null)}
+              <button key={i} type="button" data-timeline-marker onMouseEnter={() => showMarker(mk)} onMouseLeave={() => setHover(null)}
+                onFocus={() => showMarker(mk)} onBlur={() => setHover((current) => current === mk ? null : current)}
+                onKeyDown={(e) => { if (e.key === "Escape") setHover(null); }}
                 onClick={(e) => { e.stopPropagation(); clearMode(); const v = videoRef.current; if (v) { v.currentTime = mk.at; v.play().catch(() => {}); } }}
                 className="absolute top-0 h-2 w-2 -translate-x-1/2 rounded-full border border-white/70 transition hover:scale-150"
-                style={{ left: `${(mk.at / dur) * 100}%`, background: MARKER_STYLE[mk.type].color }} aria-label={mk.label} />
+                style={{ left: `${(mk.at / dur) * 100}%`, background: MARKER_STYLE[mk.type].color }} aria-label={mk.label} aria-describedby={hover === mk ? markerTooltipId : undefined} />
             ))}
             {(dur > 0 ? (segs2.length ? segs2 : [{ start: 0, end: dur }]) : []).map((sg, i) => {
               const f = Math.min(1, Math.max(0, (shownCur - sg.start) / Math.max(0.5, sg.end - sg.start)));
@@ -5301,11 +4889,10 @@ function AskPanel({ meeting, shared, shareTok, savedDeck }) {
     try {
       const r = await fetch("/api/slides", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: meeting.id, shareToken: shared ? shareTok : undefined, slideCount, themeId, withImages, images, files, regenerate: !!regenerate }) });
       const d = await r.json();
-      if (r.status === 429) { toast(withImages ? "You've hit your plan's limit for presentations with images - upgrade for more." : "You've hit your plan's limit for presentations - upgrade in Plans for more."); return; }
-      if (!r.ok || !d.deck) { toast("Couldn't generate the deck - try again"); return; }
+      if (!r.ok || !d.deck) { toast(apiError(d, r.status, "No se pudo generar la presentación.")); return; }
       const genImages = Array.isArray(d.genImages) ? d.genImages : [];
-      const imgUrls = images.map((im) => `data:${im.mediaType};base64,${im.data}`).concat(genImages);
-      const deck = coerceDeck(d.deck, { wantN: slideCount, imageCount: imgUrls.length });
+      const imgUrls = Array.isArray(d.images) ? d.images : images.map((im) => `data:${im.mediaType};base64,${im.data}`).concat(genImages);
+      const deck = coerceDeck(d.deck, { wantN: d.meta?.slideCount || slideCount, imageCount: imgUrls.length });
       const theme = themeId === "custom" ? customTheme(customC1, customC2) : getTheme(d.themeId || themeId);
       setDeckState({ deck, theme, imgUrls, meta: d.meta });
       setHasDeck(true); // a saved deck now exists -> button defaults to opening it
@@ -5534,7 +5121,7 @@ function DocModal({ loading, doc, meta, onClose, onRegenerate, regenerating }) {
             <div className="text-[12px] text-slate-400">{tr("analyzingMeeting")}</div>
           </div>
         ) : (
-          <iframe title="document" srcDoc={full} className="w-full flex-1 bg-white" />
+          <iframe title="document" sandbox="" referrerPolicy="no-referrer" srcDoc={full} className="w-full flex-1 bg-white" />
         )}
       </div>
     </div>
@@ -5587,7 +5174,7 @@ function SlidesModal({ deck, theme, imgUrls, meta, onClose, onRegenerate, regene
             ))}
           </div>
           <div className="relative flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-6">
-            <iframe title="slide" srcDoc={one} className="aspect-video w-full max-w-3xl rounded-lg bg-white shadow-lg" style={{ border: "none" }} />
+            <iframe title="slide" sandbox="" referrerPolicy="no-referrer" srcDoc={one} className="aspect-video w-full max-w-3xl rounded-lg bg-white shadow-lg" style={{ border: "none" }} />
             <button onClick={() => setIdx((i) => Math.max(i - 1, 0))} className="absolute left-3 rounded-full bg-white/90 p-2 shadow disabled:opacity-30" disabled={idx === 0}><ChevronLeft size={18} /></button>
             <button onClick={() => setIdx((i) => Math.min(i + 1, deck.slides.length - 1))} className="absolute right-3 rounded-full bg-white/90 p-2 shadow disabled:opacity-30" disabled={idx === deck.slides.length - 1}><ChevronRight size={18} /></button>
           </div>
@@ -5874,8 +5461,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
     try {
       const r = await fetch("/api/document", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: meeting.id, shareToken: shared ? shareTok : undefined, regenerate: !!regenerate }) });
       const d = await r.json();
-      if (r.status === 429) { toast("You've hit your plan's limit for AI documents - upgrade in Plans for more."); return; }
-      if (!r.ok || !d.doc) { toast("Couldn't generate the document - try again"); return; }
+      if (!r.ok || !d.doc) { toast(apiError(d, r.status, "No se pudo generar el documento.")); return; }
       setSaved((s) => ({ ...s, doc: true })); // a saved version now exists -> button becomes "Open doc"
       setDocData({ doc: d.doc, meta: d.meta || { title: meeting.title, date: meeting.date } }); // opens the modal (saved or fresh)
     } catch (e) { toast("Network error"); } finally { setDocBusy(false); }
@@ -6126,10 +5712,10 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setRenaming(false)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <h3 className="mb-3 text-base font-bold text-slate-900">Rename Report</h3>
-            <input value={renameVal} onChange={(e) => setRenameVal(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && renameVal.trim()) { onRename && onRename(meeting, renameVal.trim()); setRenaming(false); toast("Renamed"); } }} autoFocus className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" />
+            <input value={renameVal} onChange={(e) => setRenameVal(e.target.value)} onKeyDown={async (e) => { if (e.key === "Enter" && renameVal.trim()) { try { if (onRename) await onRename(meeting, renameVal.trim()); setRenaming(false); toast("Renamed"); } catch (error) { toast(error.message); } } }} autoFocus className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" />
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setRenaming(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-              <button onClick={() => { if (renameVal.trim()) { onRename && onRename(meeting, renameVal.trim()); setRenaming(false); toast("Renamed"); } }} disabled={!renameVal.trim()} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:bg-slate-200 disabled:text-slate-400">Save</button>
+              <button onClick={async () => { if (renameVal.trim()) { try { if (onRename) await onRename(meeting, renameVal.trim()); setRenaming(false); toast("Renamed"); } catch (error) { toast(error.message); } } }} disabled={!renameVal.trim()} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:bg-slate-200 disabled:text-slate-400">Save</button>
             </div>
           </div>
         </div>
@@ -6177,7 +5763,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
       <div className="mx-auto max-w-5xl px-6 py-5">
         {meeting.video ? (
           <div className="mb-5">
-            <MeetingVideo videoRef={videoRef} src={meeting.video} coverAt={meeting.coverAt} markers={markers} turns={meeting.transcript} subtitles={meeting.subtitles} meetingId={meeting.id} shareTok={shared ? shareTok : null} coverDone={!!meeting.cover_url} coverUrl={meeting.cover_url || null} durationMin={meeting.durationMin} dubs={meeting.dubs} nameMap={fullNameMap} speakerTimeline={(meeting.coaching && meeting.coaching.speakerTimeline) || []} pipUrl={(meeting.coaching && meeting.coaching.pipUrl) || null} shareIntervals={(meeting.coaching && meeting.coaching.shareIntervals) || []} />
+            <MeetingVideo videoRef={videoRef} src={meeting.video} coverAt={meeting.coverAt} markers={markers} turns={meeting.transcript} subtitles={meeting.subtitles} meetingId={meeting.id} shareTok={shared ? shareTok : null} coverDone={!!meeting.cover_url} coverUrl={meeting.cover_url || null} durationMin={meeting.durationMin} dubs={meeting.dubs} nameMap={fullNameMap} speakerTimeline={(meeting.media && meeting.media.speakerTimeline) || []} media={meeting.media || meeting.coaching || {}} />
           </div>
         ) : (
           <div className="mb-5 flex aspect-video w-full items-center justify-center rounded-2xl border border-slate-200 bg-gradient-to-br from-violet-50 to-violet-50 text-center text-sm text-slate-500">
@@ -6738,7 +6324,6 @@ const EXAMPLE_TRANSCRIPT =
 function UploadModal({ onClose, onSave, onUploaded }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [notify, setNotify] = useState(true);
   const [fileName, setFileName] = useState("");
   const [transcript, setTranscript] = useState("");
   const [mediaFile, setMediaFile] = useState(null); // an audio/video file to transcribe via AssemblyAI
@@ -6785,27 +6370,15 @@ function UploadModal({ onClose, onSave, onUploaded }) {
     }
     setBusy(true); setErr("");
     try {
-      const sys = "You are a meeting-intelligence analyst. Read the transcript and return ONLY a JSON object (no markdown) with this shape:\n" +
-        `{"summary": string - a THOROUGH multi-paragraph recap (3-5 full paragraphs, ~250-450 words, blank line between paragraphs, never one paragraph) in the meeting's language for someone who missed it: FIRST paragraph = context, purpose and the headline outcome; MIDDLE paragraphs = one per major theme with the WHY behind each and where it landed; FINAL paragraph = decisions and commitments (with owners) and what stays open; complement, never repeat, the topics/actionItems/nextSteps; stay specific and neutral with real names, numbers and decisions, no invented facts, "topics": string[] (max 5), "keyQuestions": string[] (max 4), "actionItems": [{"owner": string, "task": string, "due": string}] (max 6), "nextSteps": string[] (max 3), "participants": [{"name": string, "role": string, "talkPct": integer, "sentiment": "Positive"|"Neutral"|"Negative"}], "scores": {"overall": int, "engagement": int, "sentiment": int, "balance": int, "clarity": int} (0-100), "sentimentLabel": "Positive"|"Neutral"|"Negative", "sentimentTimeline": number[] (8 values -1..1)}.\n` +
-        "Infer speaker names from the transcript. Keep strings short. Never use em dashes or en dashes (the — or – characters) in any value, only a normal hyphen (-).";
       const baseTitle = (fileName || "Uploaded meeting").replace(/\.[^.]+$/, "");
-      const out = await callClaude([{ role: "user", content: "Title: " + baseTitle + "\n\nTranscript:\n" + transcript }], sys);
-      const parsed = extractJSON(out);
-      const turns = parseTranscript(transcript);
-      const meeting = mk({
-        // uploaded: keeps this local meeting visible for signed-in users (allMeetings filter).
-        id: "m" + Date.now(), title: baseTitle, date: REF_TODAY, source: "Upload", folder: "Meetings", uploaded: true,
-        timeStart: "-", timeEnd: "-", owner: "NB", readScore: parsed.scores?.overall ?? 80,
-        video: VIDEOS[(baseTitle.length) % VIDEOS.length],
-        participantsCount: (parsed.participants || []).length || 2,
-        summary: parsed.summary || "", topics: parsed.topics || [], keyQuestions: parsed.keyQuestions || [],
-        actionItems: (parsed.actionItems || []).map((a) => ({ ...a, done: false })), nextSteps: parsed.nextSteps || [],
-        participants: parsed.participants || [], scores: parsed.scores || { overall: 75, engagement: 75, sentiment: 75, balance: 75, clarity: 75 },
-        sentimentLabel: parsed.sentimentLabel || "Neutral", sentimentTimeline: parsed.sentimentTimeline || [0, 0, 0, 0, 0, 0, 0, 0],
-        transcript: turns,
+      const response = await fetch("/api/transcript-import", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: baseTitle, transcript }),
       });
-      onSave(meeting);
-    } catch (e) { setErr("Couldn't analyze that transcript. Check ANTHROPIC_API_KEY and try again."); }
+      const data = await response.json();
+      if (!response.ok || !data.meetingId) throw new Error(apiError(data, response.status, "No se pudo analizar la transcripción."));
+      onUploaded?.(data.meetingId, { ready: true });
+    } catch (e) { setErr(e.message || "Error de conexión. Intentá nuevamente."); }
     finally { setBusy(false); }
   };
 
@@ -6849,10 +6422,7 @@ function UploadModal({ onClose, onSave, onUploaded }) {
 
         {err && <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-[13px] text-amber-800"><AlertTriangle size={15} className="mt-0.5 shrink-0" /> {err}</div>}
 
-        <label className="mt-4 flex items-center gap-2.5 text-sm text-slate-600">
-          <button type="button" onClick={() => setNotify((v) => !v)} className={"flex h-5 w-5 items-center justify-center rounded border transition " + (notify ? "border-violet-600 bg-violet-600 text-white" : "border-slate-300 bg-white")}>{notify && <Check size={13} />}</button>
-          Notify me by email when my reports are ready
-        </label>
+        <p className="mt-4 text-sm text-slate-600">Your completed report will appear in Reports.</p>
 
         <div className="mt-5 flex items-center justify-end gap-3">
           <button onClick={onClose} className="text-sm font-semibold text-violet-600 hover:text-violet-800">Cancel</button>

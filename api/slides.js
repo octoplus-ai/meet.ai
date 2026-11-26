@@ -1,91 +1,45 @@
 // Generate a Gamma-style slide deck (structured JSON) from a meeting. Mirrors api/document.js:
-// same auth (owner session OR shareToken), same Anthropic call + JSON repair. Adds optional
+// Owners generate; verified shared viewers may open saved decks. Adds optional
 // attached images (Claude vision) and attached text files to inform/improve the deck.
-import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
-import { resolveShareToken } from "./lib/share.js";
-import { artifactKey, getArtifact, saveArtifact, consumeQuota } from "./lib/limits.js";
+import { artifactKey, getArtifact, saveArtifact, consumeQuota, releaseQuota } from "./lib/limits.js";
+import { AI_MODEL, AIError, parseBody, meetingAccess, requireGeneration, anthropic, rateLimit, sendAIError } from "./lib/ai.js";
 import { extractJson } from "./lib/aijson.js";
 import { noDashes } from "./lib/nodash.js";
 import { CLASSIFY_INTRO, DECK_GUIDANCE } from "./lib/meetingType.js";
+import { validDeck } from "./lib/ai-output.js";
 
-export const config = { maxDuration: 60 };
-
-async function sessionUser(req) {
-  const t = parseCookies(req).om_session;
-  if (!t) return null;
-  const s = await sb(`sessions?token=eq.${encodeURIComponent(t)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-  return s.length ? s[0].user_id : null;
-} // AI image generation needs headroom
-
-const MODEL = "claude-sonnet-4-6";
-const enc = encodeURIComponent;
+export const config = { maxDuration: 180 };
 const VALID_LAYOUTS = ["cover", "agenda", "bullets", "twoColumn", "bigStat", "quote", "imageText", "timeline", "closing"];
 
-// Generate one AI image as a data URL. Tries gpt-image-1, then falls back to dall-e-3 so images
-// NEVER silently break (gpt-image-1 requires an org-verified key; dall-e-3 does not). null only if both fail.
+// Generate compressed backgrounds with the configured image model and a bounded deadline.
 async function genImageWith(key, model, prompt) {
-  // dall-e-3 is the FALLBACK and only ever a full-bleed background behind a dark scrim, so "hd"
-  // detail is invisible under the scrim - "standard" looks identical, generates faster and costs ~half.
-  const body = model === "gpt-image-1"
-    ? { model, prompt, size: "1536x1024", quality: "medium", n: 1 }
-    : { model: "dall-e-3", prompt, size: "1792x1024", quality: "standard", response_format: "b64_json", n: 1 };
+  const body = { model, prompt, size: "1536x1024", quality: "medium", output_format: "jpeg", output_compression: 70, n: 1 };
   const r = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(90000),
   });
   if (!r.ok) throw new Error(`${model} ${r.status}: ${(await r.text().catch(() => "")).slice(0, 160)}`);
   const d = await r.json();
   const b64 = d && d.data && d.data[0] && d.data[0].b64_json;
   if (!b64) throw new Error(`${model}: empty response`);
-  return "data:image/png;base64," + b64;
+  return "data:image/jpeg;base64," + b64;
 }
 
-// If the deployment's OpenAI key is NOT org-verified, gpt-image-1 fails on EVERY image and each one
-// pays a full doomed round-trip before falling back to dall-e-3. Latch the failure once per warm
-// lambda so subsequent images (this deck AND later requests) skip straight to dall-e-3. Set back to
-// false is never needed - a cold start clears it, which re-probes after a possible key upgrade.
-let gptImageBroken = false;
 async function genImage(key, prompt) {
   const p = String(prompt || "").slice(0, 900);
   if (!p) return null;
-  const models = gptImageBroken ? ["dall-e-3"] : ["gpt-image-1", "dall-e-3"];
+  const models = [process.env.OPENAI_IMAGE_MODEL || "gpt-image-1"];
   for (const model of models) {
     try { return await genImageWith(key, model, p); }
     catch (e) {
-      if (model === "gpt-image-1") gptImageBroken = true; // don't repay this doomed call per-image
-      console.warn("[slides] image gen failed on", model + ":", e.message);
+      console.warn("[slides] image generation unavailable", e?.name || "Error");
     }
   }
   return null;
 }
 
-async function loadMeeting(req, body, ownerId) {
-  if (ownerId && body.meetingId) {
-    const m = await sb(`meetings?id=eq.${enc(body.meetingId)}&user_id=eq.${ownerId}&select=*,reports(*)`);
-    if (m.length) return m[0];
-  }
-  if (body.shareToken) {
-    const r = await resolveShareToken(body.shareToken);
-    if (r && r.meeting) {
-      const m = await sb(`meetings?id=eq.${enc(r.meeting.id)}&select=*,reports(*)`);
-      if (m.length) return m[0];
-    }
-  }
-  return null;
-}
-
-async function loadMeetings(req, body, ownerId) {
-  if (Array.isArray(body.meetingIds) && body.meetingIds.length) {
-    if (!ownerId) return [];
-    const ids = body.meetingIds.filter((x) => typeof x === "string").slice(0, 12).map(enc).join(",");
-    if (!ids) return [];
-    return (await sb(`meetings?id=in.(${ids})&user_id=eq.${ownerId}&select=*,reports(*)`)) || [];
-  }
-  const one = await loadMeeting(req, body, ownerId);
-  return one ? [one] : [];
-}
 function meetingSection(m, per) {
   const r = (Array.isArray(m.reports) ? m.reports[0] : m.reports) || {};
   const tr = r.transcript;
@@ -104,34 +58,36 @@ function meetingSection(m, per) {
 }
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
+  let quota, saved = false;
   try {
-    const key = process.env.ANTHROPIC_API_KEY;
-    if (!key) return res.status(500).json({ error: "ANTHROPIC_API_KEY not set" });
-    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
-    // Resolve session -> owner id ONCE and reuse it (was queried twice, serially).
-    const ownerId = await sessionUser(req);
-    const mtgs = await loadMeetings(req, body, ownerId);
-    if (!mtgs.length) return res.status(401).json({ error: "not authorized" });
+    const body = parseBody(req);
+    const access = await meetingAccess(req, body);
+    const mtgs = access.meetings;
     const multi = mtgs.length > 1;
     const m = mtgs[0];
 
     const N = Math.max(4, Math.min(16, parseInt(body.slideCount, 10) || 8));
-    const themeId = body.themeId || "sleek-dark";
-    const acct = ownerId || (m && m.user_id) || null; // accountable owner (charged even on the share path)
-    const withImages = !!body.withImages && !!process.env.OPENAI_API_KEY && !!ownerId; // image gen: owner only
+    const themeId = String(body.themeId || "sleek-dark").slice(0, 50);
+    const acct = access.ownerId;
+    const withImages = !!body.withImages;
     const kind = withImages ? "deck_img" : "deck";
 
     // Saved-artifact cache + hidden monthly cap (owner session only).
     const akey = artifactKey(mtgs.map((x) => x.id));
-    if (acct && !(ownerId && body.regenerate)) {
-      const a = await getArtifact(acct, kind, akey);
-      if (a && a.payload && a.payload.deck) return res.status(200).json({ deck: a.payload.deck, genImages: a.payload.genImages || [], themeId: (a.meta && a.meta.themeId) || themeId, meta: a.meta || {}, cached: true });
+    if (!(access.isOwner && body.regenerate)) {
+      const a = await getArtifact(acct, kind, akey) || (!withImages ? await getArtifact(acct, "deck_img", akey) : null);
+      if (a?.payload?.deck) {
+        if (!validDeck(a.payload.deck)) throw new AIError(502, "artifact_invalid", "La presentación guardada tiene un formato inválido. El propietario debe generar una nueva versión.");
+        return res.status(200).json({ deck: a.payload.deck, images: a.payload.images, genImages: a.payload.genImages || [], themeId: a.meta?.themeId || themeId, meta: a.meta || {}, cached: true });
+      }
     }
-    if (acct) {
-      const q = await consumeQuota(acct, kind);
-      if (!q.ok) return res.status(429).json({ error: "limit", kind });
-    }
+    requireGeneration(access);
+    if (!process.env.ANTHROPIC_API_KEY) throw new AIError(503, "ai_not_configured", "El servicio de IA no está configurado en este ambiente.");
+    if (withImages && !process.env.OPENAI_API_KEY) throw new AIError(503, "images_not_configured", "La generación de imágenes no está configurada en este ambiente.");
+    quota = await consumeQuota(acct, kind, akey);
+    if (!quota.ok) return res.status(quota.error === "upgrade_required" ? 403 : 429).json({ error: quota.error, kind, used: quota.used, cap: quota.cap, message: quota.error === "upgrade_required" ? "Tu plan no incluye presentaciones de IA. Revisá tu suscripción en Planes." : "Llegaste al límite mensual de presentaciones de tu plan." });
 
     const per = Math.max(1500, Math.floor(9000 / mtgs.length));
     const ctxText = mtgs.map((x) => meetingSection(x, per)).join("\n\n---\n\n") || "(no transcript available)";
@@ -140,6 +96,7 @@ export default async function handler(req, res) {
       .map((f) => `\n--- Attached file: ${String(f.name || "file")} ---\n${String(f.text || "").slice(0, 4000)}`).join("");
 
     const images = (Array.isArray(body.images) ? body.images : []).slice(0, 4);
+    if (images.some((im) => !im || !["image/png", "image/jpeg", "image/webp"].includes(im.mediaType) || typeof im.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(im.data)) || images.reduce((n, im) => n + im.data.length, 0) > 2000000) throw new AIError(400, "invalid_images", "Las imágenes adjuntas son demasiado grandes o tienen un formato no compatible.");
     const imageBlocks = images.map((im) => ({ type: "image", source: { type: "base64", media_type: im.mediaType || "image/jpeg", data: String(im.data || "") } }));
     const imageManifest = images.length
       ? `\n\nThe user attached ${images.length} image(s), referenceable as ${images.map((_, i) => `img_${i}`).join(", ")}. Use them on "imageText" slides via "imageRef" where genuinely relevant; otherwise omit imageRef.`
@@ -177,19 +134,17 @@ NEVER use em dashes or en dashes (the "—" or "–" characters) in any slide te
 
     const userContent = [{ type: "text", text: ctxText + fileText }, ...imageBlocks];
 
-    const up = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    await rateLimit(acct, kind, 10);
+    const up = await anthropic({
       // 8000 (was 4000): stop a rich deck's JSON from being truncated mid-slide (which parsed to a
       // 500). extractJson is the truncation-proof safety net.
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, system: sys, messages: [{ role: "user", content: userContent }] }),
+      model: AI_MODEL, max_tokens: 8000, system: sys, messages: [{ role: "user", content: userContent }],
     });
-    if (!up.ok) { const tx = await up.text().catch(() => ""); return res.status(502).json({ error: "claude_failed", detail: tx.slice(0, 300) }); }
     const data = await up.json();
     const text = (data.content && data.content[0] && data.content[0].text) || "";
     // Strip any em/en dashes the model produced anyway (belt-and-suspenders on top of the prompt rule).
     const deck = noDashes(extractJson(text));
-    if (!deck || typeof deck !== "object" || !Array.isArray(deck.slides)) return res.status(502).json({ error: "deck_parse_failed", stop: data.stop_reason || "" });
+    if (!validDeck(deck)) throw new AIError(502, "deck_parse_failed", "La IA devolvió una presentación con formato inválido. Volvé a intentar.");
     deck.themeId = themeId;
 
     // Generate AI background images for slides Claude flagged with imagePrompt (parallel, capped).
@@ -197,13 +152,19 @@ NEVER use em dashes or en dashes (the "—" or "–" characters) in any slide te
     if (withImages && Array.isArray(deck.slides)) {
       const picks = deck.slides.filter((s) => s && typeof s.imagePrompt === "string" && s.imagePrompt.trim()).slice(0, 5);
       const results = await Promise.all(picks.map((s) => genImage(process.env.OPENAI_API_KEY, s.imagePrompt)));
+      if (!results.length || results.every((x) => !x)) throw new AIError(502, "images_failed", "No se pudieron generar las imágenes. Podés reintentar o elegir una presentación sin imágenes.");
       const userCount = images.length;
       picks.forEach((s, i) => { if (results[i]) { genImages.push(results[i]); s.bgImage = userCount + genImages.length - 1; } });
     }
     const meta = { title: multi ? `${mtgs.length} meetings` : (m.title || "Meeting"), date: m.start_time || m.created_at || "", themeId, slideCount: N, withImages, meetingType: deck.meetingType || "", meetingTypeLabel: deck.meetingTypeLabel || "" };
-    if (acct) await saveArtifact(acct, kind, akey, { deck, genImages }, meta);
-    return res.status(200).json({ deck, genImages, themeId, meta, cached: false });
+    const allImages = images.map((im) => `data:${im.mediaType};base64,${im.data}`).concat(genImages);
+    if (JSON.stringify({ deck, images: allImages, genImages }).length > 4000000) throw new AIError(502, "images_too_large", "Las imágenes generadas superan el tamaño permitido. Intentá con menos imágenes.");
+    meta.meetingIds = mtgs.map((x) => x.id);
+    if (acct) await saveArtifact(acct, kind, akey, { deck, images: allImages, genImages }, meta, quota);
+    saved = true;
+    return res.status(200).json({ deck, images: allImages, genImages, themeId, meta, cached: false });
   } catch (e) {
-    res.status(500).json({ error: String(e.message || e) });
+    if (!saved) await releaseQuota(quota).catch(() => console.error("[slides] quota release failed"));
+    return sendAIError(res, e);
   }
 }

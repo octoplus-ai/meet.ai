@@ -4,46 +4,62 @@
 //    (BOT_INGEST_SECRET + meetingId, same contract as api/bot/ingest.js).
 // Builds the SAME rich AI report the bot paths produce, so the whole app works identically.
 import { sb } from "../lib/supa.js";
-import { parseCookies } from "../lib/session.js";
+import { sessionUserId } from "../lib/session.js";
 import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants } from "../lib/process.js";
+import { timingSafeEqual } from "node:crypto";
+import { AIError, parseBody, sendAIError } from "../lib/ai.js";
+import { takeBudget } from "../lib/ai-budget.js";
+import { isOwnedMediaRef, isMediaDeleted } from "../lib/media.js";
+import { saveMediaReport } from "../lib/report-delivery.js";
+
+export const config = { maxDuration: 180 };
 
 const enc = encodeURIComponent;
 const SPK_LABEL = /^Speaker [A-Z]{1,2}$/; // raw diarization labels are not name hints
 
 async function userId(req, body) {
-  const auth = req.headers.authorization || "";
-  const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : null;
-  const t = bearer || (body && body.token) || parseCookies(req).om_session;
-  const s = await sb(`sessions?token=eq.${encodeURIComponent(t || "")}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-  return s.length ? s[0].user_id : null;
+  return sessionUserId(req, { allowBearer: true, token: body?.token });
 }
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") { res.status(405).json({ error: "POST only" }); return; }
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+    const body = parseBody(req);
 
     // Auth: worker/orchestrator secret first (it also uses the Authorization header, so it must
     // never be mistaken for a session token), then the user's session for direct panel posts.
     const SECRET = process.env.BOT_INGEST_SECRET;
     const given = body.secret || req.headers["x-bot-ingest-secret"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    const secretAuth = !!(SECRET && given === SECRET && body.meetingId);
+    const secretAuth = !!(SECRET && typeof given === "string" && Buffer.byteLength(SECRET) === Buffer.byteLength(given) && timingSafeEqual(Buffer.from(SECRET), Buffer.from(given)) && body.meetingId);
     let uid = null, meeting = null;
     if (secretAuth) {
       const rows = await sb(`meetings?id=eq.${enc(body.meetingId)}&select=*`);
       meeting = rows[0];
-      if (!meeting) return res.status(404).json({ error: "meeting not found" });
+      if (!meeting) return res.status(404).json({ error: "meeting_not_found" });
+      if (isMediaDeleted(meeting)) return res.status(409).json({ error: "meeting_deleted" });
       if (meeting.status === "done") return res.status(200).json({ ok: true, alreadyDone: true, meeting_id: meeting.id });
       uid = meeting.user_id;
     } else {
       uid = await userId(req, body);
       if (!uid) return res.status(401).json({ error: "not authenticated" });
+      if (body.meetingId) {
+        meeting = (await sb(`meetings?id=eq.${enc(body.meetingId)}&user_id=eq.${enc(uid)}&select=*`))?.[0];
+        if (!meeting) return res.status(404).json({ error: "meeting_not_found" });
+        if (isMediaDeleted(meeting)) return res.status(409).json({ error: "meeting_deleted" });
+        if (meeting.status === "done") return res.status(200).json({ ok: true, alreadyDone: true, meeting_id: meeting.id });
+      }
     }
 
-    const turns = Array.isArray(body.turns) ? body.turns : [];
+    if (body.turns != null && !Array.isArray(body.turns)) throw new AIError(400, "invalid_transcript", "La transcripción no es válida.");
+    const inputTurns = body.turns || [];
+    if (inputTurns.length > 20000 || inputTurns.some((t) => !t || typeof t.text !== "string" || (t.speaker != null && typeof t.speaker !== "string") || (t.t != null && !["string","number"].includes(typeof t.t))) || inputTurns.reduce((sum,t) => sum+t.text.length+(t.speaker?.length || 0),0) > 250000) throw new AIError(400, "invalid_transcript", "La transcripción es inválida o demasiado larga.");
+    const turns = inputTurns.map((t) => ({ text: t.text, speaker: t.speaker?.slice(0,200) || "Speaker", t: t.t == null ? "" : String(t.t).slice(0,30) })).filter((t) => t.text.trim());
     const meetingCode = body.meetingCode || null;
+    if (meetingCode && !/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(meetingCode)) throw new AIError(400,"invalid_meeting","El código de reunión no es válido.");
+    if (body.durationMin != null && (!Number.isFinite(body.durationMin) || body.durationMin < 0 || body.durationMin > 240)) throw new AIError(400,"invalid_duration","La duración no es válida.");
     const meetingUrl = meetingCode ? `https://meet.google.com/${meetingCode}` : (meeting && meeting.meeting_url) || null;
-    const title = body.title || (meeting && meeting.title) || "Live meeting";
+    const title = typeof body.title === "string" ? body.title.slice(0,250) : (meeting && meeting.title) || "Live meeting";
 
     // Reuse only a LIVE row for this URL (a finished meeting on the same recurring link must
     // never be overwritten). The secret path already resolved its row by id above.
@@ -63,20 +79,25 @@ export default async function handler(req, res) {
       });
       meeting = created[0];
     }
+    if (!meeting || isMediaDeleted(meeting)) throw new AIError(409,"meeting_deleted","La reunión ya no está disponible.");
+    if (body.recordingUrl && !isOwnedMediaRef(meeting,"recording",body.recordingUrl)) throw new AIError(400,"invalid_media_reference","La grabación no pertenece a esta reunión.");
+    const mediaPatch = { status_synced_at: new Date().toISOString(), capture_mode: "media_api" };
+    if (body.recordingUrl) mediaPatch.recording_url = body.recordingUrl;
+    if (body.durationMin) mediaPatch.duration_min = body.durationMin;
+    const text = turns.map((t) => `${t.t ? `[${t.t}] ` : ""}${t.speaker}: ${t.text}`).join("\n").trim();
+    // Persist source and private playback before any provider call; retry cannot erase an old report.
+    await saveMediaReport(uid,meeting.id,text ? { transcript: text } : null,mediaPatch);
 
     // ASR failed upstream: keep the recording, surface the error, never fabricate a report.
     if (!turns.length && body.asrError) {
-      const p = { status: "error", error: "Botless capture: " + String(body.asrError).slice(0, 300), status_synced_at: new Date().toISOString() };
-      if (body.recordingUrl) p.recording_url = body.recordingUrl;
-      await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: p });
+      await saveMediaReport(uid,meeting.id,null,{ status: "error", error: "No se pudo transcribir la grabación. La grabación se conserva para reintentar.", status_synced_at: new Date().toISOString() });
       return res.status(200).json({ ok: false, error: "asr failed" });
     }
-    const text = turns.map((t) => `[${t.t || ""}] ${t.speaker || "Speaker"}: ${t.text || ""}`).join("\n").trim();
     if (!text) {
       const p = { status: "error", error: "No speech was captured in this meeting.", status_synced_at: new Date().toISOString() };
       if (body.recordingUrl) p.recording_url = body.recordingUrl;
       if (body.durationMin) p.duration_min = body.durationMin;
-      await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: p });
+      await saveMediaReport(uid,meeting.id,null,p);
       return res.status(200).json({ ok: false, skipped: "no transcript" });
     }
 
@@ -88,9 +109,10 @@ export default async function handler(req, res) {
       ...turns.map((t) => t.speaker).filter((n) => n && !SPK_LABEL.test(n)),
     ])];
 
+    await takeBudget(uid,"report-analysis",5);
     const ai = await analyzeTranscript(text, title, hintNames);
     if (!(ai.summary && ai.summary.trim())) {
-      await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: { status: "processing", status_synced_at: new Date().toISOString() } });
+      await saveMediaReport(uid,meeting.id,null,{ status: "processing", status_synced_at: new Date().toISOString() });
       return res.status(200).json({ ok: false, skipped: "analysis empty - retry" });
     }
 
@@ -113,7 +135,7 @@ export default async function handler(req, res) {
     const starts = turns.map((t) => parseT(t.t));
     const meetingSec = body.durationMin ? body.durationMin * 60 : null;
     const haveTimes = starts.some((x) => x != null);
-    const byName = {};
+    const byName = Object.create(null);
     turns.forEach((t, i) => {
       const n = t.speaker || "Speaker";
       const w = (t.text || "").split(/\s+/).filter(Boolean).length;
@@ -136,7 +158,7 @@ export default async function handler(req, res) {
     const fallbackWpm = Math.min(260, Math.max(60,
       totalSecs > 5 ? Math.round(totalW / (totalSecs / 60))
       : (body.durationMin ? Math.round(totalW / body.durationMin) : 140)));
-    const aiParts = {}; (ai.participants || []).forEach((p) => { if (p && p.name) aiParts[p.name.toLowerCase()] = p; });
+    const aiParts = Object.create(null); (Array.isArray(ai.participants) ? ai.participants : []).forEach((p) => { if (p && typeof p.name === "string") aiParts[p.name.toLowerCase()] = p; });
     const participants = Object.values(byName).map((s) => {
       const x = aiParts[s.name.toLowerCase()] || {};
       const min = s.secs / 60;
@@ -154,23 +176,17 @@ export default async function handler(req, res) {
       transcript: finalText, scores: { overall: sc.overall || 0, engagement: sc.engagement || 0, sentiment: sc.sentiment || 0, balance: sc.balance || 0, clarity: sc.clarity || 0, charisma: sc.charisma || 0 },
       read_score: sc.overall || 0, category: ai.category || null, report_version: ANALYSIS_VERSION,
     };
-    await sb(`reports?meeting_id=eq.${enc(meeting.id)}`, { method: "DELETE" });
-    // Unique meeting_id dedupes concurrent deliveries (worker retry): losing the race is fine.
-    try { await sb("reports", { method: "POST", body: reportRow }); }
-    catch (e) { if (!/23505|duplicate/i.test(String(e.message || ""))) throw e; }
-
     const patch = { status: "done", end_time: new Date().toISOString(), status_synced_at: new Date().toISOString(), participants: participants.map((p) => p.name), capture_mode: "media_api" };
     if (body.durationMin) patch.duration_min = body.durationMin;
     if (body.recordingUrl) patch.recording_url = body.recordingUrl;
     if (body.calendarEventId) patch.calendar_event_id = body.calendarEventId;
-    await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: patch });
+    await saveMediaReport(uid,meeting.id,reportRow,patch);
 
     // Auto-recap email the moment the report lands - same behavior as the bot path.
     await notifyParticipants({ ...meeting, ...patch, id: meeting.id }, ai, reportRow);
 
     res.status(200).json({ ok: true, meeting_id: meeting.id });
   } catch (e) {
-    console.error("media ingest error:", e && (e.stack || e.message || e));
-    res.status(500).json({ error: String(e.message || e) });
+    return sendAIError(res,e);
   }
 }

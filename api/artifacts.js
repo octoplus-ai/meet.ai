@@ -1,40 +1,43 @@
 // Lightweight existence check: which saved generations (AI doc / slide deck) already exist for a
 // meeting, so the UI can default the button to "open the previous one" instead of regenerating.
-// Never throws - returns {doc:false, deck:false} on any problem.
+// Requires the owner session or a verified/readable share and never exposes private artifact data.
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
-import { resolveShareToken } from "./lib/share.js";
+import { sessionUserId } from "./lib/session.js";
+import { authorizedShare } from "./lib/share.js";
 import { artifactKey } from "./lib/limits.js";
+import { parseBody, sendAIError } from "./lib/ai.js";
 
 const enc = encodeURIComponent;
 
 export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!["GET", "POST"].includes(req.method)) return res.status(405).json({ error: "method_not_allowed" });
   try {
     const body = req.method === "POST"
-      ? (typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {}))
+      ? parseBody(req)
       : (req.query || {});
     let userId = null, meetingId = body.meetingId;
 
-    const t = parseCookies(req).om_session;
-    if (t) {
-      const s = await sb(`sessions?token=eq.${enc(t)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id`);
-      if (s.length && meetingId) {
-        const m = await sb(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${enc(s[0].user_id)}&select=id`);
-        if (m.length) userId = s[0].user_id; // owner of this meeting
+    const uid = await sessionUserId(req);
+    if (!uid && !body.shareToken) return res.status(401).json({ error: "not_authenticated" });
+    if (uid) {
+      if (meetingId) {
+        const m = await sb(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${enc(uid)}&select=id`);
+        if (m.length) userId = uid;
       }
     }
     // Shared viewer: artifacts belong to the report OWNER, keyed by the meeting id.
     if (!userId && body.shareToken) {
-      const r = await resolveShareToken(body.shareToken);
+      const r = await authorizedShare(req, body.shareToken);
       if (r && r.meeting) { meetingId = r.meeting.id; userId = r.meeting.user_id; }
     }
-    if (!userId || !meetingId) return res.status(200).json({ doc: false, deck: false });
+    if (!userId || !meetingId) return res.status(uid ? 403 : 401).json({ error: "not_authorized" });
 
     const akey = artifactKey([meetingId]);
     const rows = await sb(`artifacts?user_id=eq.${enc(userId)}&akey=eq.${enc(akey)}&select=kind`);
     const kinds = new Set((rows || []).map((r) => r.kind));
-    return res.status(200).json({ doc: kinds.has("doc"), deck: kinds.has("deck") });
+    return res.status(200).json({ doc: kinds.has("doc"), deck: kinds.has("deck") || kinds.has("deck_img") });
   } catch (e) {
-    return res.status(200).json({ doc: false, deck: false });
+    return sendAIError(res, e);
   }
 }

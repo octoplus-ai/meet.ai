@@ -1,53 +1,57 @@
-// Hidden monthly usage caps + saved-artifact cache for generated docs/decks.
-// Limits are NOT shown to users; when exceeded we return a soft error. Generated artifacts are
-// stored forever (per user + kind + key) so re-opening is instant and free; only real generation
-// (no cache, or explicit regenerate) counts against the cap.
+// Durable reservations: SQL locks the user row, reclaims stale reservations, then commits
+// the artifact and its monthly allowance in one transaction. No in-memory fallback.
 import crypto from "node:crypto";
 import { sb } from "./supa.js";
-import { PLANS, planKey } from "./plan.js";
+import { PLANS } from "./plan.js";
+import { LimitError, limitRpc } from "./ai-budget.js";
+import { isInternalAccount } from "./internal-plan.js";
 
 const enc = encodeURIComponent;
-const monthKey = () => new Date().toISOString().slice(0, 7); // "YYYY-MM"
 
 // A stable key for one meeting or a set of meetings (order-independent).
 export function artifactKey(ids) {
-  const arr = (Array.isArray(ids) ? ids : [ids]).filter(Boolean).map(String).sort();
+  const arr = [...new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean).map(String))].sort();
   if (arr.length === 1) return arr[0];
   return "set_" + crypto.createHash("sha1").update(arr.join(",")).digest("hex").slice(0, 24);
 }
 
 export async function getArtifact(userId, kind, akey) {
-  try {
-    const r = await sb(`artifacts?user_id=eq.${enc(userId)}&kind=eq.${enc(kind)}&akey=eq.${enc(akey)}&select=payload,meta,updated_at&limit=1`);
-    return r && r[0] ? r[0] : null;
-  } catch (e) { return null; }
+  const r = await sb(`artifacts?user_id=eq.${enc(userId)}&kind=eq.${enc(kind)}&akey=eq.${enc(akey)}&select=payload,meta,updated_at&limit=1`);
+  return r && r[0] ? r[0] : null;
 }
 
-export async function saveArtifact(userId, kind, akey, payload, meta) {
-  try {
-    // Upsert (unique on user_id,kind,akey). Delete-then-insert keeps it simple + portable.
-    await sb(`artifacts?user_id=eq.${enc(userId)}&kind=eq.${enc(kind)}&akey=eq.${enc(akey)}`, { method: "DELETE" });
-    await sb("artifacts", { method: "POST", body: { user_id: userId, kind, akey, payload, meta: meta || {}, updated_at: new Date().toISOString() } });
-  } catch (e) { /* best-effort */ }
+export async function saveArtifact(userId, kind, akey, payload, meta, reservation) {
+  if (!reservation?.reservationId || reservation.userId !== userId || reservation.kind !== kind || reservation.akey !== akey) throw new Error("A matching generation reservation is required");
+  const result = await limitRpc("ai_commit_artifact", { p_user_id: userId, p_reservation_id: reservation.reservationId, p_payload: payload, p_meta: meta || {} });
+  if (!result.ok) throw new LimitError(409, "generation_expired", "La generación venció antes de guardarse. Volvé a intentar.");
+  reservation.charged = false;
 }
 
-// Returns { ok:true } if under the PLAN's monthly cap for this kind (and increments), or { ok:false }
-// if the cap is hit. The cap now comes from the user's plan (plan.js), so Free (doc/deck = 0) is
-// blocked and each paid tier gets its own allowance. Reads plan + usage in ONE query.
-export async function consumeQuota(userId, kind) {
-  try {
-    const u = (await sb(`app_users?id=eq.${enc(userId)}&select=plan,usage`))[0] || {};
-    const cap = (PLANS[planKey(u.plan)] || PLANS.free)[kind];
-    if (cap == null) return { ok: true };        // unknown kind -> not a metered generation
-    if (cap === Infinity) return { ok: true, cap }; // unlimited tier -> never track/block
-    const usage = (u.usage && typeof u.usage === "object") ? u.usage : {};
-    const mk = monthKey();
-    const month = (usage[mk] && typeof usage[mk] === "object") ? { ...usage[mk] } : {};
-    const used = month[kind] || 0;
-    if (used >= cap) return { ok: false, used, cap };
-    month[kind] = used + 1;
-    usage[mk] = month;
-    await sb(`app_users?id=eq.${enc(userId)}`, { method: "PATCH", body: { usage } });
-    return { ok: true, used: used + 1, cap };
-  } catch (e) { return { ok: true }; } // never block on a tracking error
+export async function consumeQuota(userId, kind, akey = crypto.randomUUID()) {
+  if (!["doc", "deck", "deck_img"].includes(kind)) throw new Error("Unknown generation quota");
+  // SQL reads the current plan under lock; definitions stay in plan.js, not a second price table.
+  const caps = Object.fromEntries(Object.entries(PLANS).map(([plan, value]) => [plan, Number.isFinite(value[kind]) ? value[kind] : null]));
+  if (process.env.APP_INTERNAL_EMAILS?.trim()) {
+    let rows;
+    try { rows = await sb(`app_users?id=eq.${enc(userId)}&select=id,email,plan`); }
+    catch { throw new LimitError(503, "limits_unavailable", "No se pudo verificar el acceso a generación. Volvé a intentar."); }
+    // Only the database identity may opt into the server's internal entitlement. Keep
+    // reservations, commits and separate operational budgets active for these users.
+    if (rows?.[0]?.id === userId && isInternalAccount(rows[0])) {
+      const internalCap = Number.isFinite(PLANS.enterprise[kind]) ? PLANS.enterprise[kind] : null;
+      for (const plan of [...Object.keys(caps), "internal", "unlimited"]) caps[plan] = internalCap;
+    }
+  }
+  const result = await limitRpc("ai_reserve_quota", { p_user_id: userId, p_kind: kind, p_akey: akey, p_caps: caps, p_reservation_id: crypto.randomUUID() });
+  if (result.error === "generation_in_progress") throw new LimitError(409, "generation_in_progress", "Esta generación ya está en curso. Esperá un momento antes de volver a intentar.");
+  if (result.error === "not_authenticated") throw new LimitError(401, "not_authenticated", "Iniciá sesión para generar contenido.");
+  if (result.ok ? !/^[a-f0-9-]{36}$/i.test(result.reservationId || "") : !["upgrade_required", "limit"].includes(result.error)) throw new LimitError(503, "limits_unavailable", "No se pudo verificar la reserva de generación. Volvé a intentar.");
+  return { ...result, userId, kind, akey, charged: result.ok };
+}
+
+export async function releaseQuota(reservation) {
+  if (!reservation?.charged || !reservation.reservationId) return;
+  const result = await limitRpc("ai_release_quota", { p_user_id: reservation.userId, p_reservation_id: reservation.reservationId });
+  if (!result.ok) throw new Error("Generation reservation could not be released");
+  reservation.charged = false;
 }

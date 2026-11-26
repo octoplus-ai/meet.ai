@@ -2,9 +2,9 @@
 // Each entry: { email, role, name, token }. Token -> the person's role-bearing share link.
 // Authorized for the Owner (session) OR an Editor (valid Editor share token).
 import { sb } from "./lib/supa.js";
-import { parseCookies } from "./lib/session.js";
+import { sessionUserId } from "./lib/session.js";
 import { randomToken } from "./lib/session.js";
-import { resolveShareToken } from "./lib/share.js";
+import { authorizedShare } from "./lib/share.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 // Public projection: NEVER leak a share entry's secret token/magic to a non-owner - otherwise a
@@ -13,16 +13,13 @@ const pub = (s) => ({ email: s.email, name: s.name || "", role: s.role || "Viewe
 
 // Returns { shares, ownerId, isOwner } if the caller may manage access for this meeting, else null.
 async function authorize(req, meetingId, shareToken) {
-  const t = parseCookies(req).om_session;
-  if (t) {
-    const s = await sb(`sessions?token=eq.${encodeURIComponent(t)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
-    if (s.length) {
-      const m = await sb(`meetings?id=eq.${encodeURIComponent(meetingId)}&user_id=eq.${s[0].user_id}&select=id,shares,user_id`);
-      if (m.length) return { shares: arr(m[0].shares), ownerId: m[0].user_id, isOwner: true };
-    }
+  const uid = await sessionUserId(req);
+  if (uid) {
+    const m = await sb(`meetings?id=eq.${encodeURIComponent(meetingId)}&user_id=eq.${uid}&select=id,shares,user_id,status,stage_info`);
+    if (m.length && m[0].status !== "skipped" && !m[0].stage_info?.deletion) return { shares: arr(m[0].shares), ownerId: m[0].user_id, isOwner: true };
   }
   if (shareToken) {
-    const r = await resolveShareToken(shareToken);
+    const r = await authorizedShare(req, shareToken);
     if (r && r.role === "Editor" && r.meeting.id === meetingId) return { shares: arr(r.meeting.shares), ownerId: r.meeting.user_id, isOwner: false };
   }
   return null;
