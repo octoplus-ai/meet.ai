@@ -5,6 +5,7 @@
 import { armUserCalendar } from "../lib/schedule.js";
 import { parseWatchToken } from "../lib/calendar-watch.js";
 import { sb } from "../lib/supa.js";
+import { syncRecentCalendarTitles } from "../lib/calendar-title.js";
 
 export const config = { maxDuration: 60 };
 
@@ -24,6 +25,10 @@ export default async function handler(req, res) {
       try { await armUserCalendar(userId, { botName: u.notetaker_name || "OctoMeet AI", days: 7 }); }
       catch (e) { console.error("[cal-webhook] arm error", e && (e.message || e)); }
     }
+    // Titles edited AFTER a meeting (the arm sweep above only sees upcoming events): mirror the
+    // new calendar title onto its report. Independent of auto-join.
+    try { await syncRecentCalendarTitles(userId); }
+    catch (e) { console.error("[cal-webhook] title sync error", e && (e.message || e)); }
     return res.status(200).end();
   } catch (e) {
     console.error("[cal-webhook] error", e && (e.message || e));

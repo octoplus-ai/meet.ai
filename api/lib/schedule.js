@@ -6,6 +6,7 @@ import { recallBase, transcriptProvider, CAPTIONS_PROVIDER } from "./recall.js";
 import { listUpcomingEvents, annotateEvent } from "./google.js";
 import { stopOrchestratorJob } from "./orch.js";
 import { normalizeMeetingUrl } from "./meeting-url.js";
+import { applyCalendarTitle, calendarTitleOf } from "./calendar-title.js";
 import { OCTO_AVATAR_JPEG_B64 } from "./avatar.js";
 import { listCalendarEvents, scheduleBotForEvent, botIdFromEvent } from "./recall-calendar.js";
 
@@ -81,7 +82,10 @@ async function createRecallBot(recallBody) {
 
 // Create a Recall bot (optionally scheduled via join_at) + a meetings row.
 // Dedups on calendar_event_id so we never double-book a calendar meeting.
-export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarEventId, botName, explicitRetry = false }) {
+// calendarTitle: the event's CURRENT Google Calendar title, passed only by callers that read the
+// real event (the calendar sweep, create-meeting). It keeps an existing row's title in step with
+// calendar renames (see calendar-title.js); `title` alone is just the initial display title.
+export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarEventId, botName, explicitRetry = false, calendarTitle }) {
   if (!meetingUrl) return { skipped: "no url" };
   try { meetingUrl = normalizeMeetingUrl(meetingUrl); }
   catch (error) { return { error: "invalid_meeting_url", detail: error.message, status: 400 }; }
@@ -91,7 +95,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarE
   if (calendarEventId) {
     // Dedup on the calendar event (one row per event, enforced by a DB unique index). Include ALL
     // statuses so a past errored meeting doesn't trigger a duplicate INSERT (23505) on every sweep.
-    const ex = await sb(`meetings?user_id=eq.${userId}&calendar_event_id=eq.${encodeURIComponent(calendarEventId)}&select=id,bot_id,status,start_time,status_synced_at,meeting_url,error`);
+    const ex = await sb(`meetings?user_id=eq.${userId}&calendar_event_id=eq.${encodeURIComponent(calendarEventId)}&select=id,bot_id,status,start_time,status_synced_at,meeting_url,error,title,calendar_title`);
     if (ex && ex.length) {
       const m0 = ex[0];
       const evStart = joinAt ? new Date(joinAt) : null;
@@ -127,7 +131,12 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarE
       // the old row's event link (frees the unique index) and fall through to arm a FRESH row.
       if (!rearm && m0.status === "done" && timeChanged && (futureEv || ongoingEv)) {
         await sb(`meetings?id=eq.${m0.id}`, { method: "PATCH", body: { calendar_event_id: `${calendarEventId}#${Date.now()}` } });
-      } else if (!rearm) return { already: true, meeting: m0 };
+      } else {
+        // Same event, same row: follow a calendar rename (a meeting created "(no title)" and named
+        // later). Best-effort - a title write must never block arming.
+        if (typeof calendarTitle === "string") await applyCalendarTitle(m0, calendarTitle).catch(() => {});
+        if (!rearm) return { already: true, meeting: m0 };
+      }
       if (rearm) {
         // PLAN GATE: Free tier gets a 60m meeting cap + a monthly recording budget; paid = 4h + unlimited.
         const gate = await recordingGate(userId);
@@ -170,6 +179,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarE
         user_id: userId, title: title || "Live meeting", source: "OctoMeet Bot", meeting_url: meetingUrl,
         bot_id: botId, status: scheduledOwn ? "scheduled" : "joining", capture_mode: "inhouse_bot",
         start_time: scheduledOwn ? joinDate.toISOString() : new Date().toISOString(), calendar_event_id: calendarEventId || null,
+        ...(calendarEventId && typeof calendarTitle === "string" ? { calendar_title: calendarTitleOf(calendarTitle) } : {}),
       },
     });
     const APP = (process.env.APP_URL || "https://meet-ai-three-beige.vercel.app").replace(/\/+$/, "");
@@ -203,6 +213,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, calendarE
       bot_id: bot.id, status: scheduled ? "scheduled" : "joining",
       start_time: scheduled ? joinDate.toISOString() : new Date().toISOString(),
       calendar_event_id: calendarEventId || null,
+      ...(calendarEventId && typeof calendarTitle === "string" ? { calendar_title: calendarTitleOf(calendarTitle) } : {}),
     },
   });
   // Surface inside the user's real Google Calendar event (best-effort).
@@ -217,7 +228,7 @@ export async function armUserCalendar(userId, { botName, days = 7 } = {}) {
   let armed = 0, already = 0, skipped = 0;
   for (const e of events) {
     if (!e.meetingUrl || e.selfDeclined) { skipped++; continue; }
-    const res = await scheduleBot(userId, { meetingUrl: e.meetingUrl, title: e.title, joinAt: e.start, calendarEventId: e.id, botName });
+    const res = await scheduleBot(userId, { meetingUrl: e.meetingUrl, title: e.title, calendarTitle: e.title, joinAt: e.start, calendarEventId: e.id, botName });
     if (res.ok) armed++;
     // "already" armed: scheduleBot annotated the event when it was first armed - don't PATCH the
     // calendar event again on every sweep (the orchestrator hits this every few minutes now).

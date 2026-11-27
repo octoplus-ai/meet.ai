@@ -8,6 +8,7 @@ import { recordingManifest } from "../lib/recording-manifest.js";
 import { isOwnedMediaRef, isMediaDeleted } from "../lib/media.js";
 import { takeBudget } from "../lib/ai-budget.js";
 import { saveMediaReport } from "../lib/report-delivery.js";
+import { refreshTitleFromCalendar } from "../lib/calendar-title.js";
 
 const enc = encodeURIComponent;
 
@@ -65,7 +66,10 @@ export default async function handler(req, res) {
       await saveMediaReport(uid,meeting.id,null,p);
       return res.status(200).json({ ok: false, skipped: "no transcript" });
     }
-    const title = body.title || meeting.title || "Meeting";
+    // The calendar title may have been edited since the bot was armed (e.g. created "(no title)"
+    // and named later, or renamed after the event's scheduled end, when it is no longer in the
+    // upcoming feed): read the event now so the report, analysis and recap use the current name.
+    const title = body.title || (await refreshTitleFromCalendar(meeting)) || meeting.title || "Meeting";
 
     // Who actually JOINED the call (People panel + join toasts, scraped by the worker). These are
     // the strongest identity hints (real in-call display names) AND the source of truth for the
@@ -182,7 +186,7 @@ export default async function handler(req, res) {
     // pipeline did). Recipients: all attendees + owner if the owner's autoRecap pref is on (the
     // default), owner only otherwise. Sender: the bot mailbox when connected. Idempotent
     // (notified_at claim) and best-effort - a mail failure never breaks delivery.
-    await notifyParticipants({ ...meeting, ...patch, id: meeting.id }, ai, reportRow);
+    await notifyParticipants({ ...meeting, ...patch, title, id: meeting.id }, ai, reportRow); // current calendar title in the recap
 
     res.status(200).json({ ok: true, meeting_id: meeting.id });
   } catch (e) {
