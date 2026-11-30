@@ -30,6 +30,13 @@ export default async function handler(req, res) {
     // if the host actively rejected the bot, or the link is wrong, re-knocking every 90s would be spam.
     const RETRYABLE_ERR = /NOT_ADMITTED_TIMEOUT|REQUEST_TIMEOUT|HARD_TIMEOUT|ADMISSION_TIMEOUT/i;
     const NO_RETRY_ERR = /AUTH_REQUIRED|MEETING_DENIED|CAPTCHA_REQUIRED|POLICY_BLOCKED|PASSCODE_REQUIRED|PASSCODE_INVALID|MEETING_ENDED/i;
+    // Google Meet only: since late Oct 2026 Meet intermittently turns automated guests away BEFORE any host sees
+    // a request ("You can't join this video call" = POLICY_BLOCKED, a bounce off meet.google.com = REDIRECTED_AWAY,
+    // or a knock Meet never registers). A FRESH worker often gets through (VanityPoint 2026-11-27 was admitted on a
+    // manual retry; 2026-11-29 22:30 was lost because nothing retried), so on Meet these sole codes retry inside the
+    // meeting window like an admission timeout. No host is spammed: the refusal happens before the lobby. Other
+    // platforms, and composite codes such as "MEETING_DENIED POLICY_BLOCKED", keep the terminal behaviour above.
+    const MEET_REFUSAL_ERR = /^(POLICY_BLOCKED|REDIRECTED_AWAY|JOIN_REQUEST_NOT_REGISTERED)$/i;
     const raw = await sb(
       `meetings?capture_mode=eq.inhouse_bot&status=in.(scheduled,joining,error)&start_time=gte.${encodeURIComponent(from)}&start_time=lte.${encodeURIComponent(to)}` +
       `&select=id,user_id,meeting_url,start_time,end_time,title,bot_id,status,status_synced_at,error&order=start_time.asc&limit=100`
@@ -41,12 +48,18 @@ export default async function handler(req, res) {
       return now < endMs + GRACE_MS; // future meetings pass (end is ahead); long-past ones are dropped
     };
     const rows = (raw || []).filter((r) => {
-      try { requireEnabledMeeting(r.meeting_url, process.env); } catch { return false; }
+      let platform;
+      try { platform = requireEnabledMeeting(r.meeting_url, process.env).platform; } catch { return false; }
       if (!inWindow(r)) return false; // the whole meeting window has passed -> stop attending (never loop a bot into a dead room)
       const syncMs = r.status_synced_at ? new Date(r.status_synced_at).getTime() : 0;
       if (r.status === "scheduled") return true; // future + ongoing scheduled meetings (arms/keeps the boot timer)
       if (r.status === "joining") return !r.status_synced_at || syncMs < staleJoin; // worker died in the lobby -> re-arm (a live, waiting worker stays fresh and is skipped)
-      if (r.status === "error") return !NO_RETRY_ERR.test(r.error || "") && RETRYABLE_ERR.test(r.error || "") && syncMs < errCooldown; // never admitted (arrived to an empty room) -> keep trying within the window
+      if (r.status === "error") {
+        if (!(syncMs < errCooldown)) return false;
+        const err = String(r.error || "").trim();
+        if (platform === "google_meet" && MEET_REFUSAL_ERR.test(err)) return true; // Meet turned the bot away pre-lobby -> fresh worker
+        return !NO_RETRY_ERR.test(err) && RETRYABLE_ERR.test(err); // never admitted (arrived to an empty room) -> keep trying within the window
+      }
       return false;
     });
 

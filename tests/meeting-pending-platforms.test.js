@@ -61,9 +61,20 @@ test('missing owners and lookup failures conservatively retain a 60-minute cap',
   }
 });
 
-test('admission timeouts retry inside the meeting window; denied/auth/captcha/policy never retry', async () => {
+test('Meet pre-lobby refusals retry with a fresh worker inside the window; other platforms keep them terminal', async () => {
+  const codes = ['POLICY_BLOCKED', 'REDIRECTED_AWAY', 'JOIN_REQUEST_NOT_REGISTERED'];
+  const rows = Object.entries(urls).flatMap(([platform, meeting_url]) => codes.map(error => row(`${platform}-${error}`, { meeting_url, status: 'error', error })));
+  rows.push(row('meet-cooldown', { status: 'error', error: 'POLICY_BLOCKED', status_synced_at: new Date().toISOString() }));
+  rows.push(row('meet-expired', { status: 'error', error: 'POLICY_BLOCKED', start_time: new Date(Date.now() - 3 * 3600000).toISOString() }));
+  rows.push(row('meet-ended-window', { status: 'error', error: 'POLICY_BLOCKED', end_time: new Date(Date.now() - 6 * 60000).toISOString() }));
+  for (const error of ['MEETING_DENIED POLICY_BLOCKED', 'AUTH_REQUIRED', 'CAPTCHA_REQUIRED', 'MEETING_DENIED']) rows.push(row(`meet-${error}`, { status: 'error', error }));
+  const result = await feed({ rows, env: { BOT_ENABLED_PLATFORMS: 'google_meet,zoom,teams' } });
+  assert.deepEqual(Array.from(result.body.pending, item => item.meetingId), codes.map(error => `google_meet-${error}`));
+});
+
+test('admission timeouts retry inside the meeting window; denied/auth/captcha and non-Meet policy never retry', async () => {
   const retry = ['NOT_ADMITTED_TIMEOUT', 'REQUEST_TIMEOUT', 'HARD_TIMEOUT', 'ADMISSION_TIMEOUT'];
-  const blocked = ['AUTH_REQUIRED', 'MEETING_DENIED', 'CAPTCHA_REQUIRED', 'POLICY_BLOCKED', 'PASSCODE_REQUIRED', 'PASSCODE_INVALID', 'MEETING_ENDED', 'MEETING_DENIED ADMISSION_TIMEOUT', 'MEETING_ENDED ADMISSION_TIMEOUT'];
+  const blocked = ['AUTH_REQUIRED', 'MEETING_DENIED', 'CAPTCHA_REQUIRED', 'PASSCODE_REQUIRED', 'PASSCODE_INVALID', 'MEETING_ENDED', 'MEETING_DENIED ADMISSION_TIMEOUT', 'MEETING_ENDED ADMISSION_TIMEOUT', 'MEETING_DENIED POLICY_BLOCKED'];
   const rows = [...retry, ...blocked].map(error => row(error, { status: 'error', error }));
   rows.push(row('cooldown', { status: 'error', error: 'ADMISSION_TIMEOUT', status_synced_at: new Date().toISOString() }));
   rows.push(row('expired', { status: 'error', error: 'ADMISSION_TIMEOUT', start_time: new Date(Date.now() - 3 * 3600000).toISOString() }));
