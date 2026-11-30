@@ -15,6 +15,8 @@ async function run({ body = payload, status = "processing", failAI = false, prio
   const context = vm.createContext({ Date, encodeURIComponent, console: { error() {}, log() {} },
     process: { env: { BOT_INGEST_SECRET: "mock" } }, cameraMetadata, preserveCameraMetadata, partialCaptureSummary, captureWindow, ANALYSIS_VERSION: 13,
     sanitizeSpeakerMap: () => ({}), notifyParticipants: async () => {},
+    refreshTitleFromCalendar: async (m) => m.title || null, // no calendar link in these fixtures
+
     analyzeTranscript: async () => { aiCalls++; if (failAI) throw new Error("mock provider failure"); return { summary: "Synthetic summary", scores: {}, coaching: {} }; },
     sb: async (query, options = {}) => {
       if (options.method) writes++;

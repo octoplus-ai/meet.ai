@@ -4,6 +4,7 @@ import { sb } from "./supa.js";
 import { recordingGate } from "./plan.js";
 import { listUpcomingEvents, annotateEvent } from "./google.js";
 import { stopOrchestratorJob } from "./orch.js";
+import { applyCalendarTitle, calendarTitleOf } from "./calendar-title.js";
 import { parseMeetingUrl, enabledPlatforms, meetingLimitMinutes } from "../../shared/meeting-platform.js";
 import { resolveZoomCaptureRoute, scheduleRtmsMeeting, expireRtmsIntents } from './zoom-routing.js';
 import { disableRtmsMeeting } from './zoom-rtms.js';
@@ -55,7 +56,10 @@ async function dispatchFailed(meetingId, failure) {
   return { ...failure, meeting_id: meetingId };
 }
 
-export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, calendarEventId, botName, manualRetry = false }) {
+// calendarTitle: the event's CURRENT Google Calendar title, passed only by callers that read the
+// real event (the calendar sweep, create-meeting). It keeps an existing row's title in step with
+// calendar renames (see calendar-title.js); `title` alone is just the initial display title.
+export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, calendarEventId, botName, manualRetry = false, calendarTitle }) {
   let parsed;
   try { parsed = parseMeetingUrl(meetingUrl); }
   catch (error) { return { error: error.code === "unsupported_platform" ? error.code : "invalid_meeting_url", status: 400 }; }
@@ -84,7 +88,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
   if (calendarEventId) {
     // Dedup on the calendar event (one row per event, enforced by a DB unique index). Include ALL
     // statuses so a past errored meeting doesn't trigger a duplicate INSERT (23505) on every sweep.
-    const ex = await sb(`meetings?user_id=eq.${userId}&calendar_event_id=eq.${encodeURIComponent(calendarEventId)}&select=id,bot_id,status,start_time,end_time,status_synced_at,meeting_url,error,recording_url`);
+    const ex = await sb(`meetings?user_id=eq.${userId}&calendar_event_id=eq.${encodeURIComponent(calendarEventId)}&select=id,bot_id,status,start_time,end_time,status_synced_at,meeting_url,error,recording_url,title,calendar_title`);
     if (ex && ex.length) {
       const m0 = ex[0];
       const evStart = joinDate;
@@ -115,7 +119,14 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
       // REUSED EVENT: the meeting already recorded (done) and the user re-scheduled the SAME
       // calendar event to a new present/future time -> keep the finished report intact, archive
       // the old row's event link (frees the unique index) and fall through to arm a FRESH row.
-      if (!rearm && m0.status === "done" && timeChanged && (futureEv || ongoingEv)) {
+      const reusedEvent = !rearm && m0.status === "done" && timeChanged && (futureEv || ongoingEv);
+      // Same event, same row: follow a calendar rename (a meeting created "(no title)" and named
+      // later). Skipped for a re-used event, whose finished report keeps its own title.
+      // Best-effort: a title write must never block arming.
+      if (!reusedEvent && typeof calendarTitle === "string") {
+        try { m0.title = await applyCalendarTitle(m0, calendarTitle); } catch { /* keep arming */ }
+      }
+      if (reusedEvent) {
         await sb(`meetings?id=eq.${m0.id}`, { method: "PATCH", body: { calendar_event_id: `${calendarEventId}#${Date.now()}` } });
       } else if (!rearm) {
         // Backfill/update the calendar end for pending rows without resetting their lifecycle.
@@ -172,6 +183,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
         stage_info: { platform: parsed.platform },
         start_time: joinDate ? joinDate.toISOString() : new Date().toISOString(), end_time: endDate?.toISOString() || null,
         calendar_event_id: calendarEventId || null,
+        ...(calendarEventId && typeof calendarTitle === "string" ? { calendar_title: calendarTitleOf(calendarTitle) } : {}),
       },
     });
     const APP = httpsServiceOrigin(process.env.APP_URL || 'https://meet-ai-three-beige.vercel.app');
@@ -196,7 +208,7 @@ export async function armUserCalendar(userId, { botName, days = 7 } = {}) {
   let armed = 0, already = 0, skipped = 0;
   for (const e of events) {
     if (!e.meetingUrl || e.selfDeclined || e.status === "cancelled") { skipped++; continue; }
-    const res = await scheduleBot(userId, { meetingUrl: e.meetingUrl, title: e.title, joinAt: e.start, endAt: e.end, calendarEventId: e.id, botName });
+    const res = await scheduleBot(userId, { meetingUrl: e.meetingUrl, title: e.title, calendarTitle: e.title, joinAt: e.start, endAt: e.end, calendarEventId: e.id, botName });
     if (res.ok) armed++;
     // "already" armed: scheduleBot annotated the event when it was first armed - don't PATCH the
     // calendar event again on every sweep (the orchestrator hits this every few minutes now).

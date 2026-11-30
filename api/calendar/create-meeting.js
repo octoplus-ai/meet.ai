@@ -59,7 +59,7 @@ export default async function handler(req, res) {
     const botName = policy.notetakerName || u.notetaker_name || "OctoMeet AI";
     if (!meetUrl) armed = { error: "no_meet_link" };
     else if (autoJoin) {
-      try { armed = await scheduleBot(userId, { meetingUrl: meetUrl, title, joinAt: event.start, endAt: event.end, calendarEventId: ev.id, botName }); }
+      try { armed = await scheduleBot(userId, { meetingUrl: meetUrl, title, calendarTitle: ev.summary || "", joinAt: event.start, endAt: event.end, calendarEventId: ev.id, botName }); }
       catch (e) { armed = { error: String(e.message || e) }; }
     }
 

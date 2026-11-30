@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { extractMeetingUrl, parseMeetingUrl, enabledPlatforms, meetingLimitMinutes } from '../shared/meeting-platform.js';
 import { httpsServiceOrigin } from '../api/lib/service-url.js';
+import { titlePatch, calendarTitleOf } from '../api/lib/calendar-title.js';
 
 const source = name => fs.readFileSync(new URL(`../api/${name}`, import.meta.url), 'utf8')
   .replace(/^import .*;\r?\n/gm, '').replace(/\bexport default /g, '')
@@ -59,6 +60,14 @@ function scheduler(events, prior = [], { truncated = false, error, fetchedAt = n
     listUpcomingEvents: async () => ({ events, error, truncated, fetchedAt }),
     annotateEvent: async () => false, // External organizers need not grant editing rights.
     stopOrchestratorJob: async id => { stopped.push(id); },
+    // Real title rules (calendar-title.js) writing through this fixture DB.
+    calendarTitleOf,
+    applyCalendarTitle: async (row, calendarTitle) => {
+      const patch = titlePatch(row, calendarTitle);
+      if (!patch) return row.title;
+      await context.sb(`meetings?id=eq.${row.id}`, { method: 'PATCH', body: patch });
+      return patch.title ?? row.title;
+    },
     sb: async (query, request = {}) => {
       if (query === 'meetings' && request.method === 'POST') {
         const row = { id: `row-${rows.length + 1}`, ...request.body }; rows.push(row); return [row];
@@ -177,6 +186,20 @@ test('a second calendar sweep does not duplicate bots or rows for the same invit
   const again = await fixture.context.armUserCalendar('member');
   assert.equal(again.armed, 0); assert.equal(again.already, 3);
   assert.equal(fixture.rows.length, 3); assert.equal(fixture.dispatched.length, 3);
+});
+
+test('an invitation renamed in Google Calendar updates its armed row without re-dispatching the bot', async () => {
+  const first = calendar([{ items: [invite('renamed', 'google_meet', 'needsAction', { summary: '' })] }]);
+  const fixture = scheduler((await first.context.listUpcomingEvents('member')).events);
+  assert.equal((await fixture.context.armUserCalendar('member')).armed, 1);
+  assert.equal(fixture.rows[0].calendar_title, '(no title)');
+  const renamed = calendar([{ items: [invite('renamed', 'google_meet', 'needsAction', { summary: 'Shopkeeper Demo' })] }]);
+  const { events } = await renamed.context.listUpcomingEvents('member');
+  fixture.context.listUpcomingEvents = async () => ({ events, fetchedAt: now });
+  const again = await fixture.context.armUserCalendar('member');
+  assert.equal(again.already, 1); assert.equal(fixture.dispatched.length, 1);
+  assert.equal(fixture.rows[0].title, 'Shopkeeper Demo'); assert.equal(fixture.rows[0].calendar_title, 'Shopkeeper Demo');
+  assert.equal(fixture.rows[0].status, 'scheduled');
 });
 
 test('declined and cancelled invitations never dispatch and stop already scheduled bots', async () => {

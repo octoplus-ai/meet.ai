@@ -84,6 +84,38 @@ export async function getEventAttendees(userId, eventId) {
   } catch (e) { return []; }
 }
 
+// One event's current title + status, read by id (works for events that already ended).
+// null on any failure (no token, no access, timeout).
+export async function getEventSummary(userId, eventId) {
+  try {
+    const token = await getValidToken(userId);
+    if (!token || !eventId) return null;
+    const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}?fields=id,summary,status`;
+    const ev = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) }).then((r) => r.json());
+    if (!ev || ev.error) return null;
+    return { id: ev.id, summary: ev.summary || "", status: ev.status || "" };
+  } catch (e) { return null; }
+}
+
+// Events MODIFIED since `sinceMs` (any start time, bounded to -14d..+8d), first page only:
+// catches title edits on meetings that already happened. null on failure.
+export async function listRecentlyUpdatedEvents(userId, { sinceMs }) {
+  try {
+    const token = await getValidToken(userId);
+    if (!token) return null;
+    const now = Date.now();
+    const q = new URLSearchParams({
+      updatedMin: new Date(sinceMs).toISOString(),
+      timeMin: new Date(now - 14 * 86400000).toISOString(),
+      timeMax: new Date(now + 8 * 86400000).toISOString(),
+      singleEvents: "true", maxResults: "250", fields: "items(id,summary,status)",
+    });
+    const cal = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }).then((r) => r.json());
+    if (!cal || cal.error) return null;
+    return (cal.items || []).map((e) => ({ id: e.id, summary: e.summary || "", status: e.status || "" }));
+  } catch (e) { return null; }
+}
+
 // Returns normalized upcoming events in [now, now + days].
 export async function listUpcomingEvents(userId, { days = 7 } = {}) {
   const token = await getValidToken(userId);
