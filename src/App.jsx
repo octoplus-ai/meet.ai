@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, useId } from "react";
+import { Glass, Button, Switch } from "glisse";
 import {
   Users, Sparkles, ClipboardList, FolderPlus, Folder, Calendar, Star,
   Presentation, Lightbulb, ShieldCheck, LayoutGrid, PlusCircle, Link2, Globe,
@@ -1029,7 +1030,7 @@ function ScorePill({ label, value, info }) {
   const has = Number.isFinite(value) && value > 0;
   const col = has ? scoreColor(value) : "#CBD5E1";
   return (
-    <div className="group/tip relative rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+    <Glass variant="regular" data-glisse-refraction="off" className="group/tip relative rounded-xl px-3 py-2.5">
       <div className="text-[10px] uppercase tracking-wider text-slate-400">{label}</div>
       <div className="mt-1 flex items-end gap-1.5">
         <span className="text-xl font-bold" style={{ color: col }}>{has ? value : "-"}</span>
@@ -1039,7 +1040,7 @@ function ScorePill({ label, value, info }) {
         <div className="h-full rounded-full" style={{ width: (has ? value : 0) + "%", background: col }} />
       </div>
       {kpiTip(info)}
-    </div>
+    </Glass>
   );
 }
 
@@ -1079,9 +1080,9 @@ function ShareSignInGate({ token, emailHint, wrongAccount, onVerified }) {
   const verify = async () => { if (!/^\d{6}$/.test(code)) { setMsg({ key: "shareCodeRequired" }); return; } setBusy(true); setMsg(""); try { const r = await fetch("/api/share-otp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, action: "verify", code }) }); if (r.ok) { onVerified(); return; } const d = await r.json().catch(() => ({})); setMsg({ key: d.error === "expired" ? "shareCodeExpired" : "shareCodeIncorrect" }); } catch (e) { setMsg({ key: "shareVerificationFailed" }); } setBusy(false); };
 
   return (
-    <div className="rai-body flex h-screen items-center justify-center bg-[#F4F5FA] p-4">
+    <div className="rai-body flex h-screen items-center justify-center bg-transparent p-4">
       <StyleInject />
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xl">
+      <Glass variant="regular" data-glisse-refraction="off" className="w-full max-w-sm rounded-2xl p-6 text-center">
         <OctoLogo size={40} />
         <h2 className="mt-3 text-lg font-bold text-slate-900">{tr("signInToViewReport")}</h2>
         <p className="mt-1 text-[13px] text-slate-500">{tr("reportRestrictedContinue")}{hint ? <> (<b className="text-slate-700">{hint}</b>)</> : ""}.</p>
@@ -1099,12 +1100,12 @@ function ShareSignInGate({ token, emailHint, wrongAccount, onVerified }) {
           <>
             <p className="mt-3 text-[13px] text-slate-500">{tr("enter6DigitCode")} <b className="text-slate-700">{hint || tr("shareYourEmail")}</b>.</p>
             <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} onKeyDown={(e) => e.key === "Enter" && verify()} inputMode="numeric" aria-label={tr("shareCodeRequired")} placeholder="••••••" autoFocus className="mt-4 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-center text-xl font-bold tracking-[0.4em] outline-none focus:border-violet-400" />
-            <button onClick={verify} disabled={busy} className="mt-3 w-full rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{tr("viewReport")}</button>
+            <Button variant="filled" onClick={verify} disabled={busy} className="mt-3 w-full">{tr("viewReport")}</Button>
             <div className="mt-2 flex justify-center gap-4 text-[13px]"><button onClick={request} disabled={busy} className="font-medium text-violet-600 hover:text-violet-700">{tr("resendCode")}</button><button onClick={() => { setMode("google"); setMsg(""); }} className="font-medium text-slate-500 hover:text-slate-700">{tr("backToGoogle")}</button></div>
           </>
         )}
         {msg && <p role="status" className="mt-3 text-[12px] text-slate-500">{tf(msg.key, msg.values || {})}</p>}
-      </div>
+      </Glass>
     </div>
   );
 }
@@ -1264,7 +1265,7 @@ export function SharedReportView({ token, lang, setLang }) {
 
   if (otp) return <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"}>{accessLanguage}<ShareSignInGate token={token} emailHint={otp.emailHint} wrongAccount={otp.wrong} onVerified={() => { setMeeting(null); loadReport(); }} /></div>;
   if (err) return (
-    <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body flex h-screen flex-col items-center justify-center gap-3 bg-[#F4F5FA] p-4 pt-20 text-center text-slate-500">
+    <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body flex h-screen flex-col items-center justify-center gap-3 bg-transparent p-4 pt-20 text-center text-slate-500">
       {accessLanguage}
       <StyleInject /><OctoLogo size={40} />
       <div className="text-lg font-semibold text-slate-700">{tr("sharedLinkUnavailable")}</div>
@@ -1272,13 +1273,13 @@ export function SharedReportView({ token, lang, setLang }) {
     </div>
   );
   if (!meeting) return (
-    <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body flex h-screen items-center justify-center bg-[#F4F5FA] p-4 pt-20 text-slate-400">
+    <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body flex h-screen items-center justify-center bg-transparent p-4 pt-20 text-slate-400">
       {accessLanguage}
       <StyleInject /><Loader2 className="mr-2 animate-spin" size={18} /> {tr("loadingSharedReport")}
     </div>
   );
   return (
-    <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body flex h-screen w-full flex-col overflow-hidden bg-[#F4F5FA] text-slate-800">
+    <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body flex h-screen w-full flex-col overflow-hidden bg-transparent text-slate-800">
       <StyleInject />
       <Toaster />
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-2 sm:px-5">
@@ -1473,7 +1474,7 @@ export default function App() {
 
   if (authed === null || !meetings) {
     return (
-      <div className="rai-body flex h-screen items-center justify-center bg-slate-50 text-slate-400">
+      <div className="rai-body flex h-screen items-center justify-center text-slate-400">
         <StyleInject /><Loader2 className="mr-2 animate-spin" size={18} /> Loading OctoMeet AI…
       </div>
     );
@@ -1481,7 +1482,7 @@ export default function App() {
   if (!authed) return <LoginView onLogin={login} onGoogle={loginGoogle} />;
 
   return (
-    <div dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body relative flex h-screen w-full overflow-hidden bg-[#F4F5FA] text-slate-800">
+    <div dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body relative flex h-screen w-full overflow-hidden bg-transparent text-slate-800">
       <StyleInject />
       <Toaster />
       <Sidebar view={view} setView={setView} t={t} lang={lang} setLang={setLang} user={user} pinned={navPinned} setPinned={setNavPinned} openScheduling={() => { setCalTab("scheduling"); setView("calendar"); }} />
@@ -1492,7 +1493,7 @@ export default function App() {
           <div className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-900">
             <Mail size={15} className="shrink-0 text-amber-600" />
             <span className="flex-1">{tr("gmailNudgeMsg")}</span>
-            <button onClick={() => { window.location.href = "/api/auth/google/start"; }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-violet-500">{tr("reconnectGoogle")}</button>
+            <Button variant="filled" size="sm" onClick={() => { window.location.href = "/api/auth/google/start"; }}>{tr("reconnectGoogle")}</Button>
             <button onClick={() => setGmailNudge(false)} className="text-amber-500 transition hover:text-amber-700"><X size={16} /></button>
           </div>
         )}
@@ -1577,8 +1578,9 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
   };
 
   return (
-    <aside onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
-      className={"absolute inset-y-0 left-0 z-50 flex shrink-0 flex-col rai-sidebar text-slate-300 transition-all duration-200 " + (collapsed ? "w-[68px]" : "w-60 shadow-2xl shadow-black/40")}>
+    <Glass variant="regular" role="navigation" data-theme="dark" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+      style={{ "--lg-glass": "rgb(22 21 49 / 0.84)" }}
+      className={"absolute inset-y-0 left-0 z-50 flex shrink-0 flex-col rounded-r-3xl rai-sidebar text-slate-300 transition-all duration-200 " + (collapsed ? "w-[68px]" : "w-60")}>
       {/* header */}
       <div className={"flex items-center px-3 pt-4 pb-3 " + (collapsed ? "justify-center" : "gap-2")}>
         <button onClick={() => setView("reports")} title="OctoMeet - all reports" className="flex h-8 w-8 shrink-0 items-center justify-center">
@@ -1625,7 +1627,7 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
         {menuOpen && (
           <>
             <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
-            <div className="absolute bottom-1 left-full z-50 ml-2 w-60 overflow-hidden rounded-2xl border border-slate-200 bg-white py-2 shadow-2xl">
+            <Glass variant="regular" data-glisse-refraction="off" className="absolute bottom-1 left-full z-50 ml-2 w-60 overflow-hidden rounded-2xl py-2">
               <MenuItem icon={SlidersHorizontal} label={tr("accountSettings")} onClick={() => { setView("account"); setMenuOpen(false); }} />
               <MenuItem icon={Rocket} label={tr("planBilling")} onClick={() => { setView("plan-billing"); setMenuOpen(false); }} />
               <MenuItem icon={Users} label={tr("addPeople2")} onClick={() => { setView("add-people"); setMenuOpen(false); }} />
@@ -1633,7 +1635,7 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
               <MenuItem icon={HelpCircle} label={tr("support")} onClick={() => { setView("support"); setMenuOpen(false); }} />
               <div className="my-1 border-t border-slate-100" />
               <MenuItem icon={LogOut} label={tr("logOut")} onClick={() => { setView("logout"); setMenuOpen(false); }} />
-            </div>
+            </Glass>
           </>
         )}
         {collapsed ? (
@@ -1682,11 +1684,11 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
               {durOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setDurOpen(false)} />
-                  <div className="absolute bottom-full left-0 z-50 mb-2 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-2xl">
+                  <Glass variant="regular" data-glisse-refraction="off" className="absolute bottom-full left-0 z-50 mb-2 w-48 overflow-hidden rounded-xl py-1">
                     {["Any duration", "15-minute", "30-minute", "60-minute", "90-minute"].map((d) => (
                       <button key={d} onClick={() => copyDur(d)} className="block w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50">{d}</button>
                     ))}
-                  </div>
+                  </Glass>
                 </>
               )}
             </div>
@@ -1701,7 +1703,7 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
           </>
         )}
       </div>
-    </aside>
+    </Glass>
   );
 }
 
@@ -1817,7 +1819,7 @@ function DateFilterDropdown({ label, value, range, onChange, options }) {
         <>
           <div className="fixed inset-0 z-10" onClick={close} />
           {/* Two-pane: quick ranges on the left, a calendar for a custom range on the right. */}
-          <div className="absolute left-0 z-20 mt-1 flex w-[482px] max-w-[94vw] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <Glass variant="regular" data-glisse-refraction="off" className="absolute left-0 z-20 mt-1 flex w-[482px] max-w-[94vw] overflow-hidden rounded-2xl">
             <div className="w-[162px] shrink-0 border-r border-slate-100 py-2">
               {options.map((o) => (
                 <button key={o.value} onClick={() => { onChange(o.value, null); close(); }} className={"flex w-full items-center justify-between px-4 py-2 text-left text-[13px] hover:bg-slate-50 " + (o.value === value ? "font-semibold text-violet-700" : "text-slate-600")}>
@@ -1838,7 +1840,7 @@ function DateFilterDropdown({ label, value, range, onChange, options }) {
                 <button onClick={apply} disabled={!start} className={"rounded-lg px-6 py-2 text-[13px] font-semibold text-white transition " + (start ? "bg-violet-600 hover:bg-violet-700" : "cursor-not-allowed bg-violet-300")}>OK</button>
               </div>
             </div>
-          </div>
+          </Glass>
         </>
       )}
     </div>
@@ -1897,7 +1899,7 @@ function FolderPicker({ meeting, folders, onSave, onCreate }) {
       {open && pos && (
         <>
           <div className="fixed inset-0 z-[55]" onClick={() => setOpen(false)} />
-          <div className="fixed z-[56] flex w-72 flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
+          <Glass variant="regular" data-glisse-refraction="off" className="fixed z-[56] flex w-72 flex-col rounded-2xl" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
             <div className="flex items-center gap-2 p-2.5">
               <div className="relative flex-1">
                 <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-violet-400" />
@@ -1920,9 +1922,9 @@ function FolderPicker({ meeting, folders, onSave, onCreate }) {
             </div>
             <div className="flex items-center justify-end gap-1 border-t border-slate-100 p-2.5">
               <button onClick={() => setOpen(false)} className="rounded-lg px-3 py-1.5 text-[13px] font-semibold text-violet-600 transition hover:bg-violet-50">{tr("cancel")}</button>
-              <button onClick={save} disabled={!dirty} className="rounded-lg bg-violet-600 px-4 py-1.5 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:cursor-default disabled:bg-slate-200 disabled:text-slate-400">{tr("save")}</button>
+              <Button variant="filled" onClick={save} disabled={!dirty}>{tr("save")}</Button>
             </div>
-          </div>
+          </Glass>
         </>
       )}
     </div>
@@ -1947,12 +1949,12 @@ function RowMenu({ onShare, onDownload, onRename, onDelete }) {
       {open && pos && (
         <>
           <div className="fixed inset-0 z-[55]" onClick={(e) => { e.stopPropagation(); setOpen(false); }} />
-          <div className="fixed z-[56] w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
+          <Glass variant="regular" data-glisse-refraction="off" className="fixed z-[56] w-48 rounded-xl p-1.5" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
             <button onClick={act(onShare)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Share2 size={15} className="text-slate-400" /> {tr("share")}</button>
             <button onClick={act(onDownload)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Download size={15} className="text-slate-400" /> {tr("download")}</button>
             <button onClick={act(onRename)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Pencil size={15} className="text-slate-400" /> {tr("renameReport2")}</button>
             <button onClick={act(onDelete)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-rose-600 hover:bg-rose-50"><Trash2 size={15} /> {tr("deleteReport2")}</button>
-          </div>
+          </Glass>
         </>
       )}
     </div>
@@ -1976,7 +1978,7 @@ function PeoplePopover({ meeting, emailBook = {} }) {
       {open && pos && (
         <>
           <div className="fixed inset-0 z-[55]" onClick={(e) => { e.stopPropagation(); setOpen(false); }} />
-          <div className="fixed z-[56] w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-2xl" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
+          <Glass variant="regular" data-glisse-refraction="off" className="fixed z-[56] w-64 rounded-xl p-2" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
             <div className="flex items-center justify-between px-2 py-1">
               <span className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{tr("participants2")}</span>
               {emails.length > 0 && <button onClick={copyEmails} className="flex items-center gap-1 text-[11px] font-semibold text-violet-600 hover:text-violet-700"><Copy size={11} /> {tr("copyEmails2")}</button>}
@@ -2007,7 +2009,7 @@ function PeoplePopover({ meeting, emailBook = {} }) {
                 </>
               )}
             </div>
-          </div>
+          </Glass>
         </>
       )}
     </span>
@@ -2351,7 +2353,7 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
 
   return (
     <>
-      <div className="border-b border-slate-200 bg-white px-6 pt-3">
+      <Glass variant="regular" data-glisse-refraction="off" className="border-b px-6 pt-3 border-white/50" style={{ borderRadius: 0 }}>
         {/* Single top row: the active "Reports" tab on the LEFT (a bit larger), auto-share toggle +
             refresh + Upload on the RIGHT. One row shorter than the old layout (no dead space). */}
         <div className="mb-3 flex items-center justify-between">
@@ -2367,9 +2369,9 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
               </span>
             </button>
             <button onClick={() => { if (onRefresh) onRefresh(); toast("Refreshed"); }} className="flex items-center gap-1.5 text-[13px] text-slate-400 transition hover:text-slate-600"><RefreshCw size={13} /> {t("lastRefreshed")}</button>
-            <button onClick={onUpload} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-violet-500">
+            <Button variant="filled" onClick={onUpload}>
               <Upload size={15} /> {t("upload")}
-            </button>
+            </Button>
           </div>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); if (ask.trim()) onAsk(ask.trim()); }}
@@ -2377,11 +2379,9 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
           <button type="button" className="flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-slate-400"><Globe size={15} /><ChevronDown size={13} /></button>
           <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={t("askAnything")}
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400" />
-          <button type="submit" className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-600 text-white transition hover:bg-violet-500 disabled:opacity-40" disabled={!ask.trim()}>
-            <Send size={15} />
-          </button>
+          <Button variant="filled" type="submit" disabled={!ask.trim()} icon={<Send />} aria-label="Send" />
         </form>
-      </div>
+      </Glass>
 
       <div className="flex-1 overflow-y-auto px-6 py-5">
           <PendingDeletions items={pendingDeletions} lang={CUR_LANG} onComplete={onDelete ? id => onDelete({ id, real: true }) : null} />
@@ -2437,8 +2437,7 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
                 {sel.size === 0 && <span className="pointer-events-none absolute right-0 top-full z-50 mt-1.5 w-52 rounded-lg bg-slate-900 px-3 py-2 text-left text-[11.5px] font-normal leading-snug text-white opacity-0 shadow-xl transition group-hover:opacity-100">{tr("selMeetingsAnalytics")}</span>}
               </div>
               <div className="group relative">
-                <button onClick={() => (sel.size ? genBulkDoc() : toast("Select one or more meetings first"))} disabled={!!bulkBusy}
-                  className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-60">{bulkBusy === "doc" ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} {tr("aiDoc")}</button>
+                <Button variant="filled" onClick={() => (sel.size ? genBulkDoc() : toast("Select one or more meetings first"))} disabled={!!bulkBusy}>{bulkBusy === "doc" ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />} {tr("aiDoc")}</Button>
                 {sel.size === 0 && <span className="pointer-events-none absolute right-0 top-full z-50 mt-1.5 w-52 rounded-lg bg-slate-900 px-3 py-2 text-left text-[11.5px] font-normal leading-snug text-white opacity-0 shadow-xl transition group-hover:opacity-100">{tr("selMeetingsDoc")}</span>}
               </div>
               <div className="group relative">
@@ -2549,26 +2548,26 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
 
       {renaming && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setRenaming(null)}>
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <Glass variant="regular" data-glisse-refraction="off" className="w-full max-w-sm rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <h3 className="mb-3 text-base font-bold text-slate-900">Rename Report</h3>
             <input value={renameVal} onChange={(e) => setRenameVal(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submitRename()} autoFocus className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" />
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setRenaming(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-              <button onClick={submitRename} disabled={!renameVal.trim()} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:bg-slate-200 disabled:text-slate-400">Save</button>
+              <Button variant="filled" onClick={submitRename} disabled={!renameVal.trim()}>Save</Button>
             </div>
-          </div>
+          </Glass>
         </div>
       )}
       {deleting && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => { if (!deleteBusy) setDeleting(null); }}>
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <Glass variant="regular" data-glisse-refraction="off" className="w-full max-w-sm rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center gap-2"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-rose-50 text-rose-600"><Trash2 size={18} /></span><h3 className="text-base font-bold text-slate-900">Delete Report</h3></div>
             <p className="text-[13px] leading-relaxed text-slate-500">{tf("deleteReportConfirm", { title: deleting.title })}</p>
             <div className="mt-4 flex justify-end gap-2">
               <button disabled={deleteBusy} onClick={() => setDeleting(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
               <button disabled={deleteBusy} onClick={confirmDelete} className="rounded-lg bg-rose-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-rose-500 disabled:opacity-60">{deleteBusy ? (CUR_LANG === "es" ? "Solicitando…" : "Requesting…") : tr("deleteReport")}</button>
             </div>
-          </div>
+          </Glass>
         </div>
       )}
       {bulkDoc && <DocModal doc={bulkDoc.doc} meta={bulkDoc.meta} onClose={() => setBulkDoc(null)} onRegenerate={() => genBulkDoc(true)} regenerating={bulkBusy === "doc"} />}
@@ -2587,18 +2586,14 @@ function Placeholder({ section, onReports, t }) {
       <p className="mt-1 max-w-md text-sm text-slate-500">
         {tr("sectionComingSoon")}
       </p>
-      <button onClick={onReports} className="mt-5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500">{tr("goToReports")}</button>
+      <Button variant="filled" onClick={onReports} className="mt-5">{tr("goToReports")}</Button>
     </div>
   );
 }
 
 /* ===================== CREATE WORKSPACE (Add People) =============== */
-function Toggle({ on, onChange }) {
-  return (
-    <button type="button" onClick={() => onChange(!on)} className={"relative h-6 w-11 shrink-0 rounded-full transition " + (on ? "bg-violet-600" : "bg-slate-200")}>
-      <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all " + (on ? "left-[22px]" : "left-0.5")} />
-    </button>
-  );
+function Toggle({ on, onChange, label = "Toggle" }) {
+  return <Switch aria-label={label} checked={!!on} onCheckedChange={onChange} className="shrink-0" />;
 }
 
 function CreateWorkspace({ onCancel, onDone }) {
@@ -2614,10 +2609,10 @@ function CreateWorkspace({ onCancel, onDone }) {
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3">
+      <Glass variant="regular" data-glisse-refraction="off" className="flex items-center gap-2 border-b px-6 py-3 border-white/50" style={{ borderRadius: 0 }}>
         <button onClick={onCancel}><ChevronLeft size={18} className="text-slate-400" /></button>
         <h1 className="text-lg font-bold text-slate-900">Create Workspace</h1>
-      </div>
+      </Glass>
 
       <div className="mx-auto max-w-2xl px-6 py-10">
         <div className="mb-6 flex items-center gap-3 text-sm text-slate-500">
@@ -2702,11 +2697,11 @@ function CreateWorkspace({ onCancel, onDone }) {
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-500"><Check size={24} /></div>
             <h2 className="mt-4 text-3xl font-bold text-slate-900">You're all set</h2>
             <p className="mt-3 text-[15px] text-slate-500">Review your workspace before finishing.</p>
-            <div className="mt-6 space-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm">
+            <Glass variant="regular" data-glisse-refraction="off" className="mt-6 space-y-2 rounded-xl p-5 text-sm">
               <div className="flex justify-between"><span className="text-slate-400">Workspace</span><span className="font-medium text-slate-700">{name || "-"}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Invites</span><span className="font-medium text-slate-700">{invites.filter((i) => i.email.trim()).length}</span></div>
               <div className="flex justify-between"><span className="text-slate-400">Share by default</span><span className="font-medium text-slate-700">{perms.shareDefault ? "On" : "Off"}</span></div>
-            </div>
+            </Glass>
           </>
         )}
 
@@ -2726,7 +2721,7 @@ function CreateWorkspace({ onCancel, onDone }) {
 function SectionTop({ title, onAsk, right }) {
   const [ask, setAsk] = useState("");
   return (
-    <div className="border-b border-slate-200 bg-white px-6 pt-3 pb-3">
+    <Glass variant="regular" data-glisse-refraction="off" className="border-b px-6 pt-3 pb-3 border-white/50" style={{ borderRadius: 0 }}>
       <div className="mb-3 flex items-center gap-2">
         <ChevronLeft size={18} className="text-slate-400" />
         <h1 className="text-lg font-bold text-slate-900">{title}</h1>
@@ -2736,11 +2731,11 @@ function SectionTop({ title, onAsk, right }) {
           className="flex flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white shadow-sm px-3 py-2 focus-within:border-violet-400">
           <button type="button" className="flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-slate-400"><Globe size={15} /><ChevronDown size={13} /></button>
           <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="Ask Octo anything..." className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400" />
-          <button type="submit" disabled={!ask.trim()} className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-600 text-white transition hover:bg-violet-500 disabled:opacity-40"><Send size={15} /></button>
+          <Button variant="filled" type="submit" disabled={!ask.trim()} icon={<Send />} aria-label="Send" />
         </form>
         {right}
       </div>
-    </div>
+    </Glass>
   );
 }
 
@@ -2784,7 +2779,7 @@ function FoldersView({ onAsk, meetings, onOpenFolder, user }) {
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by folder title..." className="w-64 rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-[13px] outline-none focus:border-violet-400" />
             </div>
           </div>
-          <button onClick={newFolder} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-violet-500"><FolderPlus size={15} /> New Folder</button>
+          <Button variant="filled" onClick={newFolder}><FolderPlus size={15} /> New Folder</Button>
         </div>
         <div className="grid grid-cols-[1fr_120px_90px_140px] items-center border-b border-slate-200 px-3 pb-2 text-[12px] font-semibold uppercase tracking-wide text-slate-400">
           <div>Folder</div><div>Members</div><div>Reports</div><div>Last Updated</div>
@@ -2840,7 +2835,7 @@ function MonthCalendar({ cursor, setCursor, byDay, onPick }) {
     return { bg: "#EDE9FE", fg: "#6D28D9" }; // scheduled / upcoming
   };
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+    <Glass variant="regular" data-glisse-refraction="off" className="overflow-hidden rounded-2xl">
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
         <div className="flex items-center gap-1">
           <button onClick={() => shift(-1)} title="Previous month" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><ChevronLeft size={18} /></button>
@@ -2873,7 +2868,7 @@ function MonthCalendar({ cursor, setCursor, byDay, onPick }) {
           );
         })}
       </div>
-    </div>
+    </Glass>
   );
 }
 export function CalendarView({ onAsk, initialTab, meetings, onOpen }) {
@@ -3022,7 +3017,7 @@ export function CalendarView({ onAsk, initialTab, meetings, onOpen }) {
 
   return (
     <>
-      <SectionTop title="Calendar" onAsk={onAsk} right={<button onClick={async () => { try { await navigator.clipboard.writeText("https://cal.octomeet.ai/nicolas-82n88"); } catch (e) {} toast("Scheduling link copied"); }} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-violet-500"><Link2 size={15} /> Scheduling Link</button>} />
+      <SectionTop title="Calendar" onAsk={onAsk} right={<Button variant="filled" onClick={async () => { try { await navigator.clipboard.writeText("https://cal.octomeet.ai/nicolas-82n88"); } catch (e) {} toast("Scheduling link copied"); }}><Link2 size={15} /> Scheduling Link</Button>} />
       <div className="flex-1 overflow-y-auto px-6 py-5">
         <div className="mb-5 flex items-center gap-5 border-b border-slate-200">
           {[{ k: "month", l: "Calendar" }, { k: "upcoming", l: "List" }, { k: "schedule", l: "Schedule" }, { k: "scheduling", l: "Scheduling" }].map((tb) => (
@@ -3214,7 +3209,7 @@ function ScheduleMeeting({ onCreated }) {
         <OctoLogo size={22} />
         <div className="text-[13px] text-slate-600">Pick a free time from your Google Calendar. OctoMeet creates the event with a Meet link, invites everyone, and joins to record automatically.</div>
       </div>
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-5">
         <label className="text-[12px] font-semibold text-slate-500">Meeting title</label>
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Product sync with Acme" className="mt-1 mb-4 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" />
         <label className="text-[12px] font-semibold text-slate-500">Invite (emails, comma or space separated)</label>
@@ -3225,12 +3220,12 @@ function ScheduleMeeting({ onCreated }) {
             <button key={m} onClick={() => { setDuration(m); setSlots(null); setPicked(null); }} className={"rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition " + (durationMin === m ? "bg-violet-600 text-white" : "border border-slate-200 text-slate-600 hover:bg-slate-50")}>{m} min</button>
           ))}
           <div className="flex-1" />
-          <button onClick={findSlots} disabled={loading} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{loading ? <Loader2 size={15} className="animate-spin" /> : <Calendar size={15} />} Find free times</button>
+          <Button variant="filled" onClick={findSlots} disabled={loading}>{loading ? <Loader2 size={15} className="animate-spin" /> : <Calendar size={15} />} Find free times</Button>
         </div>
-      </div>
+      </Glass>
 
       {slots !== null && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-5">
           {slots.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-400">No free slots in the next 7 days for a {durationMin}-min meeting. Try a shorter duration.</div>
           ) : (
@@ -3250,11 +3245,11 @@ function ScheduleMeeting({ onCreated }) {
               </div>
               <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
                 <div className="text-[12px] text-slate-500">{picked ? <>Selected: <b className="text-slate-700">{dayKey(picked.start)} · {hhmm(picked.start)}</b></> : "Pick a time above"}</div>
-                <button onClick={create} disabled={creating || !picked || !title.trim()} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-50">{creating ? <Loader2 size={15} className="animate-spin" /> : <Video size={15} />} Create meeting + Meet link</button>
+                <Button variant="filled" onClick={create} disabled={creating || !picked || !title.trim()}>{creating ? <Loader2 size={15} className="animate-spin" /> : <Video size={15} />} Create meeting + Meet link</Button>
               </div>
             </>
           )}
-        </div>
+        </Glass>
       )}
     </div>
   );
@@ -3264,7 +3259,7 @@ function CalToggle({ on, onChange, controlled = false, disabled = false, label =
   useEffect(() => { setV(on); }, [on]);
   const value = controlled ? !!on : v;
   const toggle = () => { const n = !value; if (!controlled) setV(n); if (onChange) onChange(n); };
-  return <button type="button" role="switch" aria-checked={!!value} aria-label={label} disabled={disabled} onClick={toggle} className="relative flex h-11 w-11 shrink-0 items-center rounded-lg disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-600"><span className={"relative block h-6 w-11 rounded-full transition " + (value ? "bg-emerald-500" : "bg-slate-200")}><span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all " + (value ? "left-[22px]" : "left-0.5")} /></span></button>;
+  return <Switch aria-label={label} checked={!!value} disabled={disabled} onCheckedChange={() => toggle()} className="shrink-0" style={{ "--lg-on": "#10b981" }} />;
 }
 
 /* ============================ ANALYTICS ============================= */
@@ -3303,20 +3298,20 @@ function AnalyticsPanel({ meetings, onOpen, onClose }) {
   const longMeetings = M.filter((m) => (m.durationMin || 0) > 60);
 
   const Kpi = ({ label, value, sub, color }) => (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-4">
       <div className="text-[12px] font-medium text-slate-500">{label}</div>
       <div className="mt-1 text-2xl font-bold" style={{ color: color || "#1e293b" }}>{value}</div>
       {sub && <div className="mt-0.5 text-[11px] text-slate-400">{sub}</div>}
-    </div>
+    </Glass>
   );
   const Gauge = ({ label, value }) => (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-4">
       <div className="flex items-baseline justify-between"><span className="text-[13px] font-semibold text-slate-700">{label}</span><span className="text-lg font-bold" style={{ color: scoreColor(value) }}>{value}</span></div>
       <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: value + "%", background: scoreColor(value) }} /></div>
-    </div>
+    </Glass>
   );
   const Bars = ({ title, rows, max, fmt }) => (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-5">
       <div className="mb-3 text-sm font-bold text-slate-800">{title}</div>
       {rows.length ? (
         <div className="space-y-2.5">
@@ -3329,7 +3324,7 @@ function AnalyticsPanel({ meetings, onOpen, onClose }) {
           ))}
         </div>
       ) : <div className="py-6 text-center text-[13px] text-slate-400">No data yet.</div>}
-    </div>
+    </Glass>
   );
   const H = ({ children }) => <div className="mt-2 mb-1 text-[13px] font-bold uppercase tracking-wide text-slate-400">{children}</div>;
   const maxTopic = Math.max(1, ...topTopics.map((t) => t[1]));
@@ -3338,7 +3333,7 @@ function AnalyticsPanel({ meetings, onOpen, onClose }) {
   return (
     <div className="mb-6">
       <div className="mb-4 flex items-center gap-3">
-        <button onClick={onClose} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-violet-500"><ArrowLeft size={15} /> Back to reports</button>
+        <Button variant="filled" onClick={onClose}><ArrowLeft size={15} /> Back to reports</Button>
         <div className="flex items-center gap-2 text-sm font-bold text-slate-800"><BarChart3 size={16} className="text-violet-600" /> Analytics · {n} meeting{n === 1 ? "" : "s"} selected</div>
       </div>
       {n === 0 ? (
@@ -3466,7 +3461,7 @@ function TopicCard({ g, onOpen, onAsk, user }) {
   const [scope, setScope] = useState("all");
   const acts = scope === "me" ? g.actions.filter((a) => isMe(a.owner, user)) : g.actions;
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+    <Glass variant="regular" data-glisse-refraction="off" className="overflow-hidden rounded-xl">
       <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-slate-50">
         {open ? <ChevronDown size={16} className="flex-none text-slate-400" /> : <ChevronRight size={16} className="flex-none text-slate-400" />}
         <div className="min-w-0 flex-1">
@@ -3538,7 +3533,7 @@ function TopicCard({ g, onOpen, onAsk, user }) {
           )}
         </div>
       )}
-    </div>
+    </Glass>
   );
 }
 
@@ -3593,26 +3588,26 @@ function ForYouView({ meetings, onOpen, onAsk, user }) {
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-5">
             {/* Greeting recap */}
-            <div className="rounded-2xl border border-violet-200 bg-white p-5 shadow-sm">
+            <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl border-violet-200 p-5">
               <h2 className="text-2xl font-bold text-violet-700">{hi}, {uName}</h2>
               <p className="mt-1 text-[13px] font-medium text-slate-500">Here's what happened {rangeLabel(real) || `across your ${real.length} recent meeting${real.length === 1 ? "" : "s"}`}</p>
               <div className="mt-3 flex gap-4">
                 <p className="flex-1 text-sm leading-relaxed text-slate-600">{recap || (lead && lead.summary) || "Your digest will appear here."}</p>
                 {lead && lead.video && <VideoThumb src={lead.video} source={lead.source} poster={lead.cover_url} at={lead.coverAt} size={120} rounded="rounded-xl" showBadge={false} onClick={() => onOpen(lead.id)} />}
               </div>
-            </div>
+            </Glass>
 
             {/* Topics - expandable */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-4">
               <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-800"><MessageSquareText size={16} className="text-violet-500" /> Topics</h3>
               <p className="mb-3 mt-0.5 text-[12.5px] text-slate-400">Topic progression from meetings you own or were invited to</p>
               {topicGroups.length ? <div className="space-y-2">
                 {topicGroups.map((g, i) => <TopicCard key={i} g={g} onOpen={onOpen} onAsk={onAsk} user={user} />)}
               </div> : <p className="text-sm text-slate-400">No topics yet.</p>}
-            </div>
+            </Glass>
 
             {/* What you missed */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-4">
               <h3 className="flex items-center gap-2 text-[15px] font-bold text-slate-800"><Eye size={16} className="text-fuchsia-500" /> What you missed</h3>
               <p className="mb-3 mt-0.5 text-[12.5px] text-slate-400">Meetings you did not speak in during this period</p>
               {missed.length ? <div className="space-y-2">
@@ -3634,7 +3629,7 @@ function ForYouView({ meetings, onOpen, onAsk, user }) {
                   <p className="text-[12px] text-slate-400">When you miss meetings, a recap will show up here.</p>
                 </div>
               )}
-            </div>
+            </Glass>
           </div>
 
           {/* Right rail */}
@@ -3652,7 +3647,7 @@ function ForYouView({ meetings, onOpen, onAsk, user }) {
             </div>
 
             {/* Action Items */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-4">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800"><CheckCircle2 size={16} className="text-violet-500" /> Action Items</h3>
                 <div className="flex rounded-lg bg-slate-100 p-0.5 text-[12px]"><button onClick={() => setAiFilter("me")} className={"rounded-md px-2 py-0.5 font-semibold " + (aiFilter === "me" ? "bg-violet-600 text-white" : "text-slate-500")}>For me</button><button onClick={() => setAiFilter("all")} className={"rounded-md px-2 py-0.5 font-semibold " + (aiFilter === "all" ? "bg-violet-600 text-white" : "text-slate-500")}>All</button></div>
@@ -3668,11 +3663,11 @@ function ForYouView({ meetings, onOpen, onAsk, user }) {
                   </div>
                 ))}
               </div> : <p className="text-sm text-slate-400">{aiFilter === "me" ? "No action items assigned to you." : "No action items yet."}</p>}
-            </div>
+            </Glass>
 
             {/* Key Questions */}
             {qas.length > 0 && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-4">
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-4">
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800"><Quote size={16} className="text-amber-500" /> Key Questions</h3>
                 <div className="no-scrollbar max-h-[380px] space-y-3 overflow-y-auto pr-1">
                   {qas.slice(0, 30).map((q, i) => (
@@ -3685,7 +3680,7 @@ function ForYouView({ meetings, onOpen, onAsk, user }) {
                     </div>
                   ))}
                 </div>
-              </div>
+              </Glass>
             )}
           </div>
         </div>
@@ -3761,11 +3756,11 @@ function CoachingView({ meetings, onAsk, onOpen, user }) {
             <div>
               <div className="flex items-center justify-between"><h3 className="text-xl font-bold text-slate-900">{M.label}</h3><span className="flex items-center gap-1 text-lg font-bold text-slate-900">{M.head} {M.ok && <CheckCircle2 size={16} className="text-emerald-500" />}</span></div>
               <p className="mt-1 text-sm text-slate-500">{M.desc}</p>
-              <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+              <Glass variant="regular" data-glisse-refraction="off" className="mt-4 rounded-xl p-4">
                 <div className="flex items-center justify-between text-[12px] text-slate-400"><span>Range</span><span>Your average</span></div>
                 <div className="relative mt-2 h-2 rounded-full" style={{ background: M.grad }}><span className="absolute -top-1 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-violet-600 bg-white" style={{ left: (M.pos * 100) + "%" }} /></div>
                 <div className="mt-1 flex justify-between text-[11px] text-slate-400"><span>{M.lo}</span><span>{M.hi}</span></div>
-              </div>
+              </Glass>
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900">Meetings</h3>
@@ -3889,7 +3884,7 @@ function ConnectIntegrationModal({ item, onClose, onSaved }) {
   };
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <Glass variant="regular" data-glisse-refraction="off" className="w-full max-w-md rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-50">{item.icon}</span><h3 className="text-base font-bold text-slate-900">Connect {item.name}</h3><button onClick={onClose} className="ml-auto text-slate-400 hover:text-slate-700"><X size={18} /></button></div>
         {kind === "notion" ? (
           <>
@@ -3911,9 +3906,9 @@ function ConnectIntegrationModal({ item, onClose, onSaved }) {
         </button>
         <div className="mt-4 flex justify-end gap-2">
           <button onClick={onClose} className="rounded-lg border border-slate-200 px-3 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-          <button onClick={save} disabled={busy} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-60">Connect</button>
+          <Button variant="filled" onClick={save} disabled={busy}>Connect</Button>
         </div>
-      </div>
+      </Glass>
     </div>
   );
 }
@@ -3928,7 +3923,7 @@ function IntegrationsView({ onAsk }) {
     <div>
       <div className="text-sm font-bold text-slate-800">{title}</div>
       {desc && <p className="mb-2 text-[13px] text-slate-500">{desc}</p>}
-      <div className="mt-2 rounded-xl border border-slate-200 bg-white">
+      <Glass variant="regular" data-glisse-refraction="off" className="mt-2 rounded-xl">
         {items.map((it) => {
           const isOn = it.oauth ? true : !!conn[it.key];
           return (
@@ -3943,11 +3938,11 @@ function IntegrationsView({ onAsk }) {
               {it.soon ? <span className="text-[12px] text-slate-300">Coming soon</span>
                 : it.oauth ? <span className="rounded-lg border border-slate-200 px-4 py-1.5 text-[13px] font-medium text-slate-400">Connected</span>
                 : isOn ? <button onClick={() => disconnect(it)} className="rounded-lg border border-violet-300 px-4 py-1.5 text-[13px] font-semibold text-violet-700 hover:bg-violet-50">Disconnect</button>
-                : <button onClick={() => setCfg(it)} className="rounded-lg bg-violet-600 px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500">Connect</button>}
+                : <Button variant="filled" onClick={() => setCfg(it)}>Connect</Button>}
             </div>
           );
         })}
-      </div>
+      </Glass>
     </div>
   );
   return (
@@ -4034,18 +4029,18 @@ function MeetingPolicyView({ onAsk }) {
           <ToggleRow title={tr("allowRecordingTranscription")} desc="Let Octomeet record and transcribe meetings for reports." on={p.recording} onChange={(v) => set1("recording", v)} />
           <ToggleRow title={tr("requireConsent")} desc="Announce and require consent before recording starts." on={p.consent} onChange={(v) => set1("consent", v)} />
           <ToggleRow title="Affective metrics" desc="Allow engagement, sentiment, charisma and bias scoring across the org." on={p.affective} onChange={(v) => set1("affective", v)} />
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-4">
             <div className="text-sm font-semibold text-slate-800">{tr("dataRetention")}</div>
             <p className="mb-2 text-[13px] text-slate-500">{tr("dataRetentionDesc")}</p>
             <select value={retention} onChange={(e) => set1("retention", e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400">
               <option value="30">{tr("days30")}</option><option value="90">90 days</option><option value="365">1 year</option><option value="forever">{tr("keepForever")}</option>
             </select>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
+          </Glass>
+          <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-4">
             <div className="text-sm font-semibold text-slate-800">{tr("notetakerDisplayName")}</div>
             <p className="mb-2 text-[13px] text-slate-500">{tr("notetakerNameDesc")}</p>
             <input value={p.notetakerName} onChange={(e) => set1("notetakerName", e.target.value)} placeholder="OctoMeet AI" className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
-          </div>
+          </Glass>
 
           <div className="text-sm font-bold text-slate-800">{tr("permissions")}</div>
           <ToggleRow title={tr("allowExternalSharing")} desc="Members can share reports with people outside octomeet.ai." on={p.externalShare} onChange={(v) => set1("externalShare", v)} />
@@ -4162,7 +4157,7 @@ function LoginView({ onLogin, onGoogle }) {
     { label: tr("continueWithSSO"), icon: <KeyRound size={17} className="text-slate-500" /> },
   ];
   return (
-    <div className="rai-body flex min-h-screen w-full items-center justify-center bg-[#F4F5FA] px-4">
+    <div className="rai-body flex min-h-screen w-full items-center justify-center bg-transparent px-4">
       <StyleInject />
       <div className="w-full max-w-sm py-10">
         <div className="mb-6 flex flex-col items-center text-center">
@@ -4175,7 +4170,7 @@ function LoginView({ onLogin, onGoogle }) {
             <AlertTriangle size={16} className="mt-0.5 shrink-0" /> <span><b>No se pudo iniciar sesión:</b> {authError}</span>
           </div>
         )}
-        <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <Glass variant="regular" data-glisse-refraction="off" className="space-y-2.5 rounded-2xl p-6">
           {providers.map((p) => (
             <button key={p.label} onClick={p.real ? onGoogle : onLogin} className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:shadow-sm">
               <span className="flex w-5 justify-center">{p.icon}</span> {p.label}
@@ -4183,8 +4178,8 @@ function LoginView({ onLogin, onGoogle }) {
           ))}
           <div className="flex items-center gap-3 py-1 text-[12px] text-slate-400"><span className="h-px flex-1 bg-slate-200" /> or <span className="h-px flex-1 bg-slate-200" /></div>
           <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder={tr("emailPlaceholder")} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
-          <button onClick={onLogin} className="w-full rounded-lg bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500">{signup ? tr("createAccountBtn") : tr("continueWithEmail")}</button>
-        </div>
+          <Button variant="filled" onClick={onLogin} className="w-full">{signup ? tr("createAccountBtn") : tr("continueWithEmail")}</Button>
+        </Glass>
 
         <div className="mt-4 text-center text-[13px] text-slate-500">
           {signup
@@ -4195,10 +4190,10 @@ function LoginView({ onLogin, onGoogle }) {
         <div className="relative mt-6 flex justify-center">
           <button onMouseEnter={() => setTip(true)} onMouseLeave={() => setTip(false)} className="text-[13px] font-medium text-violet-600 underline">{tr("whyCalendarAccess")}</button>
           {tip && (
-            <div className="absolute bottom-full left-1/2 z-10 mb-2 w-72 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-2xl">
+            <Glass variant="regular" data-glisse-refraction="off" className="absolute bottom-full left-1/2 z-10 mb-2 w-72 -translate-x-1/2 rounded-xl p-4 text-left">
               <div className="text-sm font-bold text-slate-800">Effortless meeting notes.</div>
               <p className="mt-1 text-[13px] leading-relaxed text-slate-500">Octomeet syncs Google Calendar events and recognizes Meet, Zoom and Teams links. Recording availability depends on which platforms are enabled.</p>
-            </div>
+            </Glass>
           )}
         </div>
 
@@ -4222,10 +4217,10 @@ function SupportView({ onBack }) {
   ];
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
+      <Glass variant="regular" data-glisse-refraction="off" className="flex items-center gap-2 border-b px-6 py-3.5 border-white/50" style={{ borderRadius: 0 }}>
         <button onClick={onBack}><ChevronLeft size={18} className="text-slate-400" /></button>
         <h1 className="text-lg font-bold text-slate-900">{tr("support")}</h1>
-      </div>
+      </Glass>
       <div className="mx-auto max-w-3xl px-6 py-8">
         <h2 className="text-xl font-bold text-slate-900">{tr("howCanWeHelp")}</h2>
         <p className="mt-1 text-sm text-slate-500">Find answers, contact us, or send feedback.</p>
@@ -4266,14 +4261,14 @@ function PlanBillingView({ onBack, onComparePlans, user }) {
   ];
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
+      <Glass variant="regular" data-glisse-refraction="off" className="flex items-center gap-2 border-b px-6 py-3.5 border-white/50" style={{ borderRadius: 0 }}>
         <button onClick={onBack}><ChevronLeft size={18} className="text-slate-400" /></button>
         <h1 className="text-lg font-bold text-slate-900">{tr("planBilling")}</h1>
-      </div>
+      </Glass>
       <div className="mx-auto max-w-5xl px-6 py-6">
         <div className="grid gap-5 lg:grid-cols-2">
           {/* Current Plan */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-5">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-900">{tr("currentPlan")}</h2>
               <button onClick={onComparePlans} className="flex items-center gap-1 text-[13px] font-semibold text-violet-600 hover:text-violet-800">{tr("comparePlans")} <ArrowDown size={13} className="-rotate-90" /></button>
@@ -4281,44 +4276,44 @@ function PlanBillingView({ onBack, onComparePlans, user }) {
             <div className="flex items-center gap-2"><span className="text-xl font-bold text-slate-900">{planName}</span><span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">Monthly</span></div>
             <p className="mt-1 text-[13px] text-slate-500">Next invoice July 4, 2026. ($29.75)</p>
             <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-              <button onClick={onComparePlans} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("changePlan")}</button>
-              <button onClick={() => toast("Create a Workspace - coming soon")} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("createWorkspace")}</button>
+              <Button variant="filled" onClick={onComparePlans}>{tr("changePlan")}</Button>
+              <Button variant="filled" onClick={() => toast("Create a Workspace - coming soon")}>{tr("createWorkspace")}</Button>
               <button onClick={() => { if (window.confirm(tr("cancelPlanConfirm"))) toast("Plan cancellation requested"); }} className="rounded-lg px-4 py-2 text-[13px] font-semibold text-rose-600 hover:bg-rose-50">{tr("cancelPlan")}</button>
             </div>
-          </div>
+          </Glass>
           {/* License Usage */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-5">
             <h2 className="mb-3 text-base font-bold text-slate-900">{tr("licenseUsage")}</h2>
             <p className="text-sm text-slate-600">1 of 1 license is in use</p>
             <div className="mt-2 h-2 w-full rounded-full bg-slate-100"><div className="h-2 rounded-full bg-violet-600" style={{ width: "100%" }} /></div>
-            <button onClick={() => toast("Add licenses - coming soon")} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("addLicenses")}</button>
-          </div>
+            <Button variant="filled" onClick={() => toast("Add licenses - coming soon")} className="mt-4">{tr("addLicenses")}</Button>
+          </Glass>
           {/* File Upload Credits */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-5">
             <h2 className="mb-3 text-base font-bold text-slate-900">{tr("fileUploadCredits")}</h2>
             <div className="flex gap-8">
               <div><div className="text-[12px] text-slate-400">Monthly credits</div><div className="text-xl font-bold text-slate-900">200 minutes</div></div>
               <div><div className="text-[12px] text-slate-400">Purchased credits</div><div className="text-xl font-bold text-slate-900">0 minutes</div></div>
             </div>
             <p className="mt-1 text-[12px] text-slate-400">Resets Jul 1, 2026</p>
-            <button onClick={() => toast("Buy file upload credits - coming soon")} className="mt-4 rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("buyUploadCredits")}</button>
-          </div>
+            <Button variant="filled" onClick={() => toast("Buy file upload credits - coming soon")} className="mt-4">{tr("buyUploadCredits")}</Button>
+          </Glass>
           {/* Payment Method */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <Glass variant="regular" data-glisse-refraction="off" className="rounded-2xl p-5">
             <h2 className="mb-3 text-base font-bold text-slate-900">{tr("paymentMethod")}</h2>
             <div className="flex items-center justify-between rounded-xl border border-slate-100 p-3">
               <span className="flex items-center gap-2 text-sm text-slate-700">Visa ending in 9878 <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Default</span></span>
               <span className="text-[13px] text-slate-400">Expires 1/2030</span>
             </div>
             <div className="mt-4 flex items-center gap-3">
-              <button onClick={() => toast("Update payment method - coming soon")} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("updatePaymentMethod")}</button>
+              <Button variant="filled" onClick={() => toast("Update payment method - coming soon")}>{tr("updatePaymentMethod")}</Button>
               <button onClick={() => toast("Add Tax ID - coming soon")} className="flex items-center gap-1 rounded-lg border border-slate-200 px-4 py-2 text-[13px] font-semibold text-violet-600 hover:bg-slate-50"><Plus size={14} /> Add Tax ID</button>
             </div>
-          </div>
+          </Glass>
         </div>
         {/* Billing History */}
         <h2 className="mb-2 mt-7 text-base font-bold text-slate-900">{tr("billingHistory")}</h2>
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <Glass variant="regular" data-glisse-refraction="off" className="overflow-hidden rounded-2xl">
           <div className="grid grid-cols-[1fr_1.4fr_0.6fr_1fr_40px] border-b border-slate-200 px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wide text-slate-400">
             <div>{tr("invoiceDate")}</div><div>{tr("description")}</div><div>Qty</div><div>{tr("billingPeriod")}</div><div></div>
           </div>
@@ -4330,7 +4325,7 @@ function PlanBillingView({ onBack, onComparePlans, user }) {
               </div>
             </div>
           ))}
-        </div>
+        </Glass>
       </div>
     </div>
   );
@@ -4363,10 +4358,10 @@ function PlansView({ onBack, plan: currentPlan }) {
   ];
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
+      <Glass variant="regular" data-glisse-refraction="off" className="flex items-center gap-2 border-b px-6 py-3.5 border-white/50" style={{ borderRadius: 0 }}>
         <button onClick={onBack}><ChevronLeft size={18} className="text-slate-400" /></button>
         <h1 className="text-lg font-bold text-slate-900">{tr("plansPricing2")}</h1>
-      </div>
+      </Glass>
       <div className="mx-auto max-w-6xl px-6 py-8">
         <div className="mb-7 flex flex-col items-center text-center">
           <span className="rounded-full bg-violet-50 px-3 py-1 text-[12px] font-semibold capitalize text-violet-700">Your current plan: {cur}</span>
@@ -4395,9 +4390,9 @@ function PlansView({ onBack, plan: currentPlan }) {
               ) : p.key === "free" ? (
                 <button disabled className="mt-4 cursor-default rounded-lg bg-slate-100 py-2.5 text-sm font-semibold text-slate-400">Included</button>
               ) : p.contact ? (
-                <button onClick={() => { window.location.href = "mailto:sales@octoplusteam.com?subject=OctoMeet%20Enterprise"; }} className="mt-4 rounded-lg bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500">Contact sales</button>
+                <Button variant="filled" onClick={() => { window.location.href = "mailto:sales@octoplusteam.com?subject=OctoMeet%20Enterprise"; }} className="mt-4">Contact sales</Button>
               ) : (
-                <button disabled={busy === p.key} onClick={() => checkout(p.key)} className="mt-4 rounded-lg bg-violet-600 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-60">{busy === p.key ? "Redirecting…" : "Choose " + p.name}</button>
+                <Button variant="filled" disabled={busy === p.key} onClick={() => checkout(p.key)} className="mt-4">{busy === p.key ? "Redirecting…" : "Choose " + p.name}</Button>
               )}
               <ul className="mt-5 space-y-2">
                 {p.features.map((f, i) => (
@@ -4409,9 +4404,9 @@ function PlansView({ onBack, plan: currentPlan }) {
             </div>
           );})}
         </div>
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 text-[12px] text-slate-500">
+        <Glass variant="regular" data-glisse-refraction="off" className="mt-6 rounded-xl p-4 text-[12px] text-slate-500">
           <span className="font-semibold text-slate-600">Recording is unlimited on every paid plan.</span> Teammates who only watch recordings and read docs are free - you only pay for seats that record. Annual saves ~25% vs monthly.
-        </div>
+        </Glass>
       </div>
     </div>
   );
@@ -4420,14 +4415,14 @@ function PlansView({ onBack, plan: currentPlan }) {
 /* ========================= ACCOUNT SETTINGS ======================= */
 function ToggleRow({ title, desc, on, onChange, children }) {
   return (
-    <div className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4">
+    <Glass variant="regular" data-glisse-refraction="off" className="flex items-start justify-between gap-4 rounded-xl p-4">
       <div className="min-w-0">
         <div className="text-sm font-semibold text-slate-800">{title}</div>
         {desc && <div className="mt-0.5 text-[13px] leading-relaxed text-slate-500">{desc}</div>}
         {children}
       </div>
       <Toggle on={on} onChange={onChange} />
-    </div>
+    </Glass>
   );
 }
 function IntegRow({ name, brand, connectedAs }) {
@@ -4442,7 +4437,7 @@ function IntegRow({ name, brand, connectedAs }) {
       </div>
       {connectedAs
         ? <button onClick={() => toast("Manage " + name)} className="rounded-lg border border-violet-300 px-4 py-1.5 text-[13px] font-semibold text-violet-700 hover:bg-violet-50">Manage</button>
-        : <button onClick={() => toast("Connecting " + name + "…")} className="rounded-lg bg-violet-600 px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500">Connect</button>}
+        : <Button variant="filled" onClick={() => toast("Connecting " + name + "…")}>Connect</Button>}
     </div>
   );
 }
@@ -4459,7 +4454,7 @@ function EditableField({ label, value, onSave, placeholder }) {
           <input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder}
             onKeyDown={(e) => { if (e.key === "Enter") { onSave(v); setEditing(false); toast("Saved"); } if (e.key === "Escape") setEditing(false); }}
             className="w-56 rounded-lg border border-violet-300 px-2.5 py-1.5 text-sm outline-none focus:border-violet-500" />
-          <button onClick={() => { onSave(v); setEditing(false); toast("Saved"); }} className="rounded-md bg-violet-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-violet-500">Save</button>
+          <Button variant="filled" size="sm" onClick={() => { onSave(v); setEditing(false); toast("Saved"); }}>Save</Button>
           <button onClick={() => setEditing(false)} className="text-slate-400 hover:text-slate-600"><X size={15} /></button>
         </div>
       ) : (
@@ -4551,10 +4546,10 @@ function AccountSettings({ onBack, lang, setLang, user }) {
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
+      <Glass variant="regular" data-glisse-refraction="off" className="flex items-center gap-2 border-b px-6 py-3.5 border-white/50" style={{ borderRadius: 0 }}>
         <button onClick={onBack}><ChevronLeft size={18} className="text-slate-400" /></button>
         <h1 className="text-lg font-bold text-slate-900">{tr("accountSettings")}</h1>
-      </div>
+      </Glass>
 
       <div className="flex">
         {/* sub-nav */}
@@ -4573,14 +4568,14 @@ function AccountSettings({ onBack, lang, setLang, user }) {
 
             {sec === 0 && (<>
               <SecHead icon={Users} title="Profile & Account" desc="Manage name, role, email, password, and SSO settings." />
-              <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-5">
+              <Glass variant="regular" data-glisse-refraction="off" className="flex items-center gap-4 rounded-xl p-5">
                 <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full text-xl font-bold text-white" style={{ background: ownerColor(initialsOf(profile.name)) }}>
                   {profile.photo ? <img src={profile.photo} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : initialsOf(profile.name)}
                 </div>
                 <input ref={fileRef} type="file" accept="image/*" onChange={onPhoto} className="hidden" />
                 <button onClick={() => fileRef.current && fileRef.current.click()} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">{tr("uploadPhoto")}</button>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white">
+              </Glass>
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl">
                 <EditableField label="Name" value={profile.name} onSave={(v) => setP("name", v)} />
                 <EditableField label="Job title" value={profile.jobTitle} placeholder="Not provided" onSave={(v) => setP("jobTitle", v)} />
                 <EditableField label="Role level" value={profile.roleLevel} placeholder="Not provided" onSave={(v) => setP("roleLevel", v)} />
@@ -4591,23 +4586,23 @@ function AccountSettings({ onBack, lang, setLang, user }) {
                   </div>
                 </div>
                 <EditableField label="Primary Email" value={profile.email} onSave={(v) => setP("email", v)} />
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
+              </Glass>
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-5">
                 <label className="text-sm font-semibold text-slate-800">{tr("defaultLanguage")}</label>
                 <p className="mb-2 text-[13px] text-slate-500">Set your default language for the Octomeet dashboard</p>
                 <select value={lang} onChange={(e) => setLang(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400">
                   {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
                 </select>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
+              </Glass>
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-5">
                 <div className="text-sm font-semibold text-slate-800">Sign-In Methods</div>
                 <p className="mb-3 text-[13px] text-slate-500">Connect your accounts to sign in to Octomeet using your credentials from these providers.</p>
                 <div className="flex items-center gap-3 rounded-lg border border-slate-200 px-4 py-3"><BrandIcon name="google" size={18} /> <span className="text-sm font-medium text-slate-700">Google</span><Check size={15} className="ml-auto text-emerald-500" /></div>
                 <div className="mt-3 flex gap-2">
-                  <button onClick={() => toast("Sign-in method - coming soon")} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500">Add Sign-In Method</button>
+                  <Button variant="filled" onClick={() => toast("Sign-in method - coming soon")}>Add Sign-In Method</Button>
                   <button onClick={() => toast("Add password - coming soon")} className="rounded-lg border border-violet-300 px-4 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50">Add Account Password</button>
                 </div>
-              </div>
+              </Glass>
               <DangerZone email={user?.email || profile.email} />
             </>)}
 
@@ -4616,21 +4611,21 @@ function AccountSettings({ onBack, lang, setLang, user }) {
               <div>
                 <div className="mb-2 text-sm font-bold text-slate-800">Calendar & Meetings</div>
                 <p className="mb-3 text-[13px] text-slate-500">Allow Octomeet to join your meetings and automatically generate meeting summaries</p>
-                <div className="rounded-xl border border-slate-200 bg-white">
+                <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl">
                   <IntegRow name="Google Calendar" brand="googleCalendar" connectedAs="nicolas@octomeet.ai" />
                   <IntegRow name="Google Meet" brand="googleMeet" connectedAs="nicolas@octomeet.ai" />
                   <IntegRow name="Outlook Calendar" brand="outlook" />
-                </div>
+                </Glass>
                 <div className="mt-3"><ZoomConnection lang={lang} icon={<BrandIcon name="zoom" />} /></div>
               </div>
               <div>
                 <div className="mb-2 text-sm font-bold text-slate-800">Apps</div>
-                <div className="rounded-xl border border-slate-200 bg-white">
+                <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl">
                   <IntegRow name="Octomeet Web Extension" brand="extension" connectedAs="nicolas@octomeet.ai" />
                   <IntegRow name="Slack" brand="slack" />
                   <IntegRow name="HubSpot" brand="hubspot" />
                   <IntegRow name="Salesforce" brand="salesforce" />
-                </div>
+                </Glass>
               </div>
             </>)}
 
@@ -4656,24 +4651,24 @@ function AccountSettings({ onBack, lang, setLang, user }) {
               </ToggleRow>
               <ToggleRow title="Auto-Join Unscheduled Meetings" desc="Octomeet automatically joins unscheduled calls started in Google Meet or Zoom." on={tg.autoJoinUnsched} onChange={(v) => set1("autoJoinUnsched", v)} />
               <div className="text-sm font-bold text-slate-800">Assistant Appearance</div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-4">
                 <div className="text-sm font-semibold text-slate-800">Assistant Name</div>
                 <p className="mb-2 text-[13px] text-slate-500">Choose the name your Assistant will show when it joins a meeting.</p>
                 <select className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400">
                   <option>octomeet.ai meeting notes</option><option>Meeting Analytics from Octomeet</option><option>Nicolas's Assistant</option><option>Nicolas's Notetaker</option>
                 </select>
-              </div>
+              </Glass>
             </>)}
 
             {sec === 3 && (<>
               <SecHead icon={Sparkles} title="Report Content" desc="Manage what's captured in your reports and how it's presented." />
               <ToggleRow title="Automatic Meeting Notes" desc="Automatically generate AI-powered summaries, chapters, action items, and key questions, even when transcripts or recordings are disabled." on={tg.autoNotes} onChange={(v) => set1("autoNotes", v)} />
               <ToggleRow title="Transcription" desc="Enable transcription for meeting reports you own." on={tg.transcription} onChange={(v) => set1("transcription", v)} />
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-4">
                 <div className="text-sm font-semibold text-slate-800">Output Language</div>
                 <p className="mb-2 text-[13px] text-slate-500">Octomeet generates transcripts and notes in the meeting's primary language. You can override this.</p>
                 <select className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400"><option>Auto-Detected (Default)</option>{LANGS.map((l) => <option key={l.code}>{l.label}</option>)}</select>
-              </div>
+              </Glass>
               <ToggleRow title="Audio & Video Playback" desc="Enable playback for meeting reports you own. Only available with an Enterprise or Enterprise+ plan." on={tg.playback} onChange={(v) => set1("playback", v)} />
               <ToggleRow title="Affective metrics" desc="Include metrics that calculate engagement, sentiment, charisma, and bias in reports." on={tg.affective} onChange={(v) => set1("affective", v)} />
             </>)}
@@ -4714,21 +4709,21 @@ function AccountSettings({ onBack, lang, setLang, user }) {
             {sec === 7 && (<>
               <SecHead icon={Calendar} title="Smart Scheduler" desc="Configure scheduling links, calendar, conference platform, URL, and availability." />
               <ToggleRow title="Smart Scheduler Links" desc="Smart Scheduler links allow others to find a time to meet with you via a scheduling link." on={tg.smartLinks} onChange={(v) => set1("smartLinks", v)} />
-              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-5 space-y-4">
                 <div><div className="text-sm font-semibold text-slate-800">Scheduling Calendar</div><select className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none"><option>Google Calendar</option></select></div>
                 <div><div className="text-sm font-semibold text-slate-800">Default conferencing platform</div><select className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-500 outline-none"><option>Select one</option><option>Google Meet</option><option>Zoom</option><option>Microsoft Teams</option></select></div>
                 <div>
                   <div className="text-sm font-semibold text-slate-800">Custom URL</div>
-                  <div className="mt-1 flex items-center gap-2"><span className="text-sm text-slate-500">cal.octomeet.ai/</span><input value={slug} onChange={(e) => setSlug(e.target.value)} className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" /><button onClick={async () => { try { await navigator.clipboard.writeText("https://cal.octomeet.ai/" + slug); } catch (e) {} toast("Link copied"); }} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white">Copy</button></div>
+                  <div className="mt-1 flex items-center gap-2"><span className="text-sm text-slate-500">cal.octomeet.ai/</span><input value={slug} onChange={(e) => setSlug(e.target.value)} className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" /><Button variant="filled" onClick={async () => { try { await navigator.clipboard.writeText("https://cal.octomeet.ai/" + slug); } catch (e) {} toast("Link copied"); }}>Copy</Button></div>
                 </div>
-              </div>
+              </Glass>
               <ToggleRow title="Available hours" desc="Restrict scheduling to the hours you've designated as available (Mon-Fri, 9:00 AM - 5:00 PM)." on={tg.availHours} onChange={(v) => set1("availHours", v)} />
               <ToggleRow title="Minimum notice" desc="Enforce minimum notice for scheduling meetings (4 hours before event start time)." on={tg.minNotice} onChange={(v) => set1("minNotice", v)} />
             </>)}
 
             {sec === 8 && (<>
               <SecHead icon={Folder} title="Folders" desc="Control how meeting reports are sorted and displayed in folders." />
-              <div><div className="mb-1 text-sm font-bold text-slate-800">Custom Folders</div><p className="mb-3 text-[13px] text-slate-500">Create and manage your own folders to organize meeting reports your way.</p><button onClick={() => toast("New folder - coming soon")} className="flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"><FolderPlus size={16} /> Add New Folder</button></div>
+              <div><div className="mb-1 text-sm font-bold text-slate-800">Custom Folders</div><p className="mb-3 text-[13px] text-slate-500">Create and manage your own folders to organize meeting reports your way.</p><Button variant="filled" onClick={() => toast("New folder - coming soon")}><FolderPlus size={16} /> Add New Folder</Button></div>
               <div>
                 <div className="mb-1 text-sm font-bold text-slate-800">Smart Folders</div>
                 <p className="mb-3 text-[13px] text-slate-500">Auto-organize reports by topic. Show or hide folders that aren't relevant to you.</p>
@@ -4743,11 +4738,11 @@ function AccountSettings({ onBack, lang, setLang, user }) {
             {sec === 9 && (<>
               <SecHead icon={Users} title="Contacts & Groups" desc="Manage your contact preferences and groups." />
               <ToggleRow title="Domain Discovery" desc="Improve sharing by making yourself discoverable within your domain." on={tg.domainDiscovery} onChange={(v) => set1("domainDiscovery", v)} />
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-5">
                 <div className="text-sm font-semibold text-slate-800">Sync Contacts</div>
                 <p className="mb-3 text-[13px] text-slate-500">Sync your contacts from Google or Microsoft to simplify sharing.</p>
                 <div className="flex gap-2"><button onClick={() => toast("Connect Google contacts - coming soon")} className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><BrandIcon name="google" size={16} /> Connect Google</button><button onClick={() => toast("Connect Microsoft contacts - coming soon")} className="flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><BrandIcon name="microsoft" size={16} /> Connect Microsoft</button></div>
-              </div>
+              </Glass>
               <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-400">No contact groups created<br /><span className="text-[13px]">Create a new group for easier sharing</span></div>
             </>)}
 
@@ -4757,7 +4752,7 @@ function AccountSettings({ onBack, lang, setLang, user }) {
               <div className="text-sm font-semibold text-slate-700">{vocab.length} custom words</div>
               <div className="flex gap-2">
                 <input value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && newWord.trim()) { setVocab((v) => [...v, newWord.trim()]); setNewWord(""); toast("Word added"); } }} placeholder={tr("addWordPlaceholder")} className="flex-1 rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
-                <button onClick={() => { if (newWord.trim()) { setVocab((v) => [...v, newWord.trim()]); setNewWord(""); toast("Word added"); } }} className="flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"><Plus size={16} /> Add new</button>
+                <Button variant="filled" onClick={() => { if (newWord.trim()) { setVocab((v) => [...v, newWord.trim()]); setNewWord(""); toast("Word added"); } }}><Plus size={16} /> Add new</Button>
               </div>
               <div className="flex flex-wrap gap-2">
                 {vocab.map((w, i) => (<span key={i} className="flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-700">{w}<button onClick={() => setVocab((v) => v.filter((_, j) => j !== i))} className="text-slate-400 hover:text-rose-500"><X size={13} /></button></span>))}
@@ -4767,17 +4762,17 @@ function AccountSettings({ onBack, lang, setLang, user }) {
             {sec === 11 && (<>
               <SecHead icon={Settings} title="Advanced" desc="Manage additional controls for your account, security, and preferences." />
               <ToggleRow title="Customer Experience Program" desc="Participate in a voluntary program that stores meeting data to help improve the features in our service." on={tg.cxp} onChange={(v) => set1("cxp", v)} />
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl p-4">
                 <div className="text-sm font-semibold text-slate-800">Active Sessions</div>
                 <p className="mb-3 text-[13px] text-slate-500">See where your account is signed in.</p>
                 <div className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3"><div><div className="text-sm font-medium text-slate-700">Chrome Browser (Current)</div><div className="text-[12px] text-slate-400">BR · Active just now</div></div><button onClick={() => toast("Session logged out")} className="text-[13px] font-semibold text-violet-600">Log out</button></div>
-                <button onClick={() => toast("Logged out of all sessions")} className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white">Log out of all sessions</button>
-              </div>
-              <div className="rounded-xl border border-rose-200 bg-white p-4">
+                <Button variant="filled" onClick={() => toast("Logged out of all sessions")} className="mt-3">Log out of all sessions</Button>
+              </Glass>
+              <Glass variant="regular" data-glisse-refraction="off" className="rounded-xl border-rose-200 p-4">
                 <div className="text-sm font-semibold text-slate-800">Delete Account</div>
                 <p className="mb-3 text-[13px] text-slate-500">This action is permanent and cannot be undone.</p>
                 <button onClick={() => toast("Account deletion requested")} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700">Delete my account</button>
-              </div>
+              </Glass>
             </>)}
 
           </div>
@@ -5552,7 +5547,7 @@ function AskPanel({ meeting, shared, shareTok, savedDeck }) {
         {showComposer && (
           <>
             <div className="fixed inset-0 z-10" onClick={() => setShowComposer(false)} />
-            <div className="absolute bottom-16 left-3 right-3 z-20 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
+            <Glass variant="regular" data-glisse-refraction="off" className="absolute bottom-16 left-3 right-3 z-20 rounded-2xl p-3">
               <div className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-slate-800"><Presentation size={14} className="text-violet-600" /> {tr("presentation2")}</div>
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{tr("slides2")}</div>
               <div className="mb-3 flex gap-1.5">
@@ -5600,9 +5595,9 @@ function AskPanel({ meeting, shared, shareTok, savedDeck }) {
                   <Paperclip size={13} /> {tr("attach")}
                   <input type="file" multiple accept="image/*,.txt,.md,.csv,text/*" className="hidden" onChange={(e) => onFiles(e.target.files)} />
                 </label>
-                <button onClick={() => generate(false)} disabled={genBusy} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-70">{genBusy ? <><Loader2 size={13} className="animate-spin" /> {tr("generating")}</> : <><Sparkles size={13} /> {tr("generate")}</>}</button>
+                <Button variant="filled" onClick={() => generate(false)} disabled={genBusy} className="flex-1">{genBusy ? <><Loader2 size={13} className="animate-spin" /> {tr("generating")}</> : <><Sparkles size={13} /> {tr("generate")}</>}</Button>
               </div>
-            </div>
+            </Glass>
           </>
         )}
         <div className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 focus-within:border-violet-400">
@@ -5640,7 +5635,7 @@ function RoleDropdown({ role, onChange, onRemove }) {
       {open && pos && (
         <>
           <div className="fixed inset-0 z-[70]" onClick={() => setOpen(false)} />
-          <div className="fixed z-[71] w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
+          <Glass variant="regular" data-glisse-refraction="off" className="fixed z-[71] w-72 rounded-xl p-1.5" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
             {[{ k: "Viewer", icon: <Eye size={16} />, d: tr("roleViewerDesc") }, { k: "Editor", icon: <Pencil size={16} />, d: tr("roleEditorDesc") }].map((o) => (
               <button key={o.k} onClick={() => { onChange(o.k); setOpen(false); }} className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-slate-50">
                 <span className="mt-0.5 text-slate-500">{o.icon}</span>
@@ -5652,7 +5647,7 @@ function RoleDropdown({ role, onChange, onRemove }) {
             ))}
             <div className="my-1 border-t border-slate-100" />
             <button onClick={() => { onRemove(); setOpen(false); }} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[14px] font-medium text-rose-600 hover:bg-rose-50"><MinusCircle size={16} /> {tr("removeAccess")}</button>
-          </div>
+          </Glass>
         </>
       )}
     </div>
@@ -5708,12 +5703,12 @@ function DocModal({ loading, doc, meta, onClose, onRegenerate, regenerating }) {
   const dlWord = () => { const url = URL.createObjectURL(new Blob([full], { type: "application/msword" })); const a = document.createElement("a"); a.href = url; a.download = base + ".doc"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1500); toast("Word document downloaded"); };
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3 sm:p-6" onClick={onClose}>
-      <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <Glass variant="regular" data-glisse-refraction="off" className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-800"><Sparkles size={16} className="text-violet-600" /> {tr("aiDocument")}</div>
           <div className="flex items-center gap-2">
             {onRegenerate && <button onClick={onRegenerate} disabled={loading || regenerating} title={tr("generateFreshVersion")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">{regenerating ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} {tr("regenerate")}</button>}
-            <button onClick={dlPDF} disabled={loading} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-50"><Download size={14} /> PDF</button>
+            <Button variant="filled" onClick={dlPDF} disabled={loading}><Download size={14} /> PDF</Button>
             <button onClick={dlWord} disabled={loading} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"><Download size={14} /> Word</button>
             <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
           </div>
@@ -5727,7 +5722,7 @@ function DocModal({ loading, doc, meta, onClose, onRegenerate, regenerating }) {
         ) : (
           <iframe title="document" srcDoc={full} className="w-full flex-1 bg-white" />
         )}
-      </div>
+      </Glass>
     </div>
   );
 }
@@ -5757,13 +5752,13 @@ function SlidesModal({ deck, theme, imgUrls, meta, onClose, onRegenerate, regene
   const dlPPTX = async () => { try { await exportPptx(deck, theme, imgUrls); toast("PowerPoint downloaded"); } catch (e) { toast("Couldn't export PPTX"); } };
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-3 sm:p-6" onClick={onClose}>
-      <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <Glass variant="regular" data-glisse-refraction="off" className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
           <div className="flex items-center gap-2 truncate text-sm font-bold text-slate-800"><Presentation size={16} className="text-violet-600" /> {deck.title}{deck.meetingTypeLabel ? <span className="ml-1 shrink-0 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700">{deck.meetingTypeLabel}</span> : null}</div>
           <div className="flex items-center gap-2">
             {onRegenerate && <button onClick={onRegenerate} disabled={regenerating} title="Generate a fresh version" className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">{regenerating ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} Regenerate</button>}
             <button onClick={dlPDF} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-semibold text-slate-600 hover:bg-slate-50"><Download size={14} /> PDF</button>
-            <button onClick={dlPPTX} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500"><Download size={14} /> PowerPoint</button>
+            <Button variant="filled" onClick={dlPPTX}><Download size={14} /> PowerPoint</Button>
             <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
           </div>
         </div>
@@ -5783,7 +5778,7 @@ function SlidesModal({ deck, theme, imgUrls, meta, onClose, onRegenerate, regene
             <button onClick={() => setIdx((i) => Math.min(i + 1, deck.slides.length - 1))} className="absolute right-3 rounded-full bg-white/90 p-2 shadow disabled:opacity-30" disabled={idx === deck.slides.length - 1}><ChevronRight size={18} /></button>
           </div>
         </div>
-      </div>
+      </Glass>
     </div>
   );
 }
@@ -5808,7 +5803,7 @@ function FollowupModal({ data, meetingId, onClose }) {
   const copy = async () => { try { await navigator.clipboard.writeText(`Subject: ${subject}\n\n${bodyTxt}`); toast("Copied to clipboard"); } catch (e) {} };
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <Glass variant="regular" data-glisse-refraction="off" className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-800"><Mail size={16} className="text-violet-600" /> {tr("followUpEmail")}</div>
           <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
@@ -5820,9 +5815,9 @@ function FollowupModal({ data, meetingId, onClose }) {
         </div>
         <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3">
           <button onClick={copy} className="flex items-center gap-1.5 text-[13px] font-medium text-slate-500 hover:text-slate-700"><Copy size={14} /> {tr("copy")}</button>
-          <button onClick={send} disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} {tr("sendFromGmail")}</button>
+          <Button variant="filled" onClick={send} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} {tr("sendFromGmail")}</Button>
         </div>
-      </div>
+      </Glass>
     </div>
   );
 }
@@ -6122,7 +6117,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
   return (
     <div className="flex flex-1 overflow-hidden">
       <div className="flex-1 overflow-y-auto">
-      <div className="border-b border-slate-200 bg-white px-6 py-3">
+      <Glass variant="regular" data-glisse-refraction="off" className="border-b px-6 py-3 border-white/50" style={{ borderRadius: 0 }}>
         <div className="flex items-center justify-between">
           {shared
             ? <span className="text-sm font-semibold text-slate-700">{meeting.title}</span>
@@ -6130,7 +6125,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
           <div className="flex items-center gap-2">
             {/* AI Document - Claude builds a polished, well-structured doc (PDF + Word) */}
             <div className="group relative">
-              <button onClick={() => genDoc(false)} disabled={docBusy} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-70">{docBusy ? <><Loader2 size={14} className="animate-spin" /> {tr("generating")}</> : saved.doc ? <><FileText size={14} /> {tr("openDoc")}</> : <><Sparkles size={14} /> {tr("aiDoc")}</>}</button>
+              <Button variant="filled" onClick={() => genDoc(false)} disabled={docBusy}>{docBusy ? <><Loader2 size={14} className="animate-spin" /> {tr("generating")}</> : saved.doc ? <><FileText size={14} /> {tr("openDoc")}</> : <><Sparkles size={14} /> {tr("aiDoc")}</>}</Button>
               <div className="pointer-events-none absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg bg-slate-900 px-3 py-2 text-left text-[11.5px] font-normal leading-snug text-white opacity-0 shadow-xl transition group-hover:opacity-100">
                 {saved.doc ? tr("openDoc") + " - " + tr("docTipShort") : tr("docTipShort")}
               </div>
@@ -6142,37 +6137,37 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
               <button onClick={() => setMenu(menu === "download" ? null : "download")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50"><Download size={14} /> {tr("download")} <ChevronDown size={13} /></button>
               {menu === "download" && (<>
                 <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
-                <div className="absolute right-0 z-50 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl">
+                <Glass variant="regular" data-glisse-refraction="off" className="absolute right-0 z-50 mt-1 w-52 rounded-xl p-1.5">
                   {DOWNLOAD_OPTS.map((o) => <button key={o.k} onClick={() => doDownload(o.k)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Download size={13} className="text-violet-400" /> {o.label}</button>)}
-                </div></>)}
+                </Glass></>)}
             </div>
             {/* Push to dropdown - Owner only */}
             {!shared && <div className="relative">
               <button onClick={() => setMenu(menu === "push" ? null : "push")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50"><Send size={14} /> Push to… <ChevronDown size={13} /></button>
               {menu === "push" && (<>
                 <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
-                <div className="absolute right-0 z-50 mt-1 w-72 rounded-xl border border-slate-200 bg-white p-2 shadow-2xl">
+                <Glass variant="regular" data-glisse-refraction="off" className="absolute right-0 z-50 mt-1 w-72 rounded-xl p-2">
                   {PUSH_OPTS.map((o) => (
                     <div key={o.key} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-50">
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-50">{o.brand === "confluence" ? <LayoutGrid size={16} className="text-sky-600" /> : o.brand === "zapier" ? <Zap size={16} className="text-orange-500" /> : <BrandIcon name={o.brand} size={18} />}</span>
                       <span className="flex-1 text-[13px] font-medium text-slate-700">{o.name}{conn[o.key] && <span className="ml-1.5 text-[10px] font-semibold text-emerald-600">connected</span>}</span>
                       {conn[o.key]
-                        ? <button onClick={() => doPush(o.key)} className="rounded-lg bg-violet-600 px-3 py-1 text-[12px] font-semibold text-white hover:bg-violet-500">Push</button>
+                        ? <Button variant="filled" size="sm" onClick={() => doPush(o.key)}>Push</Button>
                         : <button onClick={() => { setMenu(null); setCfg(o); setCfgA(""); setCfgB(""); }} className="rounded-lg border border-slate-200 px-3 py-1 text-[12px] font-semibold text-slate-600 hover:bg-slate-50">Add</button>}
                     </div>
                   ))}
-                </div></>)}
+                </Glass></>)}
             </div>}
-            {canShare && <button onClick={() => { setShareOpen(true); setShareStep(1); }} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500"><Share2 size={14} /> {tr("share")}</button>}
+            {canShare && <Button variant="filled" onClick={() => { setShareOpen(true); setShareStep(1); }}><Share2 size={14} /> {tr("share")}</Button>}
             {/* 3-dots: Rename / Remove Report - Owner only */}
             {!shared && <div className="relative">
               <button onClick={() => setMenu(menu === "more" ? null : "more")} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><MoreVertical size={18} /></button>
               {menu === "more" && (<>
                 <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
-                <div className="absolute right-0 z-50 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl">
+                <Glass variant="regular" data-glisse-refraction="off" className="absolute right-0 z-50 mt-1 w-52 rounded-xl p-1.5">
                   <button onClick={() => { setMenu(null); setRenameVal(meeting.title); setRenaming(true); }} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Pencil size={15} className="text-slate-400" /> Rename Report</button>
                   {canDelete && <button onClick={() => { setMenu(null); if (window.confirm("Delete this report? This cannot be undone.")) onDelete && onDelete(meeting); }} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-rose-600 hover:bg-rose-50"><Trash2 size={15} /> Remove Report</button>}
-                </div></>)}
+                </Glass></>)}
             </div>}
           </div>
         </div>
@@ -6182,11 +6177,11 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
           <span className="flex items-center gap-1"><Video size={12} /> {meeting.source}</span>
           <span className="flex items-center gap-1"><Users size={12} /> {displayParts.map((p) => fullNameOf(p.name)).join(", ")}</span>
         </div>
-      </div>
+      </Glass>
 
       {shareOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={closeShare}>
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <Glass variant="regular" data-glisse-refraction="off" className="w-full max-w-lg rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center gap-3">
               {shareStep === 2 && <button onClick={() => setShareStep(1)} className="text-slate-400 hover:text-slate-700"><ArrowLeft size={18} /></button>}
               <h3 className="text-base font-bold text-slate-900">Share Report</h3>
@@ -6276,7 +6271,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                 </div>
                 <div className="mt-5 flex items-center justify-between">
                   <button onClick={shareReport} className="flex items-center gap-1.5 text-[13px] font-medium text-violet-600 hover:text-violet-700"><Link2 size={14} /> Copy link</button>
-                  <button onClick={() => (addPeople.length ? setShareStep(2) : doShare())} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{addPeople.length ? "Next" : "Done"}</button>
+                  <Button variant="filled" onClick={() => (addPeople.length ? setShareStep(2) : doShare())}>{addPeople.length ? "Next" : "Done"}</Button>
                 </div>
               </>
             ) : (
@@ -6305,29 +6300,29 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                   </>
                 )}
                 <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
-                  <button onClick={doShare} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">Share Report</button>
+                  <Button variant="filled" onClick={doShare}>Share Report</Button>
                 </div>
               </>
             )}
-          </div>
+          </Glass>
         </div>
       )}
 
       {renaming && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setRenaming(false)}>
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <Glass variant="regular" data-glisse-refraction="off" className="w-full max-w-sm rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <h3 className="mb-3 text-base font-bold text-slate-900">Rename Report</h3>
             <input value={renameVal} onChange={(e) => setRenameVal(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && renameVal.trim()) { onRename && onRename(meeting, renameVal.trim()); setRenaming(false); toast("Renamed"); } }} autoFocus className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" />
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setRenaming(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-              <button onClick={() => { if (renameVal.trim()) { onRename && onRename(meeting, renameVal.trim()); setRenaming(false); toast("Renamed"); } }} disabled={!renameVal.trim()} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:bg-slate-200 disabled:text-slate-400">Save</button>
+              <Button variant="filled" onClick={() => { if (renameVal.trim()) { onRename && onRename(meeting, renameVal.trim()); setRenaming(false); toast("Renamed"); } }} disabled={!renameVal.trim()}>Save</Button>
             </div>
-          </div>
+          </Glass>
         </div>
       )}
       {cfg && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setCfg(null)}>
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <Glass variant="regular" data-glisse-refraction="off" className="w-full max-w-md rounded-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center gap-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-50">{cfg.brand === "confluence" ? <LayoutGrid size={18} className="text-sky-600" /> : cfg.brand === "zapier" ? <Zap size={18} className="text-orange-500" /> : <BrandIcon name={cfg.brand} size={20} />}</span>
               <h3 className="text-base font-bold text-slate-900">Connect {cfg.name}</h3>
@@ -6350,9 +6345,9 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
             )}
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setCfg(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-[13px] font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
-              <button onClick={saveIntegration} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">Connect &amp; push</button>
+              <Button variant="filled" onClick={saveIntegration}>Connect &amp; push</Button>
             </div>
-          </div>
+          </Glass>
         </div>
       )}
 
@@ -6502,7 +6497,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                 return (
                   <div key={i} className="flex gap-3">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white" style={{ background: SPEAKER_COLORS[ci % SPEAKER_COLORS.length] }}>{initialsOf(t.speaker)}</span>
-                    <div className="flex-1 rounded-xl border border-slate-100 bg-white p-3">
+                    <Glass variant="regular" data-glisse-refraction="off" className="flex-1 rounded-xl p-3">
                       <div className="mb-1 flex items-center gap-2">
                         {canRename
                           ? <button onClick={renameSpeaker} title="Rename this speaker everywhere" className="group/spk flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-violet-700">{t.speaker}<Pencil size={10} className="opacity-0 transition group-hover/spk:opacity-60" /></button>
@@ -6510,7 +6505,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                         {t.at != null ? <TimeChip t={t.t} onClick={() => seekTo(t.at)} /> : (t.t && <span className="text-[10px] text-slate-300">{t.t}</span>)}
                       </div>
                       <p className="text-sm leading-relaxed text-slate-600">{t.text}</p>
-                    </div>
+                    </Glass>
                   </div>
                 );
               })}
@@ -6729,7 +6724,7 @@ function Card({ title, icon: Icon, children, right, copyText, editText, onSaveEd
   const start = () => { setVal(editText || ""); setEditing(true); };
   const save = () => { if (onSaveEdit) onSaveEdit(val); setEditing(false); };
   return (
-    <div className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <Glass variant="regular" data-glisse-refraction="off" className="group rounded-2xl p-5">
       <div className="mb-3 flex items-center gap-2">
         {Icon && <Icon size={15} className={iconColor ? "" : "text-violet-500"} style={iconColor ? { color: iconColor } : undefined} />}
         <h3 className="text-sm font-bold text-slate-900">{title}</h3>
@@ -6746,13 +6741,13 @@ function Card({ title, icon: Icon, children, right, copyText, editText, onSaveEd
           <textarea value={val} onChange={(e) => setVal(e.target.value)} autoFocus rows={Math.min(16, Math.max(3, val.split("\n").length + 1))}
             className="w-full rounded-lg border border-slate-200 p-2.5 text-sm leading-relaxed text-slate-700 outline-none focus:border-violet-400" />
           <div className="mt-2 flex gap-2">
-            <button onClick={save} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("save")}</button>
+            <Button variant="filled" onClick={save}>{tr("save")}</Button>
             <button onClick={() => setEditing(false)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50">{tr("cancel")}</button>
           </div>
           {onSaveEdit && <p className="mt-1.5 text-[11px] text-slate-400">One item per line.</p>}
         </div>
       ) : children}
-    </div>
+    </Glass>
   );
 }
 
@@ -6847,11 +6842,11 @@ function ChatView({ meetings, onOpen, seed }) {
   return (
     <div className="flex flex-1 overflow-hidden">
       <div className="flex flex-1 flex-col overflow-hidden">
-        <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
+        <Glass variant="regular" data-glisse-refraction="off" className="flex items-center gap-2 border-b px-6 py-3.5 border-white/50" style={{ borderRadius: 0 }}>
           <ChevronLeft size={18} className="text-slate-400" />
           <Sparkles size={16} className="text-violet-500" />
           <h1 className="text-lg font-bold text-slate-900">Ask Octo</h1>
-        </div>
+        </Glass>
 
         {!started ? (
           <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 py-10">
@@ -6861,7 +6856,7 @@ function ChatView({ meetings, onOpen, seed }) {
                 className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white shadow-sm px-3 py-2.5 shadow-sm focus-within:border-violet-400">
                 <button type="button" className="flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-slate-400"><Globe size={16} /><ChevronDown size={13} /></button>
                 <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask Octo anything..." className="flex-1 bg-transparent text-[15px] outline-none placeholder:text-slate-400" />
-                <button type="submit" disabled={!input.trim()} className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-600 text-white transition hover:bg-violet-500 disabled:opacity-40"><Send size={16} /></button>
+                <Button variant="filled" type="submit" disabled={!input.trim()} icon={<Send />} aria-label="Send" />
               </form>
               <div className="mt-5 flex flex-wrap justify-center gap-3">
                 {suggestions.map((s) => (
@@ -6899,16 +6894,16 @@ function ChatView({ meetings, onOpen, seed }) {
                   </div>
                 </div>
               ))}
-              {busy && <div className="flex justify-start"><div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-400 shadow-sm"><Loader2 size={14} className="animate-spin text-violet-500" /> Reading your meetings…</div></div>}
+              {busy && <div className="flex justify-start"><Glass variant="regular" data-glisse-refraction="off" className="flex items-center gap-2 rounded-2xl px-4 py-3 text-sm text-slate-400"><Loader2 size={14} className="animate-spin text-violet-500" /> Reading your meetings…</Glass></div>}
               <div ref={endRef} />
             </div>
             <div className="border-t border-slate-200 bg-white px-6 py-3">
-              <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
+              <Glass variant="regular" data-glisse-refraction="off" className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl p-2">
                 <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={1}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
                   placeholder="Ask Octo anything…" className="max-h-32 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none" />
-                <button onClick={() => send()} disabled={busy || !input.trim()} className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-600 text-white transition disabled:opacity-40"><Send size={16} /></button>
-              </div>
+                <Button variant="filled" onClick={() => send()} disabled={busy || !input.trim()} icon={<Send />} aria-label="Send" />
+              </Glass>
             </div>
           </>
         )}
@@ -7002,7 +6997,7 @@ function UploadModal({ onClose, onSave, onUploaded }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" onClick={onClose}>
-      <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <Glass variant="regular" data-glisse-refraction="off" className="w-full max-w-2xl rounded-2xl p-6" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between">
           <h2 className="text-xl font-bold text-slate-900">Upload files</h2>
           <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"><X size={20} /></button>
@@ -7047,11 +7042,11 @@ function UploadModal({ onClose, onSave, onUploaded }) {
 
         <div className="mt-5 flex items-center justify-end gap-3">
           <button onClick={onClose} className="text-sm font-semibold text-violet-600 hover:text-violet-800">Cancel</button>
-          <button onClick={mediaFile ? uploadMedia : generate} disabled={busy} className="flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-500 disabled:opacity-50">
+          <Button variant="filled" onClick={mediaFile ? uploadMedia : generate} disabled={busy}>
             {busy ? <><Loader2 size={15} className="animate-spin" /> {mediaFile ? "Uploading…" : "Generating…"}</> : (mediaFile ? "Transcribe & analyze" : "Generate report")}
-          </button>
+          </Button>
         </div>
-      </div>
+      </Glass>
     </div>
   );
 }
@@ -7062,7 +7057,13 @@ function StyleInject() {
     <style>{`
       @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
       .rai-body, .rai-body * { font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; }
-      .rai-sidebar { background: #161531; }
+      :root { --lg-fill: #7C3AED; --lg-on: #7C3AED; }
+      body { background:
+        radial-gradient(60vw 50vh at 8% 0%, rgb(168 85 247 / 0.30), transparent 70%),
+        radial-gradient(50vw 50vh at 100% 10%, rgb(56 189 248 / 0.22), transparent 70%),
+        radial-gradient(60vw 60vh at 85% 100%, rgb(236 72 153 / 0.16), transparent 70%),
+        radial-gradient(55vw 55vh at 0% 100%, rgb(99 102 241 / 0.22), transparent 70%),
+        #EEF0FA; background-attachment: fixed; }
       *::-webkit-scrollbar { width: 8px; height: 8px; }
       *::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 8px; }
       *::-webkit-scrollbar-track { background: transparent; }
