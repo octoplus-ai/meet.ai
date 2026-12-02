@@ -1,4 +1,4 @@
-// OctoMeet AI - background service worker.
+// OctoMeet AI - background service worker (Google Calendar + Google Meet).
 // The content script can't call meet.octoplusteam.com directly (page CORS), so all API
 // traffic goes through here: with host_permissions the extension context skips CORS.
 const APP = "https://meet.octoplusteam.com";
@@ -27,6 +27,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse(ids ? await api("/api/event-bot?eventIds=" + ids) : { states: {} });
     } else if (msg.type === "toggle") {
       sendResponse(await api("/api/event-bot", { method: "POST", body: JSON.stringify({ eventId: msg.eventId, enable: msg.enable }) }));
+    } else if (msg.type === "presence") {
+      sendResponse(await api("/api/meet-presence?code=" + encodeURIComponent(msg.code)));
+    } else if (msg.type === "start") {
+      sendResponse(await api("/api/recall/start-bot", { method: "POST", body: JSON.stringify({ meetingUrl: msg.meetingUrl, title: msg.title || undefined }) }));
+    } else if (msg.type === "stop") {
+      sendResponse(await api("/api/bot/stop", { method: "POST", body: JSON.stringify({ meetingUrl: msg.meetingUrl }) }));
     } else if (msg.type === "save-token") {
       await chrome.storage.local.set({ octomeet_token: msg.token });
       sendResponse({ ok: true });

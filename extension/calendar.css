@@ -1,93 +1,44 @@
-/* OctoMeet AI - styles injected into calendar.google.com */
-.octomeet-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 10px 16px 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: #f5f2ff;
-  border: 1px solid #e4dcfb;
-  font-family: "Google Sans", Roboto, Arial, sans-serif;
-  font-size: 13px;
-  color: #3c3358;
-}
-.octomeet-brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #7c3aed; }
-.octomeet-logo { font-size: 15px; line-height: 1; }
-.octomeet-hint { color: #6b6485; }
-.octomeet-btn {
-  border: 0;
-  background: #7c3aed;
-  color: #fff;
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.octomeet-btn:hover { background: #6d2fd6; }
-.octomeet-link { color: #7c3aed; font-weight: 600; text-decoration: none; }
+/* OctoMeet AI - rows injected into Google Calendar's event popup, styled like Calendar's own rows. */
+.octomeet-section { font-family: "Google Sans", Roboto, Arial, sans-serif; color: #3c4043; margin: 4px 0 6px; }
+.octomeet-r { display: grid; grid-template-columns: 56px 1fr; align-items: start; padding: 6px 16px 6px 0; }
+.octomeet-ic { display: flex; justify-content: center; padding-top: 1px; }
+.octomeet-body { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: 14px; line-height: 20px; }
+.octomeet-muted { color: #5f6368; font-size: 13px; }
+.octomeet-loading { padding: 6px 0 6px 56px; }
+.octomeet-accent { color: #5b4bdb; font-weight: 500; }
+.octomeet-cost { color: #3c4043; font-size: 14px; }
+.octomeet-link { color: #1a73e8; font-weight: 500; text-decoration: none; }
 .octomeet-link:hover { text-decoration: underline; }
-.octomeet-score {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: #7c3aed;
-  color: #fff;
-  font-weight: 700;
-  font-size: 12.5px;
-}
-.octomeet-switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: none; }
-.octomeet-switch input { opacity: 0; width: 0; height: 0; }
-.octomeet-slider {
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  background: #c9c3dd;
-  transition: background 0.15s;
-  cursor: pointer;
-}
-.octomeet-slider::before {
-  content: "";
-  position: absolute;
-  width: 18px;
-  height: 18px;
-  left: 2px;
-  top: 2px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.15s;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
-}
-.octomeet-switch input:checked + .octomeet-slider { background: #7c3aed; }
-.octomeet-switch input:checked + .octomeet-slider::before { transform: translateX(16px); }
-.octomeet-switch input:disabled + .octomeet-slider { opacity: 0.55; cursor: wait; }
-.octomeet-row-tall { flex-wrap: wrap; }
-.octomeet-cost { width: 100%; margin-top: 2px; font-size: 12px; font-weight: 600; color: #7c3aed; }
-/* Post-meeting block: score line + report link, stacked (Read.ai style). */
-.octomeet-done { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.octomeet-scoreline { display: inline-flex; align-items: center; gap: 8px; }
-.octomeet-scorelabel { font-size: 12.5px; font-weight: 600; color: #3c3358; }
-.octomeet-live { display: inline-flex; align-items: center; gap: 6px; }
-.octomeet-livedot { width: 8px; height: 8px; border-radius: 50%; background: #f43f5e; animation: octomeet-pulse 1.4s infinite; }
-@keyframes octomeet-pulse { 0% { box-shadow: 0 0 0 0 rgba(244,63,94,.5); } 70% { box-shadow: 0 0 0 6px rgba(244,63,94,0); } 100% { box-shadow: 0 0 0 0 rgba(244,63,94,0); } }
-.octomeet-grid-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 15px;
-  margin-right: 4px;
-  padding: 0 3px;
-  border-radius: 4px;
-  background: #7c3aed;
-  color: #fff;
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1;
-  vertical-align: middle;
-}
+.octomeet-btn { border: 0; background: #7c3aed; color: #fff; padding: 7px 16px; border-radius: 999px; font: 500 13px "Google Sans", Roboto, sans-serif; cursor: pointer; }
+.octomeet-btn:hover { background: #6d28d9; }
+
+/* Score: colored rounded square + label, like "95 Read Engagement Score". */
+.octomeet-scoreline { display: inline-flex; align-items: center; gap: 10px; }
+.octomeet-score { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 26px; padding: 0 6px; border-radius: 6px; color: #fff; font-weight: 700; font-size: 14px; }
+.octomeet-scorelabel { font-size: 14px; color: #3c4043; }
+
+/* Toggle: green when on (Read.ai's "Invite Read"). */
+.octomeet-toggle { position: relative; display: inline-flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; }
+.octomeet-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.octomeet-track { position: relative; width: 44px; height: 26px; border-radius: 999px; background: #bdc1c6; transition: background .15s; flex: none; }
+.octomeet-track::before { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
+.octomeet-toggle input:checked + .octomeet-track { background: #13b07c; }
+.octomeet-toggle input:checked + .octomeet-track::before { transform: translateX(18px); }
+.octomeet-toggle input:focus-visible + .octomeet-track { outline: 2px solid #1a73e8; outline-offset: 2px; }
+.octomeet-toggle input:disabled + .octomeet-track { opacity: .55; cursor: wait; }
+.octomeet-togglelabel { font-size: 14px; color: #3c4043; }
+.octomeet-hint { margin-top: -2px; }
+
+/* Recommendations: collapsible list. */
+.octomeet-recs { border: 0; background: none; padding: 0; font: 400 14px "Google Sans", Roboto, sans-serif; color: #3c4043; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.octomeet-recs::after { content: ""; width: 7px; height: 7px; border-right: 2px solid #5f6368; border-bottom: 2px solid #5f6368; transform: rotate(45deg); margin: -3px 0 0 6px; transition: transform .15s; }
+.octomeet-recs[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 3px; }
+.octomeet-reclist { margin: 2px 0 0; padding-left: 18px; color: #3c4043; font-size: 13px; line-height: 19px; }
+.octomeet-reclist li { margin: 3px 0; }
+
+.octomeet-live { display: inline-flex; align-items: center; gap: 8px; color: #3c4043; }
+.octomeet-livedot { width: 8px; height: 8px; border-radius: 50%; background: #ea4335; animation: octomeet-pulse 1.4s infinite; }
+@keyframes octomeet-pulse { 0% { box-shadow: 0 0 0 0 rgba(234,67,53,.5); } 70% { box-shadow: 0 0 0 6px rgba(234,67,53,0); } 100% { box-shadow: 0 0 0 0 rgba(234,67,53,0); } }
+
+/* Grid chip on past events (like Read's score in the event block). */
+.octomeet-grid-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 15px; margin-right: 4px; padding: 0 3px; border-radius: 4px; color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1; vertical-align: middle; }

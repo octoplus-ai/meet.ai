@@ -17,6 +17,18 @@ const APP = (process.env.APP_URL || "https://meet.octoplusteam.com").replace(/\/
 const TOGGLABLE = new Set(["scheduled", "joining", "skipped", "error"]); // done/processing = already recorded, leave alone
 const ARMED = new Set(["scheduled", "joining", "in_call", "recording"]);
 
+// Up to 5 short "what to do next" lines for the calendar popup (next steps first, then action items).
+function recommendationsOf(rep) {
+  const text = (x) => typeof x === "string" ? x : (x && (x.task || x.text || x.step || x.title || x.action)) || "";
+  const out = [];
+  for (const x of [...(Array.isArray(rep?.next_steps) ? rep.next_steps : []), ...(Array.isArray(rep?.action_items) ? rep.action_items : [])]) {
+    const t = String(text(x)).replace(/\s+/g, " ").trim().slice(0, 160);
+    if (t && !out.includes(t)) out.push(t);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
 async function availability(userId, meetingUrl, event) {
   let reason = null, captureMode = 'inhouse_bot', platform = null;
   if (event && (event.status === "cancelled" || event.selfDeclined)) reason = "event_unavailable";
@@ -98,9 +110,12 @@ export default async function handler(req, res) {
       const autoJoinEligible = !m && state.botAvailable && !!u[0] && u[0].auto_join !== false;
       if (!m) return res.status(200).json({ linked: false, enabled: false, ...state, autoJoinEligible, durationMin, guestCount });
       const out = { linked: true, status: m.status, enabled: state.botAvailable && ARMED.has(m.status), ...state, captureMode: m.capture_mode || state.captureMode, awaitingAuthorization: m.capture_mode === 'zoom_rtms' && ['scheduled', 'joining'].includes(m.status), autoJoinEligible, durationMin, guestCount };
+      out.meetingId = m.id;
+      out.appUrl = APP + "/?meeting=" + enc(m.id); // owner deep link (opens the meeting in the app)
       if (m.status === "done") {
-        const rep = await sb(`reports?meeting_id=eq.${enc(m.id)}&select=read_score`).catch(() => []);
+        const rep = await sb(`reports?meeting_id=eq.${enc(m.id)}&select=read_score,next_steps,action_items`).catch(() => []);
         out.score = rep && rep.length ? rep[0].read_score : null;
+        out.recommendations = recommendationsOf(rep && rep[0]);
         try { out.reportUrl = APP + "/?share=" + (await ensureShareToken(m.id, uid)); } catch (e) {}
       }
       return res.status(200).json(out);

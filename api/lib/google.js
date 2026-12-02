@@ -1,6 +1,7 @@
 // Google Calendar helpers: get a valid (refreshed) access token and list events.
 import { sb } from "./supa.js";
 import { extractMeetingUrl } from "../../shared/meeting-platform.js";
+import { octoMeetNote, withOctoBlock } from "./calendar-note.js";
 
 export async function getValidToken(userId, { timeoutMs = 8000 } = {}) {
   const r = await sb(`oauth_tokens?user_id=eq.${userId}&provider=eq.google&select=*`);
@@ -40,9 +41,8 @@ export async function getValidToken(userId, { timeoutMs = 8000 } = {}) {
   return tk.access_token || null;
 }
 
-// Adds/updates an OctoMeet note block in a calendar event's description.
-// Best-effort: silently no-ops if write scope wasn't granted or the user can't edit.
-const MARK_START = "\n\n— OctoMeet AI —\n";
+// Adds/updates the OctoMeet block in a calendar event's description. `note` is the HTML block or
+// { kind, ...opts } for octoMeetNote. Best-effort: no-ops if write scope is missing or not editable.
 export async function annotateEvent(userId, eventId, note) {
   try {
     const token = await getValidToken(userId);
@@ -50,14 +50,11 @@ export async function annotateEvent(userId, eventId, note) {
     const base = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`;
     const ev = await fetch(base, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
     if (!ev || ev.error) return false;
-    let desc = ev.description || "";
-    const idx = desc.indexOf(MARK_START);
-    if (idx >= 0) desc = desc.slice(0, idx); // replace prior OctoMeet block
-    desc = `${desc}${MARK_START}${note}`;
+    const block = typeof note === "string" ? note : octoMeetNote(note && note.kind, note || {});
     const r = await fetch(base, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ description: desc }),
+      body: JSON.stringify({ description: withOctoBlock(ev.description, block) }),
     });
     return r.ok;
   } catch (e) { return false; }

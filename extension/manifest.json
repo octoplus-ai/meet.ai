@@ -1,18 +1,44 @@
 {
   "manifest_version": 3,
-  "name": "OctoMeet AI for Google Calendar",
-  "version": "1.1.0",
-  "description": "Toggle the OctoMeet notetaker per meeting and see the OctoMeet Score + report right inside Google Calendar.",
-  "icons": { "128": "icon128.png" },
-  "background": { "service_worker": "bg.js" },
+  "name": "OctoMeet AI",
+  "version": "2.0.0",
+  "description": "OctoMeet AI in Google Calendar and Google Meet: invite the notetaker per meeting, start and admit it with one click, and see the score and report right in your calendar.",
+  "icons": {
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "bg.js"
+  },
   "content_scripts": [
     {
-      "matches": ["https://calendar.google.com/*"],
-      "js": ["calendar.js"],
-      "css": ["calendar.css"],
+      "matches": [
+        "https://calendar.google.com/*"
+      ],
+      "js": [
+        "calendar.js"
+      ],
+      "css": [
+        "calendar.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "meet.js"
+      ],
+      "css": [
+        "meet.css"
+      ],
       "run_at": "document_idle"
     }
   ],
-  "permissions": ["storage"],
-  "host_permissions": ["https://meet.octoplusteam.com/*"]
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://meet.octoplusteam.com/*"
+  ]
 }

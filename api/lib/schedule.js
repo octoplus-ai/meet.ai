@@ -193,7 +193,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
       callbackUrl: APP + "/api/bot/ingest", statusUrl: APP + "/api/bot/status", callbackSecret: process.env.BOT_INGEST_SECRET,
     });
     if (!dispatched.ok) return dispatchFailed(m[0].id, dispatched);
-    if (calendarEventId) annotateEvent(userId, calendarEventId, "🐙 OctoMeet AI will join and record this meeting, then add the AI summary & report link here.").catch(() => {});
+    if (calendarEventId) annotateEvent(userId, calendarEventId, { kind: "scheduled", botName: botName || "OctoMeet AI" }).catch(() => {});
     return { ok: true, scheduled: !!scheduledOwn, bot_id: botId, meeting: m[0], mode: "inhouse" };
   }
 

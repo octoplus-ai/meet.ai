@@ -21,9 +21,13 @@ export default async function handler(req, res) {
     try { parsed = parseMeetingUrl(body.meetingUrl); }
     catch (error) { return res.status(400).json({ error: error.code === "unsupported_platform" ? error.code : "invalid_meeting_url" }); }
 
+    // No name from the caller (extension / add-on): use the owner's notetaker name (company accounts
+    // mirror their bot name there), so the bot never joins as a generic "OctoMeet AI" by mistake.
+    let botName = typeof body.botName === "string" && body.botName.trim() ? body.botName.trim().slice(0, 80) : null;
+    if (!botName) { try { botName = (await sb(`app_users?id=eq.${encodeURIComponent(s[0].user_id)}&select=notetaker_name`))?.[0]?.notetaker_name || null; } catch (e) {} }
     const result = await scheduleBot(s[0].user_id, {
       meetingUrl: parsed.url, title: body.title, joinAt: body.joinAt, endAt: body.endAt,
-      calendarEventId: body.calendarEventId, botName: body.botName,
+      calendarEventId: body.calendarEventId, botName: botName || undefined,
       manualRetry: true,
     });
     if (result.error) return res.status(result.status || 502).json({ error: result.error, platform: result.platform });

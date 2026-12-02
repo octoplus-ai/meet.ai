@@ -1482,6 +1482,15 @@ export default function App() {
   const [navPinned, setNavPinned] = useState(false); // sidebar pinned open -> main content shifts to make room (no overlap)
   // White-label: the browser tab shows the company name.
   useEffect(() => { if (user && user.org && user.org.name) document.title = user.org.name; }, [user && user.org && user.org.name]);
+  // Deep link from Google Calendar / the Chrome extension: /?meeting=<id> opens that report once loaded.
+  const deepLinkRef = useRef(typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("meeting") : null);
+  useEffect(() => {
+    const id = deepLinkRef.current;
+    if (!id || !authed || !(realMeetings || []).some((x) => x.id === id)) return;
+    deepLinkRef.current = null;
+    setActiveId(id); setShareIntent(false); setView("meeting");
+    try { const u = new URL(window.location.href); u.searchParams.delete("meeting"); window.history.replaceState(null, "", u.toString()); } catch (e) { /* ignore */ }
+  }, [realMeetings, authed]);
   const openMeeting = (id, opts) => { setActiveId(id); setShareIntent(!!(opts && opts.share)); setView("meeting"); };
   const renameMeeting = async (m, title) => {
     persist(allMeetings.map((x) => (x.id === m.id ? { ...x, title } : x)));

@@ -17,7 +17,20 @@ const arr = (x) => (Array.isArray(x) ? x : []);
 // Delivery is durable per recipient; notified_at is set only after confirmed success.
 export { recapCoverUrl } from './notifications.js';
 export async function notifyParticipants(meeting, ai, rep) {
-  return notifyMeetingParticipants(meeting);
+  const result = await notifyMeetingParticipants(meeting);
+  // Post-meeting: replace the "will join" note in the Google Calendar event with the report (score,
+  // length, link). Runs for every capture path (in-house bot, uploads, Zoom) once the report exists.
+  if (rep && meeting && meeting.calendar_event_id && meeting.user_id) {
+    try {
+      const row = (await sb(`meetings?id=eq.${encodeURIComponent(meeting.id)}&select=share_token,duration_min,participants`))?.[0] || {};
+      const reportUrl = row.share_token ? APP_URL + "?share=" + encodeURIComponent(row.share_token) : APP_URL + "?meeting=" + encodeURIComponent(meeting.id);
+      await annotateEvent(meeting.user_id, meeting.calendar_event_id, {
+        kind: "done", score: Number(rep.read_score), durationMin: Number(row.duration_min ?? meeting.duration_min),
+        participants: arr(row.participants ?? meeting.participants).length, reportUrl,
+      });
+    } catch (e) { /* best-effort: the calendar note never blocks delivery */ }
+  }
+  return result;
 }
 // Bump this whenever analyzeTranscript's prompt/output shape improves. Existing reports
 // with a lower report_version are re-analyzed automatically (from their STORED transcript,
@@ -279,11 +292,7 @@ export async function processMeeting(meeting, { force = false } = {}) {
   if (bot && bot.recordings && bot.recordings[0]) mpatch.recording_id = bot.recordings[0].id;
   await sb(`meetings?id=eq.${meeting.id}`, { method: "PATCH", body: mpatch });
 
-  // Post-meeting: write the score + report link into the real Google Calendar event.
-  if (meeting.calendar_event_id) {
-    const note = `✅ Recorded by OctoMeet AI · Read Score ${sc.overall || 0} · Engagement ${sc.engagement || 0}\n${(ai.summary || "").slice(0, 240)}\nFull report: ${APP_URL}`;
-    annotateEvent(meeting.user_id, meeting.calendar_event_id, note).catch(() => {});
-  }
+  // The Google Calendar note (score + report link) is written by notifyParticipants below.
 
   // Auto-recap email to everyone involved (owner pref controls it; default ON).
   await notifyParticipants(meeting, ai, reportRow);
