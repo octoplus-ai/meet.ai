@@ -101,6 +101,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: false, skipped: "analysis empty - retry" });
     }
     ai.summary = partialCaptureSummary(ai.summary, stageInfo);
+    if (typeof ai.model === "string") stageInfo.analysisModel = ai.model; // which Claude model wrote this report
 
     // Swap diarization labels for the real names the analysis identified, and persist the RENAMED
     // dialog - so the transcript view, subtitles and every analysis show real people.

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 process.env.ANTHROPIC_API_KEY = 'fixture-key';
 const { analyzeTranscript } = await import('../api/lib/process.js');
 const report = { summary: 'Acordamos el plan.', topics: [], actionItems: [], scores: { overall: 80 } };
-const ok = (body) => new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(body) }] }), { status: 200 });
+const ok = (body, model = 'claude-sonnet-5-5') => new Response(JSON.stringify({ model, stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(body) }] }), { status: 200 });
 
 async function withFetch(responses, fn) {
   const calls = [], real = globalThis.fetch;
@@ -22,6 +22,8 @@ test('reports use Sonnet 5.5 with thinking off and read only the text blocks', a
   assert.equal(calls[0].max_tokens, 11000);
   assert.equal(calls[0].temperature, undefined, 'Sonnet 5.5 rejects non-default sampling parameters');
   assert.equal(result.summary, 'Acordamos el plan.');
+  assert.equal(result.model, 'claude-sonnet-5-5');
+  assert.equal(Object.keys(result).includes('model'), false, 'the model name is never saved inside the report');
 });
 
 test('a request Sonnet 5.5 rejects is retried once on Sonnet 4.6, never lost', async () => {

@@ -200,7 +200,8 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
   out = out.replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
   const a = out.indexOf("{"), b = out.lastIndexOf("}");
   if (a >= 0 && b >= 0) out = out.slice(a, b + 1);
-  try { return noDashes(JSON.parse(out)); } catch (e) {
+  // The model that wrote the report (non-enumerable: never stored inside the report itself).
+  try { return Object.defineProperty(noDashes(JSON.parse(out)), "model", { value: d.model || null, enumerable: false }); } catch (e) {
     console.error("analyzeTranscript: invalid provider JSON");
     return { summary: "", topics: [], keyQuestions: [], actionItems: [], chapters: [], highlights: [], participants: [], coaching: {}, scores: {}, sentimentLabel: "Neutral", sentimentTimeline: [] };
   }
