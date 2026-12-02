@@ -1,6 +1,7 @@
 // GET/POST user settings (auto_join, notetaker_name) on app_users.
 import { sb } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
+import { defaultBotName } from "./lib/org.js";
 
 // Retired recording options are ignored for older clients, without changing
 // unrelated sharing preferences or deleting any existing meeting media.
@@ -26,11 +27,14 @@ export default async function handler(req, res) {
     // Report Sharing preference defaults (auto-recap ON by default).
     const PREF_DEFAULTS = { autoRecap: true, internalAccess: true, externalAccess: false, oneClick: true, internalRole: "Editor", updateCalendar: true };
     if (req.method === "GET") {
-      const u = await sb(`app_users?id=eq.${uid}&select=auto_join,notetaker_name,recall_calendar_id,recall_calendar_status,sharing_prefs,policy`);
+      const u = await sb(`app_users?id=eq.${uid}&select=auto_join,notetaker_name,recall_calendar_id,recall_calendar_status,sharing_prefs,policy,org_id`);
       const row = u[0] || {};
+      const org = row.org_id ? (await sb(`organizations?id=eq.${encodeURIComponent(row.org_id)}&select=name,bot_name`))[0] : null;
+      if (org) row.notetaker_name = org.bot_name || defaultBotName(org.name); // company accounts: the bot name is set by the company
       const prefs = { ...PREF_DEFAULTS, ...activeSharingPrefs(row.sharing_prefs) };
-      const policy = (row.policy && typeof row.policy === "object") ? row.policy : {};
-      return res.status(200).json({ auto_join: row.auto_join !== false, notetaker_name: row.notetaker_name || "OctoMeet AI", recall_connected: !!row.recall_calendar_id, recall_status: row.recall_calendar_status || null, sharing_prefs: prefs, policy });
+      const policy = (row.policy && typeof row.policy === "object") ? { ...row.policy } : {};
+      if (org) policy.notetakerName = row.notetaker_name;
+      return res.status(200).json({ org_locked: !!org, org_name: org ? org.name : null, auto_join: row.auto_join !== false, notetaker_name: row.notetaker_name || "OctoMeet AI", recall_connected: !!row.recall_calendar_id, recall_status: row.recall_calendar_status || null, sharing_prefs: prefs, policy });
     }
     if (req.method === "POST") {
       const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
@@ -48,6 +52,11 @@ export default async function handler(req, res) {
         patch.policy = { ...((cur.policy && typeof cur.policy === "object") ? cur.policy : {}), ...body.policy };
         if (typeof patch.policy.autoJoin === "boolean") patch.auto_join = patch.policy.autoJoin;
         if (typeof patch.policy.notetakerName === "string") patch.notetaker_name = patch.policy.notetakerName.slice(0, 80);
+      }
+      // Company accounts: members cannot rename the bot (the company admin sets it in /api/org).
+      if ("notetaker_name" in patch) {
+        const me = (await sb(`app_users?id=eq.${uid}&select=org_id`))[0] || {};
+        if (me.org_id) delete patch.notetaker_name;
       }
       if (Object.keys(patch).length) await sb(`app_users?id=eq.${uid}`, { method: "PATCH", body: patch });
       return res.status(200).json({ ok: true, ...patch });

@@ -223,6 +223,16 @@ const EXTRA = {
     liveAddonPrice: "Premium add-on", liveAddonNote: "Not included in any plan. Works on top of any paid plan.",
     liveAddonF1: "Live transcript of the meeting", liveAddonF2: "Real-time recommendations only you can see",
     liveAddonF3: "Objections, unanswered questions and agenda gaps", liveAddonF4: "Live coaching on your delivery", liveAddonF5: "Running summary while the meeting happens",
+    orgWelcome: "Welcome to {org}", orgSetupIntro: "Let's set up your company's meeting assistant. It takes a minute.",
+    orgStepName: "What will your assistant be called?", orgStepNameDesc: "This is the name everyone sees when the bot joins your company's meetings.",
+    orgStepLogo: "Add your company logo", orgStepLogoDesc: "It replaces the OctoMeet logo in the app for everyone at {org}. PNG, JPG or WEBP.",
+    orgUploadLogo: "Upload logo", orgChangeLogo: "Change logo", orgRemoveLogo: "Remove", orgSkip: "Skip for now", orgNext: "Next", orgBack: "Back",
+    orgFinish: "Finish setup", orgSaved: "Company settings saved", orgSaveError: "Could not save. Try again.", orgLogoType: "Use a PNG, JPG or WEBP image.",
+    orgJoinedMeeting: "joined the meeting", orgPreview: "Preview", orgLockedName: "Set by {org}. Your company admin can change it.",
+    navCompany: "Company", navCompanies: "Companies (admin)", orgBranding: "Company branding", orgBrandingDesc: "Assistant name and logo for everyone at {org}.",
+    orgSave: "Save", orgAdminTitle: "Company accounts", orgAdminDesc: "Create a white-labeled OctoMeet for a client. Everyone who signs in with the company's email domain joins it; the admins name the assistant and upload the logo on first login.",
+    orgName: "Company name", orgDomains: "Email domains", orgDomainsHint: "e.g. acme.com (comma separated)", orgAdmins: "Admin emails", orgAdminsHint: "comma separated",
+    orgCreate: "Create company", orgCreated: "Company created", orgNone: "No companies yet.", orgSetupPending: "Setup pending", orgSetupDone: "Ready", orgPoweredBy: "powered by OctoMeet",
   },
   es: {
     audioTranslation: "Traducción de audio", translatingAudio: "Traduciendo el audio a", dubKeepsVoices: "Voces con IA, mantiene cada orador", original: "Original",
@@ -345,6 +355,16 @@ const EXTRA = {
     liveAddonPrice: "Complemento premium", liveAddonNote: "No incluido en ningún plan. Se suma a cualquier plan pago.",
     liveAddonF1: "Transcripción en vivo de la reunión", liveAddonF2: "Recomendaciones en tiempo real que solo ves vos",
     liveAddonF3: "Objeciones, preguntas sin responder y temas pendientes", liveAddonF4: "Coaching en vivo sobre cómo hablás", liveAddonF5: "Resumen que se actualiza durante la reunión",
+    orgWelcome: "Bienvenido a {org}", orgSetupIntro: "Configuremos el asistente de reuniones de tu empresa. Lleva un minuto.",
+    orgStepName: "¿Cómo se va a llamar tu asistente?", orgStepNameDesc: "Es el nombre que todos ven cuando el bot se une a las reuniones de tu empresa.",
+    orgStepLogo: "Subí el logo de tu empresa", orgStepLogoDesc: "Reemplaza el logo de OctoMeet en la app para todos en {org}. PNG, JPG o WEBP.",
+    orgUploadLogo: "Subir logo", orgChangeLogo: "Cambiar logo", orgRemoveLogo: "Quitar", orgSkip: "Saltear por ahora", orgNext: "Siguiente", orgBack: "Atrás",
+    orgFinish: "Terminar", orgSaved: "Configuración de la empresa guardada", orgSaveError: "No se pudo guardar. Probá de nuevo.", orgLogoType: "Usá una imagen PNG, JPG o WEBP.",
+    orgJoinedMeeting: "se unió a la reunión", orgPreview: "Vista previa", orgLockedName: "Lo define {org}. Lo puede cambiar el admin de tu empresa.",
+    navCompany: "Empresa", navCompanies: "Empresas (admin)", orgBranding: "Marca de la empresa", orgBrandingDesc: "Nombre del asistente y logo para todos en {org}.",
+    orgSave: "Guardar", orgAdminTitle: "Cuentas de empresa", orgAdminDesc: "Creá un OctoMeet con la marca de un cliente. Todos los que entren con el dominio de email de la empresa quedan adentro; los admins eligen el nombre del asistente y suben el logo la primera vez que entran.",
+    orgName: "Nombre de la empresa", orgDomains: "Dominios de email", orgDomainsHint: "ej. acme.com (separados por coma)", orgAdmins: "Emails de los admins", orgAdminsHint: "separados por coma",
+    orgCreate: "Crear empresa", orgCreated: "Empresa creada", orgNone: "Todavía no hay empresas.", orgSetupPending: "Falta configurar", orgSetupDone: "Lista", orgPoweredBy: "con tecnología de OctoMeet",
   },
 };
 // Merge order: base table, machine-generated languages (i18n-extra.js), then the
@@ -1460,6 +1480,8 @@ export default function App() {
   const [shareIntent, setShareIntent] = useState(false);
   const [gmailNudge, setGmailNudge] = useState(true);
   const [navPinned, setNavPinned] = useState(false); // sidebar pinned open -> main content shifts to make room (no overlap)
+  // White-label: the browser tab shows the company name.
+  useEffect(() => { if (user && user.org && user.org.name) document.title = user.org.name; }, [user && user.org && user.org.name]);
   const openMeeting = (id, opts) => { setActiveId(id); setShareIntent(!!(opts && opts.share)); setView("meeting"); };
   const renameMeeting = async (m, title) => {
     persist(allMeetings.map((x) => (x.id === m.id ? { ...x, title } : x)));
@@ -1525,7 +1547,7 @@ export default function App() {
         {view === "add-people" && <CreateWorkspace onCancel={() => setView("reports")} onDone={() => setView("reports")} />}
         {view === "plans" && <PlansView onBack={() => setView("plan-billing")} plan={user?.plan} />}
         {view === "plan-billing" && <PlanBillingView onBack={() => setView("reports")} onComparePlans={() => setView("plans")} user={user} />}
-        {view === "account" && <AccountSettings onBack={() => setView("reports")} lang={lang} setLang={setLang} user={user} />}
+        {view === "account" && <AccountSettings onBack={() => setView("reports")} lang={lang} setLang={setLang} user={user} onOrgUpdated={(org) => setUser((u) => (u ? { ...u, org } : u))} />}
         {view === "support" && <SupportView onBack={() => setView("reports")} />}
         {view === "logout" && <LogoutView onCancel={() => setView("reports")} onLogout={logout} />}
         {view === "folders" && <FoldersView onAsk={goAsk} meetings={allMeetings} onOpenFolder={(name) => { setFolderFilter(name); setView("reports"); }} user={user} />}
@@ -1537,6 +1559,7 @@ export default function App() {
         {view === "meeting-policy" && <MeetingPolicyView onAsk={goAsk} />}
       </main>
       {uploadOpen && <UploadModal onClose={() => setUploadOpen(false)} onSave={handleUploadSave} onUploaded={handleMediaUploaded} />}
+      {user && user.org && user.org.role === "admin" && !user.org.setupDone && <OrgOnboarding org={user.org} onDone={(org) => setUser((u) => (u ? { ...u, org } : u))} />}
     </div>
   );
 }
@@ -1567,6 +1590,198 @@ function OctoLogo({ size = 28 }) {
     </svg>
   );
 }
+/* ===================== COMPANY BRANDING (white-label) ===================== */
+const orgLogoUrl = (org) => (org && org.logoVersion ? "/api/org?logo=" + encodeURIComponent(org.id) + "&v=" + org.logoVersion : null);
+function BrandMark({ org, size = 32, src }) {
+  const url = src !== undefined ? src : orgLogoUrl(org);
+  if (!org) return <OctoLogo size={size} />;
+  if (url) return <img src={url} alt={org.name} className="shrink-0 rounded-lg bg-white object-contain p-0.5" style={{ width: size, height: size }} />;
+  return <span className="flex shrink-0 items-center justify-center rounded-lg bg-violet-600 font-bold text-white" style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}>{initialsOf(org.name)}</span>;
+}
+// Downscale an uploaded logo to <= 256 px so it stays far below the 256 KB server cap.
+function shrinkLogo(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      try {
+        const k = Math.min(1, 256 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        let out = c.toDataURL("image/png");
+        if (out.length > 300000) out = c.toDataURL("image/webp", 0.9);
+        URL.revokeObjectURL(url); resolve(out);
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+    img.src = url;
+  });
+}
+async function saveOrg(patch) {
+  const r = await fetch("/api/org", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "save failed");
+  return d.org;
+}
+function MeetJoinPreview({ name }) {
+  const n = (name || "").trim() || "Notetaker";
+  return (
+    <div className="rounded-xl bg-slate-900 p-3 text-white">
+      <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">{tr("orgPreview")} · Google Meet</div>
+      <div className="flex items-end gap-3">
+        <div className="relative flex h-24 flex-1 items-center justify-center rounded-lg bg-slate-700">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-violet-500 text-lg font-bold">{n.charAt(0).toUpperCase()}</span>
+          <span className="absolute bottom-1.5 left-2 max-w-[90%] truncate text-[12px] font-medium">{n}</span>
+        </div>
+        <div className="w-40 rounded-lg bg-slate-800 p-2 text-[11px] text-slate-300"><b className="text-white">{n}</b> {tr("orgJoinedMeeting")}</div>
+      </div>
+    </div>
+  );
+}
+function OrgLogoPicker({ org, preview, onPick, onRemove, err }) {
+  const ref = useRef(null);
+  return (
+    <div>
+      <div className="flex items-center gap-4">
+        <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50">
+          <BrandMark org={org} size={56} src={preview} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={onPick} />
+          <button type="button" onClick={() => ref.current && ref.current.click()} className="rounded-lg border border-slate-200 px-3 py-2 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"><ImagePlus size={14} className="mr-1.5 inline" />{preview ? tr("orgChangeLogo") : tr("orgUploadLogo")}</button>
+          {preview && <button type="button" onClick={onRemove} className="text-left text-[12px] text-slate-400 hover:text-rose-600">{tr("orgRemoveLogo")}</button>}
+        </div>
+      </div>
+      {err && <p className="mt-2 text-[12px] text-rose-600">{err}</p>}
+    </div>
+  );
+}
+function useOrgBrandingDraft(org) {
+  const [name, setName] = useState(org.botName || "");
+  const [logo, setLogo] = useState(undefined); // undefined = unchanged, null = removed, string = new data URL
+  const [preview, setPreview] = useState(orgLogoUrl(org));
+  const [err, setErr] = useState("");
+  const onPick = async (e) => {
+    const f = e.target.files && e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { setErr(tr("orgLogoType")); return; }
+    try { const d = await shrinkLogo(f); setLogo(d); setPreview(d); setErr(""); } catch (x) { setErr(tr("orgLogoType")); }
+  };
+  const onRemove = () => { setLogo(null); setPreview(null); };
+  const patch = (complete) => { const p = { botName: name, complete }; if (logo !== undefined) p.logo = logo; return p; };
+  return { name, setName, preview, err, setErr, onPick, onRemove, patch };
+}
+// First thing a company admin sees: name the assistant, then the logo.
+function OrgOnboarding({ org, onDone }) {
+  const d = useOrgBrandingDraft(org);
+  const [step, setStep] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const finish = async () => {
+    setBusy(true);
+    try { const o = await saveOrg(d.patch(true)); toast(tr("orgSaved")); onDone(o); } catch (e) { d.setErr(tr("orgSaveError")); setBusy(false); }
+  };
+  const nameOk = d.name.trim().length >= 2;
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={tf("orgWelcome", { org: org.name })}>
+      <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="flex items-center gap-3">
+          <BrandMark org={org} size={40} src={d.preview} />
+          <div><h2 className="text-lg font-bold text-slate-900">{tf("orgWelcome", { org: org.name })}</h2><p className="text-[13px] text-slate-500">{tr("orgSetupIntro")}</p></div>
+          <span className="ml-auto text-[12px] text-slate-400">{step}/2</span>
+        </div>
+        {step === 1 ? (
+          <div className="mt-6">
+            <label htmlFor="org-bot-name" className="text-[15px] font-semibold text-slate-900">{tr("orgStepName")}</label>
+            <p className="mb-3 text-[13px] text-slate-500">{tr("orgStepNameDesc")}</p>
+            <input id="org-bot-name" autoFocus value={d.name} maxLength={60} onChange={(e) => d.setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && nameOk) setStep(2); }}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-[15px] outline-none focus:border-violet-400" />
+            <div className="mt-4"><MeetJoinPreview name={d.name} /></div>
+            <div className="mt-6 flex justify-end"><button type="button" disabled={!nameOk} onClick={() => setStep(2)} className="rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">{tr("orgNext")}</button></div>
+          </div>
+        ) : (
+          <div className="mt-6">
+            <div className="text-[15px] font-semibold text-slate-900">{tr("orgStepLogo")}</div>
+            <p className="mb-4 text-[13px] text-slate-500">{tf("orgStepLogoDesc", { org: org.name })}</p>
+            <OrgLogoPicker org={org} preview={d.preview} onPick={d.onPick} onRemove={d.onRemove} err={d.err} />
+            <div className="mt-6 flex items-center gap-2">
+              <button type="button" onClick={() => setStep(1)} className="rounded-lg px-3 py-2 text-[13px] font-medium text-slate-500 hover:bg-slate-50">{tr("orgBack")}</button>
+              <button type="button" disabled={busy} onClick={finish} className="ml-auto rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? <Loader2 size={15} className="mr-1 inline animate-spin" /> : null}{d.preview ? tr("orgFinish") : tr("orgSkip")}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+function OrgBrandingSettings({ org, onSaved }) {
+  const d = useOrgBrandingDraft(org);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { const o = await saveOrg(d.patch(true)); toast(tr("orgSaved")); onSaved(o); } catch (e) { d.setErr(tr("orgSaveError")); }
+    setBusy(false);
+  };
+  return (
+    <>
+      <SecHead icon={Users} title={tr("orgBranding")} desc={tf("orgBrandingDesc", { org: org.name })} />
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+        <div>
+          <label htmlFor="org-bot-name-s" className="text-sm font-semibold text-slate-800">{tr("orgStepName")}</label>
+          <input id="org-bot-name-s" value={d.name} maxLength={60} onChange={(e) => d.setName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
+        </div>
+        <MeetJoinPreview name={d.name} />
+        <div><div className="mb-2 text-sm font-semibold text-slate-800">{tr("orgStepLogo")}</div><OrgLogoPicker org={org} preview={d.preview} onPick={d.onPick} onRemove={d.onRemove} err={d.err} /></div>
+        <div className="flex justify-end"><button type="button" disabled={busy || d.name.trim().length < 2} onClick={save} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{tr("orgSave")}</button></div>
+      </div>
+    </>
+  );
+}
+// Internal admins only: create and list company accounts.
+function OrgAdminPanel() {
+  const [orgs, setOrgs] = useState(null);
+  const [form, setForm] = useState({ name: "", domains: "", adminEmails: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const load = () => fetch("/api/admin/orgs", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { orgs: [] })).then((d) => setOrgs(d.orgs || [])).catch(() => setOrgs([]));
+  useEffect(() => { load(); }, []);
+  const create = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch("/api/admin/orgs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "error");
+      toast(tr("orgCreated")); setForm({ name: "", domains: "", adminEmails: "" }); load();
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  const field = (k, label, hint) => (
+    <label className="block"><span className="text-[13px] font-semibold text-slate-700">{label}</span>
+      <input value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} placeholder={hint} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" /></label>
+  );
+  return (
+    <>
+      <SecHead icon={Users} title={tr("orgAdminTitle")} desc={tr("orgAdminDesc")} />
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+        {field("name", tr("orgName"), "Acme")}
+        {field("domains", tr("orgDomains"), tr("orgDomainsHint"))}
+        {field("adminEmails", tr("orgAdmins"), tr("orgAdminsHint"))}
+        {err && <p className="text-[12px] text-rose-600">{err}</p>}
+        <div className="flex justify-end"><button type="button" disabled={busy || !form.name.trim() || !form.domains.trim() || !form.adminEmails.trim()} onClick={create} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{tr("orgCreate")}</button></div>
+      </div>
+      <div className="rounded-xl border border-slate-200 bg-white">
+        {orgs === null ? <p className="p-4 text-[13px] text-slate-400"><Loader2 size={14} className="mr-1 inline animate-spin" /></p>
+          : !orgs.length ? <p className="p-4 text-[13px] text-slate-400">{tr("orgNone")}</p>
+          : orgs.map((o) => (
+            <div key={o.id} className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
+              <BrandMark org={{ id: o.id, name: o.name, logoVersion: o.logo_version }} size={28} />
+              <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-slate-800">{o.name}</div><div className="truncate text-[12px] text-slate-400">{(o.domains || []).join(", ")} · {o.bot_name || "-"}</div></div>
+              <span className={"rounded-full px-2 py-0.5 text-[11px] font-semibold " + (o.setup_done ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800")}>{o.setup_done ? tr("orgSetupDone") : tr("orgSetupPending")}</span>
+            </div>
+          ))}
+      </div>
+    </>
+  );
+}
+
 function MenuItem({ icon: Icon, label, onClick }) {
   return (
     <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-medium text-slate-700 transition hover:bg-slate-50">
@@ -1605,9 +1820,11 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
       {/* header */}
       <div className={"flex items-center px-3 pt-4 pb-3 " + (collapsed ? "justify-center" : "gap-2")}>
         <button onClick={() => setView("reports")} title="OctoMeet - all reports" className="flex h-8 w-8 shrink-0 items-center justify-center">
-          <OctoLogo size={32} />
+          <BrandMark org={user && user.org} size={32} />
         </button>
-        {!collapsed && <span className="whitespace-nowrap text-[15px] font-bold text-white">OctoMeet AI</span>}
+        {!collapsed && (user && user.org
+          ? <span className="min-w-0 leading-tight"><span className="block truncate text-[15px] font-bold text-white">{user.org.name}</span><span className="block whitespace-nowrap text-[10px] text-slate-400">{tr("orgPoweredBy")}</span></span>
+          : <span className="whitespace-nowrap text-[15px] font-bold text-white">OctoMeet AI</span>)}
         {!collapsed && (
           <div className="ml-auto flex shrink-0 items-center gap-1">
             <LanguageSelector lang={lang} onChange={setLang} compact open={langOpen} onOpenChange={setLangOpen} />
@@ -4013,12 +4230,13 @@ function IntegrationsView({ onAsk }) {
 /* ============================ MEETING POLICY ===================== */
 const DEFAULT_POLICY = { autoJoin: true, recording: true, consent: true, affective: true, externalShare: false, lockMembers: false, which: "all", who: "any", retention: "90", notetakerName: "OctoMeet AI" };
 function MeetingPolicyView({ onAsk }) {
+  const [orgLock, setOrgLock] = useState(null);
   const [p, setP] = useState(DEFAULT_POLICY);
   // Single source of truth = the DB (so the auto-join cron + bot honor it). Falls back to the
   // local copy while the request is in flight.
   useEffect(() => {
     (async () => { const saved = await store.get(POLICY_KEY, null); if (saved) setP((s) => ({ ...s, ...saved })); })();
-    fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.policy && Object.keys(d.policy).length) setP((s) => ({ ...DEFAULT_POLICY, ...s, ...d.policy })); else if (d) setP((s) => ({ ...s, autoJoin: d.auto_join !== false, notetakerName: d.notetaker_name || s.notetakerName })); }).catch(() => {});
+    fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.org_locked) setOrgLock({ name: d.notetaker_name || "", org: d.org_name || "" }); if (d && d.policy && Object.keys(d.policy).length) setP((s) => ({ ...DEFAULT_POLICY, ...s, ...d.policy })); else if (d) setP((s) => ({ ...s, autoJoin: d.auto_join !== false, notetakerName: d.notetaker_name || s.notetakerName })); }).catch(() => {});
   }, []);
   const set1 = (k, v) => setP((s) => {
     const next = { ...s, [k]: v };
@@ -4067,7 +4285,8 @@ function MeetingPolicyView({ onAsk }) {
           <div className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="text-sm font-semibold text-slate-800">{tr("notetakerDisplayName")}</div>
             <p className="mb-2 text-[13px] text-slate-500">{tr("notetakerNameDesc")}</p>
-            <input value={p.notetakerName} onChange={(e) => set1("notetakerName", e.target.value)} placeholder="OctoMeet AI" className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
+            <input value={orgLock !== null ? orgLock.name : p.notetakerName} disabled={orgLock !== null} onChange={(e) => set1("notetakerName", e.target.value)} placeholder="OctoMeet AI" className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400 disabled:bg-slate-50 disabled:text-slate-500" />
+            {orgLock !== null && <p className="mt-1.5 text-[12px] text-slate-400">{tf("orgLockedName", { org: orgLock.org })}</p>}
           </div>
 
           <div className="text-sm font-bold text-slate-800">{tr("permissions")}</div>
@@ -4552,7 +4771,7 @@ export function DangerZone({ email }) {
   );
 }
 
-function AccountSettings({ onBack, lang, setLang, user }) {
+function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
   // Default from the real signed-in Google account (name / email / profile photo).
   const [profile, setProfile] = useState(() => ({ name: user?.name || "Your Name", jobTitle: "", roleLevel: "", department: "", email: user?.email || "you@company.com", photo: user?.picture || null }));
   // Keep in sync if the user object loads after this view mounts (and the user hasn't edited yet).
@@ -4570,6 +4789,9 @@ function AccountSettings({ onBack, lang, setLang, user }) {
   };
   const setP = (k, val) => setProfile((p) => ({ ...p, [k]: val }));
   const SUBNAV = [tr("navProfileAccount"), "Integrations", tr("navMeetingRecording"), tr("navReportContent"), tr("navReportSharing"), "Notifications", "Ask Octo", tr("navSmartScheduler"), "Folders", tr("navContactsGroups"), tr("navCustomVocabulary"), "Advanced"];
+  const ORG_TAB = user && user.org && user.org.role === "admin" ? tr("navCompany") : null;
+  const ADMIN_TAB = user && user.internal ? tr("navCompanies") : null;
+  const TABS = [...SUBNAV, ...[ORG_TAB, ADMIN_TAB].filter(Boolean)];
   const [sec, setSec] = useState(0);
   const [tg, setTg] = useState({
     autoJoinCal: true, autoJoinUnsched: true, autoNotes: true, transcription: true, playback: true, affective: true,
@@ -4598,7 +4820,7 @@ function AccountSettings({ onBack, lang, setLang, user }) {
       <div className="flex">
         {/* sub-nav */}
         <div className="w-56 shrink-0 border-r border-slate-200 bg-white py-3">
-          {SUBNAV.map((s, i) => (
+          {TABS.map((s, i) => (
             <button key={s} onClick={() => setSec(i)}
               className={"block w-full px-5 py-2.5 text-left text-[14px] transition " + (sec === i ? "bg-violet-50 font-semibold text-violet-700" : "text-slate-600 hover:bg-slate-50")}>
               {s}
@@ -4610,6 +4832,8 @@ function AccountSettings({ onBack, lang, setLang, user }) {
         <div className="flex-1 overflow-y-auto px-8 py-7">
           <div className="mx-auto max-w-2xl space-y-5">
 
+            {ORG_TAB && TABS[sec] === ORG_TAB && <OrgBrandingSettings key={user.org.logoVersion + ":" + user.org.botName} org={user.org} onSaved={(org) => onOrgUpdated && onOrgUpdated(org)} />}
+            {ADMIN_TAB && TABS[sec] === ADMIN_TAB && <OrgAdminPanel />}
             {sec === 0 && (<>
               <SecHead icon={Users} title="Profile & Account" desc="Manage name, role, email, password, and SSO settings." />
               <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-5">
