@@ -3,12 +3,14 @@
 // one-click reconnect (instead of failing silently when sharing by email).
 import { currentUser } from "./lib/session.js";
 import { sb } from "./lib/supa.js";
+import { hasLiveCoach } from "./lib/live.js";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
     const user = await currentUser(req);
     if (user) {
+      user.liveCoach = hasLiveCoach(user); // premium add-on (not in any plan)
       try {
         const tk = await sb(`oauth_tokens?user_id=eq.${user.id}&provider=eq.google&select=scope`);
         user.gmailReady = !!(tk[0] && tk[0].scope && tk[0].scope.includes("gmail.send"));

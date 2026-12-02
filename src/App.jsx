@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, useId } from "react";
 import {
+  ThumbsDown,
   Users, Sparkles, ClipboardList, FolderPlus, Folder, Calendar, Star,
   Presentation, Lightbulb, ShieldCheck, LayoutGrid, PlusCircle, Link2, Globe,
   Search, ChevronDown, RefreshCw, Upload, Lock, MoreHorizontal, ArrowDown,
@@ -211,6 +212,17 @@ const EXTRA = {
     copy: "Copy", sendFromGmail: "Send from my Gmail", anyoneWithLink: "Anyone with the link can view",
     publicLinkDisabled: "Public link disabled - only people with access", reportEmailedTo: "Report emailed to {n} {people} ✓", reportSharedWith: "Report shared with {n} {people}",
     saved: "Saved",
+    liveCoachTitle: "Octo Live Coach", premium: "Premium", liveCoachOnlyYou: "Live - only you can see this",
+    liveCoachEnded: "Recommendations from the live meeting", liveCoachSummary: "So far",
+    liveCoachListening: "Listening to the meeting. Recommendations will appear here when there is something useful.",
+    liveCoachNone: "No recommendations were needed in this meeting.", liveCoachWaitingTranscript: "Waiting for the live transcript...",
+    liveCoachReconnecting: "Reconnecting...", liveCoachDeep: "Deep check", liveCoachUseful: "Useful", liveCoachNotUseful: "Not useful",
+    liveCoachPitch: "Get private, real-time recommendations while the meeting happens: unanswered questions, objections, agenda gaps and coaching on your delivery. Premium add-on, not included in any plan.",
+    liveCoachGetAccess: "Request access", liveKindCoaching: "Coaching", liveKindAgenda: "Agenda", liveKindObjection: "Objection",
+    liveKindQuestion: "Question", liveKindNextStep: "Next step", liveKindRisk: "Risk", liveSpeaker: "Speaker",
+    liveAddonPrice: "Premium add-on", liveAddonNote: "Not included in any plan. Works on top of any paid plan.",
+    liveAddonF1: "Live transcript of the meeting", liveAddonF2: "Real-time recommendations only you can see",
+    liveAddonF3: "Objections, unanswered questions and agenda gaps", liveAddonF4: "Live coaching on your delivery", liveAddonF5: "Running summary while the meeting happens",
   },
   es: {
     audioTranslation: "Traducción de audio", translatingAudio: "Traduciendo el audio a", dubKeepsVoices: "Voces con IA, mantiene cada orador", original: "Original",
@@ -322,6 +334,17 @@ const EXTRA = {
     copy: "Copiar", sendFromGmail: "Enviar desde mi Gmail", anyoneWithLink: "Cualquiera con el link puede ver",
     publicLinkDisabled: "Link publico deshabilitado - solo gente con acceso", reportEmailedTo: "Reporte enviado por email a {n} {people} ✓", reportSharedWith: "Reporte compartido con {n} {people}",
     saved: "Guardado",
+    liveCoachTitle: "Octo Live Coach", premium: "Premium", liveCoachOnlyYou: "En vivo - solo lo ves vos",
+    liveCoachEnded: "Recomendaciones de la reunión en vivo", liveCoachSummary: "Hasta ahora",
+    liveCoachListening: "Escuchando la reunión. Las recomendaciones aparecen acá cuando haya algo útil.",
+    liveCoachNone: "En esta reunión no hizo falta ninguna recomendación.", liveCoachWaitingTranscript: "Esperando la transcripción en vivo...",
+    liveCoachReconnecting: "Reconectando...", liveCoachDeep: "Análisis profundo", liveCoachUseful: "Útil", liveCoachNotUseful: "No útil",
+    liveCoachPitch: "Recibí recomendaciones privadas en tiempo real mientras pasa la reunión: preguntas sin responder, objeciones, temas pendientes y coaching sobre cómo estás hablando. Complemento premium, no incluido en ningún plan.",
+    liveCoachGetAccess: "Pedir acceso", liveKindCoaching: "Coaching", liveKindAgenda: "Agenda", liveKindObjection: "Objeción",
+    liveKindQuestion: "Pregunta", liveKindNextStep: "Próximo paso", liveKindRisk: "Riesgo", liveSpeaker: "Participante",
+    liveAddonPrice: "Complemento premium", liveAddonNote: "No incluido en ningún plan. Se suma a cualquier plan pago.",
+    liveAddonF1: "Transcripción en vivo de la reunión", liveAddonF2: "Recomendaciones en tiempo real que solo ves vos",
+    liveAddonF3: "Objeciones, preguntas sin responder y temas pendientes", liveAddonF4: "Coaching en vivo sobre cómo hablás", liveAddonF5: "Resumen que se actualiza durante la reunión",
   },
 };
 // Merge order: base table, machine-generated languages (i18n-extra.js), then the
@@ -4409,6 +4432,22 @@ function PlansView({ onBack, plan: currentPlan }) {
             </div>
           );})}
         </div>
+        <div className="mt-6 flex flex-col gap-4 rounded-2xl border border-violet-300 bg-gradient-to-br from-violet-50 via-white to-white p-5 shadow-sm md:flex-row md:items-center">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <Sparkles size={16} className="text-violet-600" />
+              <h3 className="text-base font-bold text-slate-900">{tr("liveCoachTitle")}</h3>
+              <span className="rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">{tr("liveAddonPrice")}</span>
+            </div>
+            <p className="mt-1 text-[12.5px] text-slate-500">{tr("liveAddonNote")}</p>
+            <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+              {["liveAddonF1", "liveAddonF2", "liveAddonF3", "liveAddonF4", "liveAddonF5"].map((k) => (
+                <li key={k} className="flex items-start gap-2 text-[12.5px] text-slate-600"><Check size={14} className="mt-0.5 shrink-0 text-violet-500" /> {tr(k)}</li>
+              ))}
+            </ul>
+          </div>
+          <a href="mailto:sales@octoplusteam.com?subject=Octo%20Live%20Coach" className="shrink-0 rounded-lg bg-violet-600 px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-violet-500">{tr("liveCoachGetAccess")}</a>
+        </div>
         <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 text-[12px] text-slate-500">
           <span className="font-semibold text-slate-600">Recording is unlimited on every paid plan.</span> Teammates who only watch recordings and read docs are free - you only pay for seats that record. Annual saves ~25% vs monthly.
         </div>
@@ -5827,6 +5866,118 @@ function FollowupModal({ data, meetingId, onClose }) {
   );
 }
 
+/* ============== OCTO LIVE COACH (premium add-on, not in any plan) ============== */
+const LIVE_KIND = {
+  coaching: { icon: Target, label: "liveKindCoaching", cls: "bg-violet-100 text-violet-700" },
+  agenda: { icon: ListChecks, label: "liveKindAgenda", cls: "bg-sky-100 text-sky-700" },
+  objection: { icon: AlertTriangle, label: "liveKindObjection", cls: "bg-amber-100 text-amber-800" },
+  question: { icon: HelpCircle, label: "liveKindQuestion", cls: "bg-indigo-100 text-indigo-700" },
+  next_step: { icon: CheckCircle2, label: "liveKindNextStep", cls: "bg-emerald-100 text-emerald-700" },
+  risk: { icon: Zap, label: "liveKindRisk", cls: "bg-rose-100 text-rose-700" },
+};
+function LiveCoachLocked() {
+  return (
+    <div className="mb-5 flex flex-wrap items-start gap-3 rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white p-4">
+      <div className="rounded-xl bg-violet-600 p-2 text-white"><Lock size={16} /></div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-bold text-slate-900">{tr("liveCoachTitle")}</h3>
+          <span className="rounded-full bg-violet-600/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700">{tr("premium")}</span>
+        </div>
+        <p className="mt-1 text-[13px] leading-relaxed text-slate-600">{tr("liveCoachPitch")}</p>
+      </div>
+      <a href="mailto:sales@octoplusteam.com?subject=Octo%20Live%20Coach" className="self-center rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500">{tr("liveCoachGetAccess")}</a>
+    </div>
+  );
+}
+export function LiveCoachPanel({ meeting, user }) {
+  const live = ["joining", "in_call", "recording"].includes(meeting.status);
+  const entitled = !!(user && user.liveCoach);
+  const [segs, setSegs] = useState([]);
+  const [ins, setIns] = useState([]);
+  const [session, setSession] = useState(null);
+  const [err, setErr] = useState(false);
+  const cursor = useRef({ seq: -1, id: 0 });
+  const scroller = useRef(null);
+  useEffect(() => {
+    if (!entitled || !meeting.real) return undefined;
+    let stop = false, timer = null;
+    cursor.current = { seq: -1, id: 0 }; setSegs([]); setIns([]); setSession(null);
+    const poll = async () => {
+      try {
+        const r = await fetch("/api/live/feed?meetingId=" + encodeURIComponent(meeting.id) + "&afterSeq=" + cursor.current.seq + "&afterId=" + cursor.current.id, { cache: "no-store" });
+        if (!r.ok) throw new Error("feed " + r.status);
+        const d = await r.json();
+        if (stop) return;
+        if (d.entitled) {
+          setSession(d.session || null);
+          if (d.segments && d.segments.length) { cursor.current.seq = d.segments[d.segments.length - 1].seq; setSegs((p) => [...p, ...d.segments].slice(-400)); }
+          if (d.insights && d.insights.length) { cursor.current.id = d.insights[d.insights.length - 1].id; setIns((p) => [...p, ...d.insights]); }
+        }
+        setErr(false);
+      } catch (e) { if (!stop) setErr(true); }
+      if (!stop && live) timer = setTimeout(poll, 3000);
+    };
+    poll();
+    return () => { stop = true; clearTimeout(timer); };
+  }, [meeting.id, meeting.real, entitled, live]);
+  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [segs.length]);
+  const vote = async (item, feedback) => {
+    setIns((p) => p.map((x) => (x.id === item.id ? { ...x, feedback } : x)));
+    try { await fetch("/api/live/feed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ insightId: item.id, feedback }) }); } catch (e) { /* best-effort */ }
+  };
+  if (!meeting.real) return null;
+  if (!entitled) return live ? <LiveCoachLocked /> : null;
+  if (!live && !session && !ins.length) return null;
+  const clock = (iso) => { try { return new Date(iso).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } };
+  return (
+    <section aria-label={tr("liveCoachTitle")} className="mb-5 overflow-hidden rounded-2xl border border-violet-200 bg-white shadow-sm">
+      <div className="flex items-center gap-2 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-white px-4 py-3">
+        {live
+          ? <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" /></span>
+          : <Sparkles size={15} className="text-violet-500" />}
+        <h3 className="text-sm font-bold text-slate-900">{tr("liveCoachTitle")}</h3>
+        <span className="rounded-full bg-violet-600/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700">{tr("premium")}</span>
+        <span className="ml-auto text-[11px] text-slate-400">{live ? tr("liveCoachOnlyYou") : tr("liveCoachEnded")}</span>
+      </div>
+      {session && session.summary ? (
+        <div className="border-b border-slate-100 px-4 py-3 text-[13px] leading-relaxed text-slate-600"><span className="font-semibold text-slate-800">{tr("liveCoachSummary")}: </span>{session.summary}</div>
+      ) : null}
+      <div className="grid md:grid-cols-5">
+        <div className="max-h-[440px] space-y-2 overflow-y-auto p-3 md:col-span-3 md:border-r md:border-slate-100" aria-live="polite">
+          {ins.length === 0 ? (
+            <p className="px-4 py-8 text-center text-[13px] text-slate-400">{live ? tr("liveCoachListening") : tr("liveCoachNone")}</p>
+          ) : [...ins].reverse().map((i) => {
+            const k = LIVE_KIND[i.kind] || LIVE_KIND.coaching, K = k.icon;
+            return (
+              <div key={i.id} className={"rounded-xl border p-3 " + (i.priority === 1 ? "border-rose-200 bg-rose-50/60" : "border-slate-200 bg-white")}>
+                <div className="flex items-center gap-2">
+                  <span className={"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold " + k.cls}><K size={11} /> {tr(k.label)}</span>
+                  {i.source === "deep" && <span className="text-[10.5px] text-slate-400">{tr("liveCoachDeep")}</span>}
+                  <span className="ml-auto text-[10.5px] text-slate-400">{clock(i.created_at)}</span>
+                </div>
+                <div className="mt-1.5 text-[13.5px] font-semibold text-slate-900">{i.title}</div>
+                {i.body && <p className="mt-0.5 text-[12.5px] leading-relaxed text-slate-600">{i.body}</p>}
+                {i.quote && <p className="mt-1.5 border-l-2 border-slate-200 pl-2 text-[11.5px] italic text-slate-400">"{i.quote}"</p>}
+                <div className="mt-2 flex gap-1">
+                  <button type="button" aria-label={tr("liveCoachUseful")} title={tr("liveCoachUseful")} onClick={() => vote(i, "up")} className={"rounded-md p-1.5 transition " + (i.feedback === "up" ? "bg-emerald-100 text-emerald-700" : "text-slate-400 hover:bg-slate-100")}><ThumbsUp size={13} /></button>
+                  <button type="button" aria-label={tr("liveCoachNotUseful")} title={tr("liveCoachNotUseful")} onClick={() => vote(i, "down")} className={"rounded-md p-1.5 transition " + (i.feedback === "down" ? "bg-rose-100 text-rose-700" : "text-slate-400 hover:bg-slate-100")}><ThumbsDown size={13} /></button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div ref={scroller} className="max-h-[440px] overflow-y-auto border-t border-slate-100 p-3 text-[12.5px] leading-relaxed md:col-span-2 md:border-t-0">
+          {segs.length === 0
+            ? <p className="py-8 text-center text-slate-400">{tr("liveCoachWaitingTranscript")}</p>
+            : segs.map((g) => <p key={g.seq} className="mb-1.5"><span className="font-semibold text-slate-700">{g.speaker || tr("liveSpeaker")}: </span><span className="text-slate-600">{g.text}</span></p>)}
+        </div>
+      </div>
+      {err && <p className="px-4 pb-2 text-[11px] text-amber-600">{tr("liveCoachReconnecting")}</p>}
+    </section>
+  );
+}
+
 function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shared, onRename, onDelete, role, shareTok, user }) {
   // Capability matrix (Read.ai parity): Owner (not shared) = all; Editor token = edit+share+manage; Viewer = read-only.
   const canEdit = !shared || role === "Editor";
@@ -6366,6 +6517,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
       )}
 
       <div className="mx-auto max-w-5xl px-6 py-5">
+        {!shared && <LiveCoachPanel meeting={meeting} user={user} />}
         {meeting.video ? (
           <div className="mb-5">
             <MeetingVideo videoRef={videoRef} src={meeting.video} coverAt={meeting.coverAt} markers={markers} turns={meeting.transcript} subtitles={meeting.subtitles} meetingId={meeting.id} shareTok={shared ? shareTok : null} coverDone={!!meeting.cover_url} coverUrl={meeting.cover_url || null} durationMin={meeting.durationMin} dubs={meeting.dubs} nameMap={fullNameMap} speakerTimeline={(meeting.coaching && meeting.coaching.speakerTimeline) || []} />
