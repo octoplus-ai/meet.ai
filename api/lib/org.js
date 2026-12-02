@@ -7,7 +7,7 @@ const enc = encodeURIComponent;
 export const ORG_LIMITS = { name: 80, botName: 60, logoBytes: 256 * 1024, domains: 10, admins: 20 };
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Never select logo_data unless serving the logo.
-export const ORG_FIELDS = "id,name,bot_name,logo_version,domains,admin_emails,setup_done";
+export const ORG_FIELDS = "id,name,bot_name,logo_version,domains,admin_emails,setup_done,member_plan";
 
 export function cleanText(v, max) {
   return String(v ?? "").replace(/[\u0000-\u001F\u007F<>]/g, "").replace(/[–—]/g, "-").replace(/\s+/g, " ").trim().slice(0, max);
@@ -80,7 +80,8 @@ export async function resolveOrg(sb, user) {
   const org = (await sb(`organizations?domains=cs.${enc("{" + domain + "}")}&select=${ORG_FIELDS}&order=created_at.asc&limit=1`))?.[0];
   if (!org) return null;
   const role = roleFor(org, user.email);
-  const patch = { org_id: org.id, org_role: role, ...(org.setup_done && org.bot_name ? { notetaker_name: org.bot_name } : {}) };
+  // The company's plan (organizations.member_plan) comes with the seat.
+  const patch = { org_id: org.id, org_role: role, ...(org.setup_done && org.bot_name ? { notetaker_name: org.bot_name } : {}), ...(org.member_plan ? { plan: org.member_plan } : {}) };
   // Only attach users not already in another org (guards a concurrent attach).
   await sb(`app_users?id=eq.${enc(user.id)}&org_id=is.null`, { method: "PATCH", body: patch });
   return { org, role };

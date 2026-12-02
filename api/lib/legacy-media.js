@@ -17,9 +17,13 @@ export function legacyMediaKey(meeting, kind, { env = process.env } = {}) {
   if (!available(meeting) || !ID.test(meeting.id || '') || !ID.test(meeting.user_id || '') || !['recording', 'cover'].includes(kind)) return null;
   const ref = kind === 'recording' ? meeting.recording_url : meeting.cover_url;
   if (typeof ref !== 'string') return null;
-  const expected = kind === 'recording'
-    ? [`recordings/${meeting.user_id}/${meeting.id}.mp4`, `recordings/${meeting.user_id}/${meeting.id}.webm`]
-    : [`recordings/${meeting.user_id}/${meeting.id}-cover.jpg`];
+  // A colleague's copy of a shared company notetaker meeting plays the video its bot recorded
+  // (stage_info.orgSource is written only by the server when the copy is made).
+  const src = meeting.stage_info?.orgSource;
+  const owners = [[meeting.user_id, meeting.id], ...(ID.test(src?.userId || '') && ID.test(src?.meetingId || '') ? [[src.userId, src.meetingId]] : [])];
+  const expected = owners.flatMap(([user, id]) => kind === 'recording'
+    ? [`recordings/${user}/${id}.mp4`, `recordings/${user}/${id}.webm`]
+    : [`recordings/${user}/${id}-cover.jpg`]);
   let url;
   try { url = new URL(ref); } catch { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;

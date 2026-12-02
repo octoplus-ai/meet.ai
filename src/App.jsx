@@ -233,6 +233,11 @@ const EXTRA = {
     orgSave: "Save", orgAdminTitle: "Company accounts", orgAdminDesc: "Create a white-labeled OctoMeet for a client. Everyone who signs in with the company's email domain joins it; the admins name the assistant and upload the logo on first login.",
     orgName: "Company name", orgDomains: "Email domains", orgDomainsHint: "e.g. acme.com (comma separated)", orgAdmins: "Admin emails", orgAdminsHint: "comma separated",
     orgCreate: "Create company", orgCreated: "Company created", orgNone: "No companies yet.", orgSetupPending: "Setup pending", orgSetupDone: "Ready", orgPoweredBy: "powered by OctoMeet",
+    orgUsageTitle: "Recording hours this month", orgUsageOf: "{used} of {pool} h used", orgUsageMeetings: "{n} meetings recorded. A meeting with several colleagues counts once.",
+    orgUsageOverAllow: "Past the pool, meetings keep recording and extra hours are added in blocks of 100 h.", orgUsageOverBlock: "Past the pool, new meetings are not recorded until next month.",
+    orgUsageRenews: "The pool renews on the 1st of each month.", orgTerms: "Contract terms", orgEditTerms: "Edit terms", orgNoPool: "No hour pool",
+    orgHoursPool: "Hours per month (pool)", orgExtraHours: "Extra hours this month", orgOverage: "Past the pool", orgOverageAllow: "Keep recording, bill extra blocks", orgOverageBlock: "Stop recording",
+    orgMemberPlan: "Members' plan", orgMemberPlanNone: "Don't change", orgTermsSave: "Save terms", orgTermsSaved: "Terms saved",
   },
   es: {
     audioTranslation: "Traducción de audio", translatingAudio: "Traduciendo el audio a", dubKeepsVoices: "Voces con IA, mantiene cada orador", original: "Original",
@@ -365,6 +370,11 @@ const EXTRA = {
     orgSave: "Guardar", orgAdminTitle: "Cuentas de empresa", orgAdminDesc: "Creá un OctoMeet con la marca de un cliente. Todos los que entren con el dominio de email de la empresa quedan adentro; los admins eligen el nombre del asistente y suben el logo la primera vez que entran.",
     orgName: "Nombre de la empresa", orgDomains: "Dominios de email", orgDomainsHint: "ej. acme.com (separados por coma)", orgAdmins: "Emails de los admins", orgAdminsHint: "separados por coma",
     orgCreate: "Crear empresa", orgCreated: "Empresa creada", orgNone: "Todavía no hay empresas.", orgSetupPending: "Falta configurar", orgSetupDone: "Lista", orgPoweredBy: "con tecnología de OctoMeet",
+    orgUsageTitle: "Horas de grabación de este mes", orgUsageOf: "{used} de {pool} h usadas", orgUsageMeetings: "{n} reuniones grabadas. Una reunión con varias personas de la empresa cuenta una sola vez.",
+    orgUsageOverAllow: "Si se supera la bolsa, las reuniones se siguen grabando y se suman horas adicionales en bloques de 100 h.", orgUsageOverBlock: "Si se supera la bolsa, las nuevas reuniones no se graban hasta el mes que viene.",
+    orgUsageRenews: "La bolsa se renueva el día 1 de cada mes.", orgTerms: "Condiciones del contrato", orgEditTerms: "Editar condiciones", orgNoPool: "Sin bolsa de horas",
+    orgHoursPool: "Horas por mes (bolsa)", orgExtraHours: "Horas adicionales este mes", orgOverage: "Al superar la bolsa", orgOverageAllow: "Seguir grabando y facturar bloques extra", orgOverageBlock: "Dejar de grabar",
+    orgMemberPlan: "Plan de los miembros", orgMemberPlanNone: "No cambiar", orgTermsSave: "Guardar condiciones", orgTermsSaved: "Condiciones guardadas",
   },
 };
 // Merge order: base table, machine-generated languages (i18n-extra.js), then the
@@ -1721,9 +1731,34 @@ function OrgOnboarding({ org, onDone }) {
     </div>
   );
 }
+// Company admins: this month's recording hours against the company pool (none when no pool).
+const fmtHours = (h) => (Number(h) || 0).toLocaleString(LOC(), { maximumFractionDigits: 1 });
+function OrgUsageMeter({ usage }) {
+  if (!usage) return null;
+  const pct = Math.min(100, Math.max(0, usage.pct || 0));
+  const tone = usage.pct >= 100 ? "bg-rose-500" : usage.pct >= 80 ? "bg-amber-500" : "bg-violet-600";
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="text-sm font-semibold text-slate-800">{tr("orgUsageTitle")}</div>
+        <div className="text-sm font-semibold tabular-nums text-slate-900">{tf("orgUsageOf", { used: fmtHours(usage.usedHours), pool: fmtHours(usage.poolHours) })}</div>
+      </div>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label={tr("orgUsageTitle")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+        <div className={"h-full rounded-full " + tone} style={{ width: pct + "%" }} />
+      </div>
+      <p className="mt-3 text-[12px] leading-relaxed text-slate-500">{tf("orgUsageMeetings", { n: usage.meetings })} {usage.overagePolicy === "block" ? tr("orgUsageOverBlock") : tr("orgUsageOverAllow")} {tr("orgUsageRenews")}</p>
+    </div>
+  );
+}
 function OrgBrandingSettings({ org, onSaved }) {
   const d = useOrgBrandingDraft(org);
   const [busy, setBusy] = useState(false);
+  const [usage, setUsage] = useState(null);
+  useEffect(() => {
+    let on = true;
+    if (org.role === "admin") fetch("/api/org", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((x) => { if (on) setUsage(x.usage || null); }).catch(() => {});
+    return () => { on = false; };
+  }, [org.role]);
   const save = async () => {
     setBusy(true);
     try { const o = await saveOrg(d.patch(true)); toast(tr("orgSaved")); onSaved(o); } catch (e) { d.setErr(tr("orgSaveError")); }
@@ -1732,6 +1767,7 @@ function OrgBrandingSettings({ org, onSaved }) {
   return (
     <>
       <SecHead icon={Users} title={tr("orgBranding")} desc={tf("orgBrandingDesc", { org: org.name })} />
+      <OrgUsageMeter usage={usage} />
       <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
         <div>
           <label htmlFor="org-bot-name-s" className="text-sm font-semibold text-slate-800">{tr("orgStepName")}</label>
@@ -1745,8 +1781,56 @@ function OrgBrandingSettings({ org, onSaved }) {
   );
 }
 // Internal admins only: create and list company accounts.
+// Internal admins: a company's contract terms (hour pool, extra hours this month, overage, members' plan).
+function OrgTermsEditor({ org, onSaved }) {
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const [f, setF] = useState({
+    hoursPool: org.hours_pool ?? "", extraHours: org.extra_hours_month === thisMonth && org.extra_hours ? org.extra_hours : "",
+    overagePolicy: org.overage_policy || "allow", memberPlan: org.member_plan || "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const save = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch("/api/admin/orgs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        action: "terms", orgId: org.id, hoursPool: f.hoursPool === "" ? null : Number(f.hoursPool), extraHours: f.extraHours === "" ? 0 : Number(f.extraHours),
+        overagePolicy: f.overagePolicy, memberPlan: f.memberPlan || null,
+      }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "error");
+      toast(tr("orgTermsSaved")); onSaved();
+    } catch (e) { setErr(e.message); setBusy(false); }
+  };
+  const id = (k) => `org-${org.id}-${k}`;
+  const box = "mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-violet-400";
+  return (
+    <div className="mt-3 rounded-lg bg-slate-50 p-4">
+      <div className="mb-3 text-[13px] font-semibold text-slate-700">{tr("orgTerms")}</div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label htmlFor={id("pool")} className="block text-[12px] font-semibold text-slate-600">{tr("orgHoursPool")}
+          <input id={id("pool")} type="number" min="1" step="1" inputMode="numeric" value={f.hoursPool} onChange={set("hoursPool")} placeholder="1200" className={box} /></label>
+        <label htmlFor={id("extra")} className="block text-[12px] font-semibold text-slate-600">{tr("orgExtraHours")}
+          <input id={id("extra")} type="number" min="0" step="100" inputMode="numeric" value={f.extraHours} onChange={set("extraHours")} placeholder="0" className={box} /></label>
+        <label htmlFor={id("over")} className="block text-[12px] font-semibold text-slate-600">{tr("orgOverage")}
+          <select id={id("over")} value={f.overagePolicy} onChange={set("overagePolicy")} className={box}>
+            <option value="allow">{tr("orgOverageAllow")}</option><option value="block">{tr("orgOverageBlock")}</option>
+          </select></label>
+        <label htmlFor={id("plan")} className="block text-[12px] font-semibold text-slate-600">{tr("orgMemberPlan")}
+          <select id={id("plan")} value={f.memberPlan} onChange={set("memberPlan")} className={box}>
+            <option value="">{tr("orgMemberPlanNone")}</option>
+            {["starter", "pro", "business", "enterprise"].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}
+          </select></label>
+      </div>
+      {err && <p className="mt-2 text-[12px] text-rose-600">{err}</p>}
+      <div className="mt-3 flex justify-end"><button type="button" disabled={busy} onClick={save} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? <Loader2 size={14} className="mr-1 inline animate-spin" /> : null}{tr("orgTermsSave")}</button></div>
+    </div>
+  );
+}
 function OrgAdminPanel() {
   const [orgs, setOrgs] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ name: "", domains: "", adminEmails: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -1780,10 +1864,18 @@ function OrgAdminPanel() {
         {orgs === null ? <p className="p-4 text-[13px] text-slate-400"><Loader2 size={14} className="mr-1 inline animate-spin" /></p>
           : !orgs.length ? <p className="p-4 text-[13px] text-slate-400">{tr("orgNone")}</p>
           : orgs.map((o) => (
-            <div key={o.id} className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
-              <BrandMark org={{ id: o.id, name: o.name, logoVersion: o.logo_version }} size={28} />
-              <div className="min-w-0 flex-1"><div className="text-sm font-semibold text-slate-800">{o.name}</div><div className="truncate text-[12px] text-slate-400">{(o.domains || []).join(", ")} · {o.bot_name || "-"}</div></div>
-              <span className={"rounded-full px-2 py-0.5 text-[11px] font-semibold " + (o.setup_done ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800")}>{o.setup_done ? tr("orgSetupDone") : tr("orgSetupPending")}</span>
+            <div key={o.id} className="border-b border-slate-100 px-4 py-3 last:border-0">
+              <div className="flex items-center gap-3">
+                <BrandMark org={{ id: o.id, name: o.name, logoVersion: o.logo_version }} size={28} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-slate-800">{o.name}</div>
+                  <div className="truncate text-[12px] text-slate-400">{(o.domains || []).join(", ")} · {o.bot_name || "-"}</div>
+                  <div className="text-[12px] tabular-nums text-slate-500">{o.usage ? `${tf("orgUsageOf", { used: fmtHours(o.usage.usedHours), pool: fmtHours(o.usage.poolHours) })} · ${o.usage.pct}%` : tr("orgNoPool")}</div>
+                </div>
+                <span className={"rounded-full px-2 py-0.5 text-[11px] font-semibold " + (o.setup_done ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800")}>{o.setup_done ? tr("orgSetupDone") : tr("orgSetupPending")}</span>
+                <button type="button" onClick={() => setEditing(editing === o.id ? null : o.id)} aria-expanded={editing === o.id} className="rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-violet-700 hover:bg-violet-50">{tr("orgEditTerms")}</button>
+              </div>
+              {editing === o.id && <OrgTermsEditor org={o} onSaved={() => { setEditing(null); load(); }} />}
             </div>
           ))}
       </div>

@@ -1,3 +1,4 @@
+import { orgStubs } from "./helpers/org-stubs.mjs";
 // Real handlers with database, calendar and scheduler boundaries held in memory.
 // No browser, Google request, meeting or orchestrator is used by this suite.
 import test from 'node:test';
@@ -34,7 +35,7 @@ const invite = (id, meetingUrl, extra = {}) => ({
 
 function fixture({ events = [event()], rows = [], autoJoin = true, env = {}, scheduleResult = { ok: true }, calendarItems, zoomRoute = { mode: 'browser' } } = {}) {
   const stored = rows.map(item => ({ ...item })), queries = [], mutations = [], schedules = [], http = [], errors = [], nativeDisables = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ ...orgStubs,
     Date, URL, URLSearchParams, encodeURIComponent, parseMeetingUrl, enabledPlatforms, extractMeetingUrl,
     process: { env: { BOT_ORCHESTRATOR_URL: 'https://orchestrator.example.test', BOT_ENABLED_PLATFORMS: 'google_meet,zoom,teams', ...env } },
     console: { error: (...args) => errors.push(args), warn() {}, log() {} },

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { orgStubs } from "./helpers/org-stubs.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -12,7 +13,7 @@ async function run({ body = payload, status = "processing", failAI = false, prio
   const meeting = { id: "m", user_id: "u", status, stage_info: prior ? { presenterMedia: prior } : {}, ...meetingFields };
   let report = prior ? { coaching: { ...prior, strengths: ["Existing"] } } : null;
   let aiCalls = 0, writes = 0;
-  const context = vm.createContext({ Date, encodeURIComponent, console: { error() {}, log() {} },
+  const context = vm.createContext({ ...orgStubs, Date, encodeURIComponent, console: { error() {}, log() {} },
     process: { env: { BOT_INGEST_SECRET: "mock" } }, cameraMetadata, preserveCameraMetadata, partialCaptureSummary, captureWindow, ANALYSIS_VERSION: 13,
     sanitizeSpeakerMap: () => ({}), notifyParticipants: async () => {},
     refreshTitleFromCalendar: async (m) => m.title || null, // no calendar link in these fixtures

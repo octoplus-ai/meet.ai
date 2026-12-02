@@ -1,3 +1,4 @@
+import { orgStubs } from "./helpers/org-stubs.mjs";
 // Real calendar/scheduling handlers with DB and HTTP boundaries in memory.
 // These tests never connect to Google, a meeting provider, or an orchestrator.
 import test from 'node:test';
@@ -29,7 +30,7 @@ const invite = (id, platform, responseStatus = 'accepted', extra = {}) => ({
 
 function calendar(pages, { ui = false } = {}) {
   const calls = [];
-  const context = vm.createContext({ Date, URL, URLSearchParams, encodeURIComponent, extractMeetingUrl, parseMeetingUrl, enabledPlatforms,
+  const context = vm.createContext({ ...orgStubs, Date, URL, URLSearchParams, encodeURIComponent, extractMeetingUrl, parseMeetingUrl, enabledPlatforms,
     resolveZoomCaptureRoute: async () => ({ mode: 'browser' }),
     process: { env: { BOT_ENABLED_PLATFORMS: 'google_meet,zoom,teams', BOT_ORCHESTRATOR_URL: 'https://orchestrator.example.test' } },
     parseCookies: () => ({ om_session: 'fixture-session' }),
@@ -53,7 +54,7 @@ function scheduler(events, prior = [], { truncated = false, error, fetchedAt = n
     constructor(...args) { super(...(args.length ? args : [clock()])); }
     static now() { return clock(); }
   }
-  const context = vm.createContext({ Date: FixtureDate, URL, encodeURIComponent, parseMeetingUrl, enabledPlatforms, meetingLimitMinutes, AbortSignal, httpsServiceOrigin,
+  const context = vm.createContext({ ...orgStubs, Date: FixtureDate, URL, encodeURIComponent, parseMeetingUrl, enabledPlatforms, meetingLimitMinutes, AbortSignal, httpsServiceOrigin,
     process: { env: { BOT_ORCHESTRATOR_URL: 'https://orchestrator.example.test', BOT_ENABLED_PLATFORMS: 'google_meet,zoom,teams' } },
     recordingGate: async () => ({ allow: true, maxMeetingMin: 120 }),
     resolveZoomCaptureRoute: async () => ({ mode: 'browser' }),
@@ -159,7 +160,7 @@ test('hosted events retain the same start, end and capture cap as invited events
 
 test('creating a calendar meeting forwards its returned end time to the own-bot scheduler', async () => {
   let scheduled;
-  const context = vm.createContext({ Date, encodeURIComponent, crypto: { randomUUID: () => 'fixture-id' },
+  const context = vm.createContext({ ...orgStubs, Date, encodeURIComponent, crypto: { randomUUID: () => 'fixture-id' },
     parseCookies: () => ({ om_session: 'fixture-session' }),
     sb: async query => query.startsWith('sessions?') ? [{ user_id: 'member' }] : [{ auto_join: true }],
     getValidToken: async () => 'fixture-token',
@@ -306,7 +307,7 @@ test('an invited meeting disabled manually stays disabled during automatic sweep
 
 async function armAll({ session = true, autoJoin = true, backend = true } = {}) {
   const calls = [], queries = [];
-  const context = vm.createContext({ Date, encodeURIComponent,
+  const context = vm.createContext({ ...orgStubs, Date, encodeURIComponent,
     process: { env: { BOT_ORCHESTRATOR_URL: backend ? 'https://orchestrator.example.test' : undefined } },
     parseCookies: () => session ? { om_session: 'fixture-session' } : {},
     sb: async query => { queries.push(query); return query.startsWith('sessions?') ? (session ? [{ user_id: 'member' }] : []) : [{ auto_join: autoJoin, recall_calendar_id: 'old-recall-calendar', notetaker_name: 'Member bot' }]; },
@@ -334,7 +335,7 @@ test('arm-all rejects missing sessions and missing backend, and honors the membe
 
 test('autonomous sweep includes default-on members and legacy calendar members while excluding explicit opt-outs', async () => {
   const armed = [], watched = [], queries = [], cleanups = [];
-  const context = vm.createContext({ Date, URL,
+  const context = vm.createContext({ ...orgStubs, Date, URL,
     process: { env: { BOT_ORCHESTRATOR_URL: 'https://orchestrator.example.test', CRON_SECRET: 'fixture-cron' } },
     sb: async query => { queries.push(query); return [
       { id: 'enabled', auto_join: true }, { id: 'default', auto_join: null, recall_calendar_id: 'old-calendar' }, { id: 'off', auto_join: false },

@@ -8,6 +8,7 @@ import { listUpcomingEvents } from "./lib/google.js";
 import { scheduleBot } from "./lib/schedule.js";
 import { ensureShareToken } from "./lib/share.js";
 import { stopOrchestratorJob } from "./lib/orch.js";
+import { handOffFollowers } from "./lib/org-meetings.js";
 import { parseMeetingUrl, enabledPlatforms } from "../shared/meeting-platform.js";
 import { resolveZoomCaptureRoute, expireRtmsIntents } from './lib/zoom-routing.js';
 import { disableRtmsMeeting } from './lib/zoom-rtms.js';
@@ -132,6 +133,8 @@ export default async function handler(req, res) {
           const updated = await sb(`meetings?id=eq.${m.id}&user_id=eq.${uid}&status=eq.${m.status}`, { method: "PATCH", prefer: 'return=representation', body: { status: "skipped", status_synced_at: new Date().toISOString() } });
           if (!updated?.length) return res.status(409).json({ error: 'meeting_state_changed' });
           await stopOrchestratorJob(m.id);
+          // Colleagues in the same meeting keep their company notetaker: the oldest follower takes it over.
+          await handOffFollowers(m.id).catch(() => null);
         }
         return res.status(200).json({ ok: true, enabled: false });
       }

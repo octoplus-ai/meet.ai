@@ -18,8 +18,13 @@ const arr = (x) => (Array.isArray(x) ? x : []);
 export { recapCoverUrl } from './notifications.js';
 export async function notifyParticipants(meeting, ai, rep) {
   const result = await notifyMeetingParticipants(meeting);
-  // Post-meeting: replace the "will join" note in the Google Calendar event with the report (score,
-  // length, link). Runs for every capture path (in-house bot, uploads, Zoom) once the report exists.
+  await annotateReportReady(meeting, rep);
+  return result;
+}
+// Post-meeting: replace the "will join" note in the Google Calendar event with the report (score,
+// length, link). Runs for every capture path (in-house bot, uploads, Zoom) once the report exists,
+// and for colleagues who received a copy of a shared company notetaker's report.
+export async function annotateReportReady(meeting, rep) {
   if (rep && meeting && meeting.calendar_event_id && meeting.user_id) {
     try {
       const row = (await sb(`meetings?id=eq.${encodeURIComponent(meeting.id)}&select=share_token,duration_min,participants`))?.[0] || {};
@@ -30,7 +35,6 @@ export async function notifyParticipants(meeting, ai, rep) {
       });
     } catch (e) { /* best-effort: the calendar note never blocks delivery */ }
   }
-  return result;
 }
 // Bump this whenever analyzeTranscript's prompt/output shape improves. Existing reports
 // with a lower report_version are re-analyzed automatically (from their STORED transcript,
@@ -159,16 +163,13 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
   // email to echo into the summary; the transcript's real names still win via speakerMap.
   const cleanNames = (participantNames || []).map((n) => { const s = String(n || "").trim(); if (!s) return ""; return s.includes("@") ? s.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : s; }).filter(Boolean);
   const known = cleanNames.length ? `Known participants: ${cleanNames.join(", ")}.\n\n` : "";
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
+  const signal = AbortSignal.timeout(Math.max(1, Math.min(180000, Number(timeoutMs) || 180000)));
+  const ask = (modelParams) => fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
-    signal: AbortSignal.timeout(Math.max(1, Math.min(180000, Number(timeoutMs) || 180000))),
+    signal,
     headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model: "claude-sonnet-4-6",
-      // Real meetings produce a large JSON report (topics, action items, chapters,
-      // timestamped highlights, coaching…). 2500 truncated it mid-JSON → parse failure →
-      // empty report. 8000 leaves ample headroom.
-      max_tokens: 8000,
+      ...modelParams,
       // The analysis system prompt is large and identical on every meeting AND every
       // batched re-analysis. Caching it makes the prefill ~90% cheaper and faster on
       // consecutive calls within the cache window. reprocess-stale loops span several
@@ -180,6 +181,18 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
       messages: [{ role: "user", content: `Title: ${title}\n\n${known}Transcript:\n${(text || "(no speech captured)").slice(0, 600000)}` }],
     }),
   });
+  // Sonnet 5.5: cheaper per token than Sonnet 4.6 ($2/$10 vs $3/$15). Its tokenizer counts ~30% more
+  // tokens for the same text, so max_tokens grows with it. Thinking off, as on Sonnet 4.6
+  // ("between_tools" is this model's no-thinking mode; "disabled" is rejected).
+  // Real meetings produce a large JSON report (topics, action items, chapters, timestamped highlights,
+  // coaching). 2500 truncated it mid-JSON -> parse failure -> empty report; 8000 Sonnet 4.6 tokens
+  // left ample headroom, and 11000 is the same on 5.5.
+  let r = await ask({ model: "claude-sonnet-5-5", thinking: { type: "between_tools" }, max_tokens: 11000 });
+  // A request the new model rejects must never cost a report: retry once on the proven Sonnet 4.6 setup.
+  if (r.status === 400 || r.status === 404) {
+    console.warn("analyzeTranscript: claude-sonnet-5-5 rejected the request (" + r.status + "); using claude-sonnet-4-6");
+    r = await ask({ model: "claude-sonnet-4-6", max_tokens: 8000 });
+  }
   if (!r.ok) throw Object.assign(new Error('ANALYSIS_PROVIDER_UNAVAILABLE'), { code: 'ANALYSIS_PROVIDER_UNAVAILABLE', status: r.status });
   const d = await r.json();
   if (d && d.stop_reason === "max_tokens") console.warn("analyzeTranscript: response hit max_tokens — JSON may be truncated");

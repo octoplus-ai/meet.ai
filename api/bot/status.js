@@ -2,6 +2,7 @@
 // so the UI shows "recording live", "processing", etc. Preserve finished and deliberately skipped meetings.
 // POST { secret, meetingId?|botId?, status, error? }  status: joining|in_call|recording|processing|error
 import { sb } from "../lib/supa.js";
+import { mirrorFollowers } from "../lib/org-meetings.js";
 
 const enc = encodeURIComponent;
 const ALLOWED = ["scheduled", "joining", "in_call", "recording", "processing", "error"];
@@ -36,6 +37,8 @@ export default async function handler(req, res) {
       method: "PATCH", body: patch, prefer: "return=representation",
     });
     if (!updated?.length) return res.status(200).json({ ok: true, skipped: "meeting no longer accepts status updates" });
+    // Colleagues following this bot (one notetaker per company) see the same live state.
+    try { await mirrorFollowers(m.id, patch); } catch { /* best-effort: delivery copies the final state */ }
     res.status(200).json({ ok: true, status });
   } catch (e) {
     res.status(500).json({ error: String(e.message || e) });

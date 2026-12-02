@@ -5,6 +5,7 @@
 // cheaper than blocking a paying customer mid-meeting.
 import { sb } from "./supa.js";
 import { effectivePlanForUser } from "./internal-plan.js";
+import { orgPoolState } from "./org-usage.js";
 
 const enc = encodeURIComponent;
 const INF = Infinity;
@@ -57,6 +58,14 @@ export async function recordingGate(userId) {
   const plan = await getPlan(userId);
   if (!plan) return { maxMeetingMin: 240, allow: true }; // lookup failed -> permissive, never block
   const lim = PLANS[plan];
+  // A company with an hour pool replaces the per-user budget: past the pool, overage_policy "allow"
+  // keeps recording (billed in extra blocks), "block" stops new recordings until next month.
+  let pool = null;
+  try { pool = await orgPoolState(userId); } catch (e) { pool = null; }
+  if (pool) {
+    const allow = pool.usedMin < pool.capMin || pool.org.overage_policy !== "block";
+    return { maxMeetingMin: lim.maxMeetingMin, allow, plan, pooled: true, usedMin: pool.usedMin, capMin: pool.capMin, reason: allow ? undefined : "company recording pool used up" };
+  }
   if (lim.recordHoursMonth === INF) return { maxMeetingMin: lim.maxMeetingMin, allow: true, plan };
   const usedMin = await recordedMinutesThisMonth(userId);
   const allow = usedMin < lim.recordHoursMonth * 60;

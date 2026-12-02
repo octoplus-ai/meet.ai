@@ -1,3 +1,4 @@
+import { orgStubs } from "./helpers/org-stubs.mjs";
 // Exercise the real status and event-toggle handlers against an in-memory REST boundary.
 // No production database, orchestrator or calendar requests are made.
 import test from 'node:test';
@@ -43,7 +44,7 @@ function fixture({ rows = [meeting()], beforePatch, onStop } = {}) {
     return selected.map(row => ({ ...row }));
   };
   const invoke = async (name, req) => {
-    const context = vm.createContext({
+    const context = vm.createContext({ ...orgStubs,
       Date, URL, encodeURIComponent, parseMeetingUrl, enabledPlatforms, sb,
       process: { env: { BOT_INGEST_SECRET: 'fixture-secret', BOT_ORCHESTRATOR_URL: 'https://orchestrator.example.test', BOT_ENABLED_PLATFORMS: 'google_meet,zoom,teams' } },
       console: { error() {} }, parseCookies: () => ({ om_session: 'fixture-session' }),

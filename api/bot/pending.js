@@ -38,7 +38,8 @@ export default async function handler(req, res) {
     // platforms, and composite codes such as "MEETING_DENIED POLICY_BLOCKED", keep the terminal behaviour above.
     const MEET_REFUSAL_ERR = /^(POLICY_BLOCKED|REDIRECTED_AWAY|JOIN_REQUEST_NOT_REGISTERED)$/i;
     const raw = await sb(
-      `meetings?capture_mode=eq.inhouse_bot&status=in.(scheduled,joining,error)&start_time=gte.${encodeURIComponent(from)}&start_time=lte.${encodeURIComponent(to)}` +
+      // org_primary_id set = a colleague's bot covers this meeting (one notetaker per company): never arm it.
+      `meetings?capture_mode=eq.inhouse_bot&org_primary_id=is.null&status=in.(scheduled,joining,error)&start_time=gte.${encodeURIComponent(from)}&start_time=lte.${encodeURIComponent(to)}` +
       `&select=id,user_id,meeting_url,start_time,end_time,title,bot_id,status,status_synced_at,error&order=start_time.asc&limit=100`
     );
     const inWindow = (r) => {

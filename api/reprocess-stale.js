@@ -9,6 +9,9 @@ import { zoomRequestOrigin } from './lib/zoom-security.js';
 
 export const config = { maxDuration: 300 };
 const LEASE_MS = 5 * 60000, RETRY_MS = 15 * 60000, MAX_ATTEMPTS = 3;
+// Cost cap: an ANALYSIS_VERSION bump re-analyzes only the last 30 days of meetings (each re-analysis
+// is a paid AI call); older reports keep the analysis they were made with.
+const RECENT_MS = 30 * 86400000;
 const enc = encodeURIComponent;
 const stageFilter = stage => stage == null ? 'stage_info=is.null' : `stage_info=eq.${enc(JSON.stringify(stage))}`;
 const reportOf = row => Array.isArray(row.reports) ? row.reports[0] : row.reports;
@@ -30,7 +33,7 @@ export function createReprocessHandler({ database = sb, analyze = reanalyzeStore
       if (!session?.length) return res.status(401).json({ error: 'not authenticated' });
       if (!process.env.ANTHROPIC_API_KEY) return res.status(200).json({ updated: 0, remaining: 0 });
       const uid = session[0].user_id;
-      const rows = await database(`meetings?user_id=eq.${enc(uid)}&status=eq.done&select=id,user_id,title,attendees,status,capture_mode,stage_info,reports(report_version,summary,transcript)&order=created_at.desc`);
+      const rows = await database(`meetings?user_id=eq.${enc(uid)}&status=eq.done&created_at=gte.${enc(new Date(now() - RECENT_MS).toISOString())}&select=id,user_id,title,attendees,status,capture_mode,stage_info,reports(report_version,summary,transcript)&order=created_at.desc`);
       const stale = rows.filter(row => {
         if (isRtmsDeleting(row)) return false;
         const report = reportOf(row);

@@ -7,6 +7,7 @@ import { sb } from "./lib/supa.js";
 import { currentUser } from "./lib/session.js";
 import { requireZoomMutation } from "./lib/zoom-security.js";
 import { resolveOrg, orgSummary, sanitizeBotName, parseLogo, syncMembersBotName, UUID_RE, ORG_FIELDS } from "./lib/org.js";
+import { ORG_POOL_FIELDS, poolStateForOrg, usageSummary } from "./lib/org-usage.js";
 
 const enc = encodeURIComponent;
 
@@ -29,7 +30,17 @@ export default async function handler(req, res) {
     if (!user) return res.status(401).json({ error: "not authenticated" });
     const found = await resolveOrg(sb, user);
 
-    if (req.method === "GET") return res.status(200).json({ org: found ? orgSummary(found.org, found.role) : null });
+    if (req.method === "GET") {
+      // Company admins also see this month's recording hours against the company pool.
+      let usage = null;
+      if (found?.role === "admin") {
+        try {
+          const org = (await sb(`organizations?id=eq.${enc(found.org.id)}&select=${ORG_POOL_FIELDS}`))?.[0];
+          usage = org ? usageSummary(await poolStateForOrg(org)) : null;
+        } catch { usage = null; }
+      }
+      return res.status(200).json({ org: found ? orgSummary(found.org, found.role) : null, usage });
+    }
     if (req.method !== "POST") return res.status(405).json({ error: "GET or POST" });
 
     requireZoomMutation(req); // same-origin JSON only

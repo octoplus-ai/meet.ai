@@ -3,7 +3,9 @@
 // the Recall path uses and write a full report - so the whole app works identically, at ~$0.20/h.
 // POST { secret, meetingId?|botId?, title?, meetingUrl?, durationMin?, recordingUrl?, turns:[{speaker,text,t}] }
 import { sb } from "../lib/supa.js";
-import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants } from "../lib/process.js";
+import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants, annotateReportReady } from "../lib/process.js";
+import { deliverToFollowers, mirrorFollowers } from "../lib/org-meetings.js";
+import { checkOrgUsageAlerts } from "../lib/org-usage.js";
 import { cameraMetadata, preserveCameraMetadata } from "../lib/speaker-media.js";
 import { partialCaptureSummary, captureWindow } from "../lib/capture-integrity.js";
 import { refreshTitleFromCalendar } from "../lib/calendar-title.js";
@@ -28,6 +30,8 @@ export default async function handler(req, res) {
     if (!meeting) return res.status(404).json({ error: "meeting not found" });
     if (meeting.status === "done") {
       await notifyParticipants(meeting);
+      // A retried delivery fills in any colleague whose copy failed the first time.
+      try { await deliverToFollowers(meeting.id, { annotate: annotateReportReady }); } catch { /* best-effort */ }
       return res.status(200).json({ ok: true, alreadyDone: true, meeting_id: meeting.id });
     }
     const uid = meeting.user_id;
@@ -69,6 +73,7 @@ export default async function handler(req, res) {
       if (body.coverUrl) p.cover_url = body.coverUrl;
       if (body.durationMin) p.duration_min = body.durationMin;
       await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: p });
+      try { await mirrorFollowers(meeting.id, p); } catch { /* best-effort */ }
       return res.status(200).json({ ok: false, skipped: "no transcript" });
     }
     // The calendar title may have been edited since the bot was armed (e.g. created "(no title)"
@@ -197,6 +202,11 @@ export default async function handler(req, res) {
     // default), owner only otherwise. Sender: the bot mailbox when connected. Idempotent
     // (notified_at claim) and best-effort - a mail failure never breaks delivery.
     await notifyParticipants({ ...meeting, ...patch, title, id: meeting.id }, ai, reportRow); // current calendar title in the recap
+
+    // One notetaker per company: colleagues who were in this meeting get their own copy of the report.
+    // Then count the hours against the company's monthly pool (alerts at 80% and 100%). Both best-effort.
+    try { await deliverToFollowers(meeting.id, { annotate: annotateReportReady }); } catch (e) { console.error("[org] delivery:", e?.code || e?.name || "error"); }
+    try { await checkOrgUsageAlerts(uid); } catch { /* never blocks delivery */ }
 
     res.status(200).json({ ok: true, meeting_id: meeting.id });
   } catch (e) {

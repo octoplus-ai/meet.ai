@@ -1,3 +1,4 @@
+import { orgStubs } from "./helpers/org-stubs.mjs";
 // Actual web handlers with in-memory DB/fetch boundaries. No credentials or real network.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -22,7 +23,7 @@ function scheduler(options = {}) {
   let row = options.prior ? { ...options.prior } : null;
   let beforePatch = options.beforePatch;
   const env = { BOT_ORCHESTRATOR_URL: "https://orchestrator.example.test/", APP_URL: "https://app.example.test", ...options.env };
-  const context = vm.createContext({ Date, URL, encodeURIComponent, parseMeetingUrl, enabledPlatforms, meetingLimitMinutes, httpsServiceOrigin,
+  const context = vm.createContext({ ...orgStubs, Date, URL, encodeURIComponent, parseMeetingUrl, enabledPlatforms, meetingLimitMinutes, httpsServiceOrigin,
     process: { env }, AbortSignal: options.AbortSignal || AbortSignal,
     resolveZoomCaptureRoute: async () => ({ mode: 'browser' }),
     recordingGate: async () => options.gate || { allow: true, maxMeetingMin: 120 },
@@ -320,7 +321,7 @@ const calendarItems = [
   { id: "phone-first", conferenceData: { entryPoints: [{ entryPointType: "phone", uri: "tel:+10000000000" }, { entryPointType: "video", uri: urls.teams }] } },
 ];
 test("auto-join calendar helper extracts all three platforms with the shared parser", async () => {
-  const context = vm.createContext({ Date, URLSearchParams, encodeURIComponent, extractMeetingUrl,
+  const context = vm.createContext({ ...orgStubs, Date, URLSearchParams, encodeURIComponent, extractMeetingUrl,
     sb: async () => [{ access_token: "synthetic", expiry: "2099-01-01" }],
     fetch: async (url) => { assert.ok(String(url).startsWith("https://www.googleapis.com/calendar/")); return { json: async () => ({ items: calendarItems }) }; },
   });
@@ -330,7 +331,7 @@ test("auto-join calendar helper extracts all three platforms with the shared par
   assert.ok(events.every((event) => event.meetingUrl));
 });
 test("calendar UI endpoint extracts the same links as auto-join, never a phone entry", async () => {
-  const context = vm.createContext({ Date, URLSearchParams, encodeURIComponent, extractMeetingUrl, parseMeetingUrl, enabledPlatforms,
+  const context = vm.createContext({ ...orgStubs, Date, URLSearchParams, encodeURIComponent, extractMeetingUrl, parseMeetingUrl, enabledPlatforms,
     resolveZoomCaptureRoute: async () => ({ mode: 'browser' }),
     process: { env: { BOT_ENABLED_PLATFORMS: "google_meet,zoom,teams", BOT_ORCHESTRATOR_URL: "https://orchestrator.example.test" } },
     parseCookies: () => ({ om_session: "synthetic" }),
@@ -345,7 +346,7 @@ test("calendar UI endpoint extracts the same links as auto-join, never a phone e
 });
 test("manual API preserves disabled/dispatch HTTP statuses and rejects malformed links", async () => {
   for (const result of [{ error: "platform_disabled", status: 409 }, { error: "bot_dispatch_failed", status: 400 }, { error: "bot_backend_unavailable", status: 503 }]) {
-    const context = vm.createContext({ Date, encodeURIComponent, parseMeetingUrl, parseCookies: () => ({ om_session: "synthetic" }),
+    const context = vm.createContext({ ...orgStubs, Date, encodeURIComponent, parseMeetingUrl, parseCookies: () => ({ om_session: "synthetic" }),
       sb: async () => [{ user_id: "u" }], scheduleBot: async (_uid, input) => { assert.equal(input.manualRetry, true); return result; },
     });
     vm.runInContext(source("../api/recall/start-bot.js"), context);
@@ -359,7 +360,7 @@ test("manual API preserves disabled/dispatch HTTP statuses and rejects malformed
 test("authenticated per-event enable explicitly opts into a manual retry", async () => {
   let scheduled;
   const start = new Date(Date.now() - 5 * 60000).toISOString();
-  const context = vm.createContext({ Date, URL, encodeURIComponent, parseMeetingUrl, enabledPlatforms,
+  const context = vm.createContext({ ...orgStubs, Date, URL, encodeURIComponent, parseMeetingUrl, enabledPlatforms,
     resolveZoomCaptureRoute: async () => ({ mode: 'browser' }),
     process: { env: { BOT_ORCHESTRATOR_URL: "https://orchestrator.example.test" } },
     parseCookies: () => ({ om_session: "synthetic" }),
@@ -376,7 +377,7 @@ test("frontend labels use the canonical parser and error copy never echoes serve
   const start = app.indexOf("function platformFromUrl("); const end = app.indexOf('// "mm:ss"', start);
   assert.ok(start > 0 && end > start);
   for (const CUR_LANG of ["en", "es"]) {
-    const context = vm.createContext({ platformLabel, CUR_LANG, zoomCaptureErrorMessage }); vm.runInContext(app.slice(start, end), context);
+    const context = vm.createContext({ ...orgStubs, platformLabel, CUR_LANG, zoomCaptureErrorMessage }); vm.runInContext(app.slice(start, end), context);
     assert.equal(context.platformFromUrl("https://evil.example/?next=https://zoom.us/j/123"), null);
     const copy = context.botStartError({ error: "platform_disabled", detail: "synthetic-code" });
     assert.ok(copy.length > 20); assert.ok(!copy.includes("synthetic-code"));

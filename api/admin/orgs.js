@@ -5,9 +5,11 @@ import { sb } from "../lib/supa.js";
 import { currentUser } from "../lib/session.js";
 import { isInternalAccount } from "../lib/internal-plan.js";
 import { requireZoomMutation } from "../lib/zoom-security.js";
-import { cleanText, normalizeDomains, normalizeEmails, roleFor, ORG_LIMITS } from "../lib/org.js";
+import { cleanText, normalizeDomains, normalizeEmails, roleFor, ORG_LIMITS, UUID_RE } from "../lib/org.js";
+import { ORG_POOL_FIELDS, poolStateForOrg, usageSummary, monthKey, prevMonthKey } from "../lib/org-usage.js";
 
 const enc = encodeURIComponent;
+const MEMBER_PLANS = new Set(["starter", "pro", "business", "enterprise"]);
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -17,12 +19,37 @@ export default async function handler(req, res) {
     if (!isInternalAccount(user)) return res.status(403).json({ error: "forbidden" });
 
     if (req.method === "GET") {
-      const orgs = await sb("organizations?select=id,name,bot_name,domains,admin_emails,setup_done,logo_version,created_at&order=created_at.desc&limit=200");
-      return res.status(200).json({ orgs: orgs || [] });
+      const orgs = (await sb(`organizations?select=bot_name,domains,setup_done,logo_version,created_at,${ORG_POOL_FIELDS}&order=created_at.desc&limit=200`)) || [];
+      // This month's hours against each company's pool (companies without a pool show none).
+      for (const o of orgs) {
+        try { o.usage = usageSummary(await poolStateForOrg(o)); } catch { o.usage = null; }
+        delete o.usage_alerts;
+      }
+      return res.status(200).json({ orgs });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "GET or POST" });
     requireZoomMutation(req);
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+
+    // Contract terms of an existing company: hour pool, extra hours for this month, what happens past
+    // the pool, and the plan every member gets (applied to current members now and to new ones on join).
+    if (body.action === "terms") {
+      if (!UUID_RE.test(String(body.orgId || ""))) return res.status(400).json({ error: "invalid_org" });
+      const int = (v, max) => (v === null || v === "" || v === undefined ? null : Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= max ? Number(v) : NaN);
+      const pool = int(body.hoursPool, 100000), extra = int(body.extraHours, 100000);
+      if (Number.isNaN(pool) || Number.isNaN(extra) || pool === 0) return res.status(400).json({ error: "invalid_hours" });
+      if (body.overagePolicy !== undefined && !["allow", "block"].includes(body.overagePolicy)) return res.status(400).json({ error: "invalid_policy" });
+      if (body.memberPlan !== undefined && body.memberPlan !== null && !MEMBER_PLANS.has(body.memberPlan)) return res.status(400).json({ error: "invalid_plan" });
+      const patch = { updated_at: new Date().toISOString(), hours_pool: pool, extra_hours: extra || 0, extra_hours_month: extra ? monthKey() : null };
+      if (body.overagePolicy !== undefined) patch.overage_policy = body.overagePolicy;
+      if (body.memberPlan !== undefined) patch.member_plan = body.memberPlan || null;
+      const org = (await sb(`organizations?id=eq.${enc(body.orgId)}&select=id,${ORG_POOL_FIELDS}`, { method: "PATCH", body: patch, prefer: "return=representation" }))?.[0];
+      if (!org) return res.status(404).json({ error: "not_found" });
+      // The first monthly report covers the first month with a pool, not the months before the contract.
+      if (pool) await sb(`organizations?id=eq.${enc(org.id)}&usage_report_month=is.null`, { method: "PATCH", body: { usage_report_month: prevMonthKey() } });
+      if (patch.member_plan) await sb(`app_users?org_id=eq.${enc(org.id)}`, { method: "PATCH", body: { plan: patch.member_plan } });
+      return res.status(200).json({ ok: true });
+    }
     const name = cleanText(body.name, ORG_LIMITS.name);
     const domains = normalizeDomains(body.domains);
     const adminEmails = normalizeEmails(body.adminEmails);

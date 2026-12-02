@@ -1,6 +1,7 @@
 {
   "crons": [
-    { "path": "/api/cron/auto-join", "schedule": "0 12 * * *" }
+    { "path": "/api/cron/auto-join", "schedule": "0 12 * * *" },
+    { "path": "/api/cron/org-usage", "schedule": "30 12 * * *" }
   ],
   "headers": [
     {

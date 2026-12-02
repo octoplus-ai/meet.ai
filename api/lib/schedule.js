@@ -9,6 +9,7 @@ import { parseMeetingUrl, enabledPlatforms, meetingLimitMinutes } from "../../sh
 import { resolveZoomCaptureRoute, scheduleRtmsMeeting, expireRtmsIntents } from './zoom-routing.js';
 import { disableRtmsMeeting } from './zoom-rtms.js';
 import { httpsServiceOrigin } from './service-url.js';
+import { findOrgPrimary, createFollower, convertToFollower, handOffFollowers } from './org-meetings.js';
 
 // Compatibility entry point for old calendar connections: do not create paid-provider bots.
 export async function syncRecallCalendar() {
@@ -88,7 +89,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
   if (calendarEventId) {
     // Dedup on the calendar event (one row per event, enforced by a DB unique index). Include ALL
     // statuses so a past errored meeting doesn't trigger a duplicate INSERT (23505) on every sweep.
-    const ex = await sb(`meetings?user_id=eq.${userId}&calendar_event_id=eq.${encodeURIComponent(calendarEventId)}&select=id,bot_id,status,start_time,end_time,status_synced_at,meeting_url,error,recording_url,title,calendar_title`);
+    const ex = await sb(`meetings?user_id=eq.${userId}&calendar_event_id=eq.${encodeURIComponent(calendarEventId)}&select=id,bot_id,status,start_time,end_time,status_synced_at,meeting_url,error,recording_url,title,calendar_title,org_primary_id`);
     if (ex && ex.length) {
       const m0 = ex[0];
       const evStart = joinDate;
@@ -126,7 +127,13 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
       if (!reusedEvent && typeof calendarTitle === "string") {
         try { m0.title = await applyCalendarTitle(m0, calendarTitle); } catch { /* keep arming */ }
       }
-      if (reusedEvent) {
+      // A colleague's bot covers this meeting: the follower row never arms its own bot. A follower that
+      // was skipped (declined) and is wanted again is dropped and re-follows (or arms) below.
+      const refollow = !!m0.org_primary_id && !reusedEvent && rearm && m0.status === "skipped";
+      if (m0.org_primary_id && !reusedEvent && !refollow) return { already: true, shared: true, meeting: m0 };
+      if (refollow) {
+        await sb(`meetings?id=eq.${encodeURIComponent(m0.id)}&status=eq.skipped`, { method: "DELETE" });
+      } else if (reusedEvent) {
         await sb(`meetings?id=eq.${m0.id}`, { method: "PATCH", body: { calendar_event_id: `${calendarEventId}#${Date.now()}` } });
       } else if (!rearm) {
         // Backfill/update the calendar end for pending rows without resetting their lifecycle.
@@ -137,7 +144,13 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
         if (["error", "skipped"].includes(m0.status)) return { error: "meeting_not_armed", status: 409, meeting_id: m0.id };
         return { already: true, meeting: m0 };
       }
-      if (rearm) {
+      if (rearm && !refollow) {
+        // A colleague's bot took this meeting over meanwhile: follow it instead of sending a second bot.
+        const colleague = await findOrgPrimary(userId, meetingUrl, joinDate, { excludeId: m0.id }).catch(() => null);
+        if (colleague) {
+          const followed = await convertToFollower(m0, colleague, parsed.platform).catch(() => null);
+          if (followed) { await stopOrchestratorJob(m0.id).catch(() => {}); return { already: true, shared: true, meeting: followed }; }
+        }
         // Plan limits still apply; every admitted recording is capped at two hours.
         const gate = await recordingGate(userId);
         if (!gate.allow) return { error: "recording_limit", limit: true, plan: gate.plan, usedMin: gate.usedMin, capMin: gate.capMin };
@@ -169,6 +182,21 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
 
   // ===== Own bot only: validated platform, explicitly enabled rollout. =====
   if (OWN) {
+    // One bot per meeting per company: when a colleague's bot already covers this meeting, follow it.
+    // Lookup failures fall back to the user's own bot (never lose a recording over this).
+    const followColleague = async (primary, row) => {
+      const meeting = row
+        ? await convertToFollower(row, primary, parsed.platform).catch(() => null)
+        : await createFollower(userId, primary, {
+          title, meetingUrl, platform: parsed.platform, startAt: joinDate, endAt: endDate, calendarEventId,
+          calendarTitle: calendarEventId && typeof calendarTitle === "string" ? calendarTitleOf(calendarTitle) : undefined,
+        }).catch(() => null);
+      if (!meeting) return null;
+      if (calendarEventId) annotateEvent(userId, calendarEventId, { kind: "scheduled", botName: botName || "OctoMeet AI" }).catch(() => {});
+      return { ok: true, shared: true, scheduled: meeting.status === "scheduled", meeting, mode: "inhouse" };
+    };
+    const colleague = await findOrgPrimary(userId, meetingUrl, joinDate).catch(() => null);
+    if (colleague) { const followed = await followColleague(colleague); if (followed) return followed; }
     // Plan limits still apply; every admitted recording is capped at two hours.
     // Fails open (recordingGate returns allow:true on any lookup error) so a paid user is never blocked.
     const gate = await recordingGate(userId);
@@ -186,6 +214,9 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
         ...(calendarEventId && typeof calendarTitle === "string" ? { calendar_title: calendarTitleOf(calendarTitle) } : {}),
       },
     });
+    // Two colleagues armed at the same moment (one invite reaches both calendars): the older row keeps the bot.
+    const earlier = await findOrgPrimary(userId, meetingUrl, joinDate, { excludeId: m[0].id, olderThan: m[0] }).catch(() => null);
+    if (earlier) { const followed = await followColleague(earlier, m[0]); if (followed) return followed; }
     const APP = httpsServiceOrigin(process.env.APP_URL || 'https://meet-ai-three-beige.vercel.app');
     const dispatched = await dispatchOwnBot({
       meetingId: m[0].id, botId, userId, meetingUrl, platform: parsed.platform,
@@ -239,6 +270,8 @@ export async function armUserCalendar(userId, { botName, days = 7 } = {}) {
         const changed = await sb(`meetings?id=eq.${row.id}&status=in.(scheduled,joining)`, { method: "PATCH", prefer: 'return=representation', body: { status: "skipped", error: "event cancelled or declined", status_synced_at: new Date().toISOString() } });
         if (!changed?.length) continue;
         await stopOrchestratorJob(row.id);
+        // Colleagues still attending keep their notetaker: the oldest follower takes the bot over.
+        await handOffFollowers(row.id).catch(() => null);
       }
       disarmed++;
     }
