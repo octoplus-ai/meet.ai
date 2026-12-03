@@ -12,6 +12,10 @@ function invalid(code = 'invalid_meeting_url') {
 
 export function parseMeetingUrl(raw) {
   if (typeof raw !== 'string' || raw.length > 4096 || /[\u0000-\u001f\u007f\\]/.test(raw)) throw invalid();
+  // A Safe Links / Google-redirect wrapper (calendar invites, links copied from Outlook) yields the
+  // meeting link it carries, which is then held to every rule below.
+  raw = unwrapLink(raw.trim());
+  if (raw.length > 4096 || /[\u0000-\u001f\u007f\\]/.test(raw)) throw invalid();
   let url;
   try { url = new URL(raw.trim()); } catch { throw invalid(); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) throw invalid();
@@ -91,6 +95,27 @@ function decodeHtml(text) {
     const point = parseInt(key.slice(hex ? 3 : 2, -1), hex ? 16 : 10);
     return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : '';
   });
+}
+
+// Corporate mail filters rewrite the links of an invitation before it reaches the calendar:
+// Microsoft Safe Links (https://<region>.safelinks.protection.outlook.com/?url=<encoded>&data=...),
+// very common on Teams invites from Microsoft 365 companies, and Google's redirect
+// (https://www.google.com/url?q=<encoded>). The meeting link is the wrapped one, and it still has
+// to pass parseMeetingUrl like any other link.
+const LINK_WRAPPERS = [
+  { host: /(^|\.)safelinks\.protection\.(outlook\.com|office365\.us|outlook\.cn)$/i, param: 'url' },
+  { host: /^(www\.)?google\.com$/i, path: '/url', param: 'q' },
+];
+function unwrapLink(candidate) {
+  for (let depth = 0; depth < 3; depth++) {
+    let url;
+    try { url = new URL(candidate); } catch { return candidate; }
+    const wrapper = LINK_WRAPPERS.find(w => w.host.test(url.hostname) && (!w.path || url.pathname === w.path));
+    const inner = wrapper && url.searchParams.get(wrapper.param);
+    if (!inner) return candidate;
+    candidate = inner;
+  }
+  return candidate;
 }
 
 export function extractMeetingUrl(event = {}) {

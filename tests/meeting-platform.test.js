@@ -61,6 +61,25 @@ test('calendar extracts direct, HTML and plain-text links consistently', () => {
   assert.equal(extractMeetingUrl({hangoutLink:'https://meet.google.com/abc-defg-hij',description:url}), 'https://meet.google.com/abc-defg-hij');
 });
 
+test('invitations whose links were wrapped by Safe Links or Google redirects still arm the bot', () => {
+  const teams = 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZDk1YjY5NjYtYjU3Ni00NzQ1LWE0OTMtZDY1NWY1NjI0ZjBk%40thread.v2/0?context=%7b%22Tid%22%3a%2272f988bf%22%7d';
+  const safe = (inner, region = 'nam12') => `https://${region}.safelinks.protection.outlook.com/?url=${encodeURIComponent(inner)}&data=05%7C02%7Cx%40acme.test%7C1&sdata=abc%3D&reserved=0`;
+  // Outlook HTML body as Google Calendar stores it: escaped ampersands inside an anchor.
+  assert.equal(extractMeetingUrl({description: `<a href="${safe(teams).replaceAll('&', '&amp;')}">Join the meeting now</a>`}), parseMeetingUrl(teams).url);
+  assert.equal(extractMeetingUrl({description: `Unirse: ${safe('https://teams.microsoft.com/meet/2345678901234?p=Secret1', 'eur03')}`}), 'https://teams.microsoft.com/meet/2345678901234?p=Secret1');
+  assert.equal(extractMeetingUrl({location: safe('https://us02web.zoom.us/j/81234567890?pwd=AbC')}), 'https://us02web.zoom.us/j/81234567890?pwd=AbC');
+  assert.equal(extractMeetingUrl({description: `https://www.google.com/url?q=${encodeURIComponent('https://meet.google.com/abc-defg-hij')}&sa=D&source=calendar`}), 'https://meet.google.com/abc-defg-hij');
+  // The wrapped link is held to the same rules: lookalike wrappers and unsafe inner links are ignored.
+  assert.equal(extractMeetingUrl({description: safe('https://zoom.us.evil.test/j/12345678901')}), null);
+  assert.equal(extractMeetingUrl({description: `https://safelinks.protection.outlook.com.evil.test/?url=${encodeURIComponent(teams)}`}), null);
+  assert.equal(extractMeetingUrl({description: `https://www.google.com/search?q=${encodeURIComponent('https://meet.google.com/abc-defg-hij')}`}), null);
+  assert.equal(extractMeetingUrl({description: safe('http://zoom.us/j/12345678901')}), null);
+  // A link copied from Outlook and pasted into "send the bot now" is unwrapped the same way.
+  assert.deepEqual(parseMeetingUrl(safe('https://teams.microsoft.com/meet/2345678901234?p=Secret1')), parseMeetingUrl('https://teams.microsoft.com/meet/2345678901234?p=Secret1'));
+  // WHATWG URL parsing silently drops newlines, so the decoded inner link is checked again.
+  assert.throws(() => parseMeetingUrl(safe('https://zoom.us/j/123456\n78901')), /invalid_meeting_url/);
+});
+
 test('default rollout keeps only Meet, unknown values never enable new providers, caps at two hours', () => {
   assert.deepEqual([...enabledPlatforms({})], ['google_meet']);
   assert.deepEqual([...enabledPlatforms({BOT_ENABLED_PLATFORMS:'none'})], []);
