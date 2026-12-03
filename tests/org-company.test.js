@@ -47,6 +47,7 @@ function postgrest(db, log = []) {
       const ops = { eq: '=', neq: '<>', lt: '<', gt: '>', gte: '>=', lte: '<=' };
       const cond = op === 'is' && raw === 'null' ? `${col} is null`
         : op === 'in' ? `${col}::text in (${raw.slice(1, -1).split(',').map(arg).join(',')})`
+        : op === 'ilike' ? `${col} ilike ${arg(raw.replaceAll('*', '%'))}`
         : ops[op] ? `${col} ${ops[op]} ${arg(raw)}` : (() => { throw new Error('unsupported filter ' + value); })();
       where.push(neg ? `not (${cond})` : cond);
     }
@@ -77,7 +78,7 @@ async function world({ pool = null, policy = 'allow', extra = 0, extraMonth = nu
   const sent = { stops: [], dispatches: [], annotations: [] };
   const env = { BOT_ORCHESTRATOR_URL: 'https://orchestrator.example.test', APP_URL: 'https://app.example.test', BOT_ENABLED_PLATFORMS: 'google_meet', APP_INTERNAL_EMAILS: 'owner@octo.test' };
   // org-meetings and org-usage each get their own context (both declare top-level helpers).
-  const orgMeetings = vm.createContext({ sb, console: { error() {} }, Date });
+  const orgMeetings = vm.createContext({ sb, console: { error() {} }, Date, parseMeetingUrl });
   vm.runInContext(strip(read('../api/lib/org-meetings.js')), orgMeetings);
   const orgUsage = vm.createContext({ sb, console: { error() {} }, Date, process: { env },
     getBotSender: async () => ({ token: 'fixture', fromAddress: 'bot@octo.test' }),
@@ -130,6 +131,24 @@ test('a recurring meeting on another day is a different meeting', async () => {
   await arm(w, U.a);
   const tomorrow = await arm(w, U.b, { joinAt: inHours(26), endAt: inHours(27), eventId: 'evt-1_tomorrow' });
   assert.equal(tomorrow.shared, undefined); assert.equal(w.sent.dispatches.length, 2);
+});
+
+test('the same Zoom, Meet or Teams meeting is recognized when the link text differs', async () => {
+  const w = await world();
+  const add = async (uid, url, h = 2) => (await w.sb('meetings', { method: 'POST', body: { user_id: uid, title: 'm', source: 'OctoMeet Bot', meeting_url: parseMeetingUrl(url).url, bot_id: 'own_' + uid.slice(-2), status: 'scheduled', capture_mode: 'inhouse_bot', start_time: inHours(h), end_time: inHours(h + 1) } }))[0];
+  const find = (url, h = 2) => w.orgMeetings.findOrgPrimary(U.b, parseMeetingUrl(url).url, inHours(h));
+  const zoom = await add(U.a, 'https://us02web.zoom.us/j/81234567890?pwd=AbCdEf123');
+  assert.equal((await find('https://zoom.us/j/81234567890?pwd=AbCdEf123'))?.id, zoom.id, 'vanity host');
+  assert.equal((await find('https://us06web.zoom.us/wc/81234567890/join'))?.id, zoom.id, 'web-client path, no passcode token');
+  assert.equal(await find('https://zoom.us/j/81234567891?pwd=AbCdEf123'), null, 'another Zoom meeting');
+  const meet = await add(U.d, URL_MEET, 5);
+  assert.equal((await find(URL_MEET + '?authuser=1', 5))?.id, meet.id, 'Meet with ?authuser');
+  const thread = '19%3ameeting_ZDk1YjY5NjYtYjU3Ni00NzQ1LWE0OTMtZDY1NWY1NjI0ZjBk%40thread.v2';
+  const teams = await add(U.a, `https://teams.microsoft.com/l/meetup-join/${thread}/0?context=%7b%22Tid%22%3a%221%22%7d`, 8);
+  assert.equal((await find(`https://teams.microsoft.com/l/meetup-join/${thread.replace('%3a', '%3A')}/0`, 8))?.id, teams.id, 'Teams thread id, other encoding and no context');
+  const modern = await add(U.d, 'https://teams.microsoft.com/meet/2345678901234?p=Secret1', 11);
+  assert.equal((await find('https://teams.microsoft.com/meet/2345678901234?p=Secret1&anon=true', 11))?.id, modern.id, 'Teams modern link');
+  assert.equal(await find('https://zoom.us/j/2345678901?pwd=x', 11), null, 'a Zoom number is never a Teams id');
 });
 
 test('two colleagues armed at the same moment: the older row keeps the bot', async () => {

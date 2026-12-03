@@ -7,6 +7,7 @@
 // follower takes over and the pending feed arms a bot for it. Deleting an unfinished primary hands the
 // row itself to a follower, so a running bot keeps recording for the others.
 import { sb } from "./supa.js";
+import { parseMeetingUrl } from "../../shared/meeting-platform.js";
 
 const enc = encodeURIComponent;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -28,6 +29,20 @@ function stageWithout(stage, ...keys) {
   return out;
 }
 
+// The same meeting can reach two colleagues as different link text: a Zoom vanity host
+// (us02web.zoom.us vs zoom.us), Meet's ?authuser=1, a Teams thread id percent-encoded differently.
+// The meeting is the platform plus its id; only links without an id (Zoom /my/ personal links)
+// fall back to the exact link.
+export function meetingKey(url) {
+  try { const p = parseMeetingUrl(url); return p.meetingId ? `${p.platform}:${p.meetingId}` : `url:${p.url}`; }
+  catch { return `url:${url}`; }
+}
+// A link fragment safe to search for (letters, digits, - and _ are never percent-encoded), or null.
+function keyFragment(key) {
+  if (key.startsWith("url:")) return null;
+  return key.slice(key.indexOf(":") + 1).match(/[A-Za-z0-9_-]{8,}/)?.[0] || null;
+}
+
 // The user's company and every member id, or null when the user has no company.
 export async function orgMemberIds(userId) {
   if (!ID.test(userId || "")) return null;
@@ -46,10 +61,12 @@ export async function findOrgPrimary(userId, meetingUrl, startAt, { excludeId, o
   const org = await orgMemberIds(userId);
   const others = (org?.ids || []).filter((id) => id !== userId);
   if (!others.length) return null;
-  const rows = await sb(`meetings?user_id=in.(${others.join(",")})&meeting_url=eq.${enc(meetingUrl)}&org_primary_id=is.null&capture_mode=eq.inhouse_bot&status=in.(${FOLLOWABLE})&select=id,user_id,status,start_time,end_time,error,created_at&order=created_at.asc&limit=20`);
+  const key = meetingKey(meetingUrl), fragment = keyFragment(key);
+  const byLink = fragment ? `meeting_url=ilike.${enc(`*${fragment}*`)}` : `meeting_url=eq.${enc(meetingUrl)}`;
+  const rows = await sb(`meetings?user_id=in.(${others.join(",")})&${byLink}&org_primary_id=is.null&capture_mode=eq.inhouse_bot&status=in.(${FOLLOWABLE})&select=id,user_id,status,start_time,end_time,error,created_at,meeting_url&order=created_at.asc&limit=50`);
   const target = startAt ? new Date(startAt).getTime() : Date.now();
   const older = (r) => !olderThan || r.created_at < olderThan.created_at || (r.created_at === olderThan.created_at && r.id < olderThan.id);
-  return (rows || []).find((r) => r.id !== excludeId && older(r) && (
+  return (rows || []).find((r) => r.id !== excludeId && older(r) && meetingKey(r.meeting_url) === key && (
     Math.abs(new Date(r.start_time || 0).getTime() - target) <= MATCH_MS || (!startAt && LIVE.has(r.status))
   )) || null;
 }
