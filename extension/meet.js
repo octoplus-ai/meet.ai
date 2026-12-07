@@ -16,6 +16,11 @@
     openLive: "Abrir Live Coach", openApp: "Abrir en OctoMeet", autoAdmit: "Admitir automáticamente a OctoMeet",
     starting: "Enviando a OctoMeet...", failed: "No se pudo iniciar OctoMeet", processing: "Generando el informe...",
     notInvited: "OctoMeet no está en esta llamada", admitHint: "Si no se admite solo, tocá Admitir en el aviso de Meet.",
+    coach: "Octo Live Coach", onlyYou: "Solo lo ves vos", tips: "Recomendaciones", transcript: "Transcripción",
+    minimize: "Minimizar", listening: "Escuchando la reunión. Las recomendaciones aparecen acá cuando haya algo útil.",
+    waitingTr: "Esperando la transcripción en vivo...", reconnecting: "Reconectando...", soFar: "Hasta ahora",
+    useful: "Útil", notUseful: "No útil", speaker: "Participante", deep: "Análisis profundo", hideCoach: "Ocultar Live Coach",
+    kinds: { coaching: "Coaching", agenda: "Agenda", objection: "Objeción", question: "Pregunta", next_step: "Próximo paso", risk: "Riesgo" },
   } : {
     tip: "OctoMeet AI", ready: "Make sure everyone is ready",
     p1: (b) => `You're adding ${b} to this call. It joins as a participant and records audio and video to create the meeting report.`,
@@ -26,6 +31,11 @@
     openLive: "Open Live Coach", openApp: "Open in OctoMeet", autoAdmit: "Admit OctoMeet automatically",
     starting: "Sending OctoMeet...", failed: "Couldn't start OctoMeet", processing: "Generating report...",
     notInvited: "OctoMeet isn't in this call", admitHint: "If it isn't admitted automatically, press Admit in Meet's prompt.",
+    coach: "Octo Live Coach", onlyYou: "Only you can see this", tips: "Recommendations", transcript: "Transcript",
+    minimize: "Minimize", listening: "Listening to the meeting. Recommendations will appear here when there is something useful.",
+    waitingTr: "Waiting for the live transcript...", reconnecting: "Reconnecting...", soFar: "So far",
+    useful: "Useful", notUseful: "Not useful", speaker: "Speaker", deep: "Deep check", hideCoach: "Hide Live Coach",
+    kinds: { coaching: "Coaching", agenda: "Agenda", objection: "Objection", question: "Question", next_step: "Next step", risk: "Risk" },
   };
   const LOGO = '<svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true"><g transform="translate(9 12) scale(0.72)"><path d="M44 19 L58 12 Q61 10.5 61 14.5 V37.5 Q61 41.5 58 40 L44 33 Z" fill="#fff"/><path d="M10 27 C10 16 19 8 28 8 C37 8 46 16 46 27 L46 40 Q43.5 46 41 46 Q38.5 46 36.5 40 Q34 46 32 46 Q29.5 46 27.5 40 Q25 46 23 46 Q20.5 46 18.5 40 Q16 46 14 46 Q11 46 10 40 Z" fill="#fff"/></g></svg>';
   const OM_ORIGINS = ["https://meet.octoplusteam.com", "https://meet-ai-three-beige.vercel.app"];
@@ -90,6 +100,7 @@
 
   function paint() {
     if (!root) return;
+    syncCoach();
     dot.className = "om-dot" + (LIVE.has(state.status) ? " om-rec" : ACTIVE.has(state.status) ? " om-wait" : state.status === "processing" ? " om-proc" : "");
     btn.querySelector(".om-tip").textContent = LIVE.has(state.status) ? T.recording(state.botName) : ACTIVE.has(state.status) ? T.waiting(state.botName) : T.tip;
     if (ACTIVE.has(state.status) || (startedHere && !LIVE.has(state.status) && state.status !== "processing")) showBar("waiting");
@@ -172,7 +183,12 @@
     head.append(el("span", "om-dot " + (LIVE.has(state.status) ? "om-rec" : ACTIVE.has(state.status) ? "om-wait" : "om-proc")), el("span", null, st));
     pop.append(head);
     const link = (text, href) => { const a = el("a", "om-poplink", text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
-    if (state.liveCoach && LIVE.has(state.status)) pop.append(link(T.openLive, state.appUrl || APP));
+    if (coach) {
+      const open = !coach.open;
+      const b = el("button", "om-popbtn", open ? T.openLive : T.hideCoach); b.type = "button";
+      b.addEventListener("click", () => { closePop(); setCoachOpen(open); });
+      pop.append(b);
+    }
     pop.append(link(T.openApp, state.appUrl || APP));
     if (ACTIVE.has(state.status)) {
       const admit = el("button", "om-popbtn", T.admit); admit.type = "button";
@@ -235,6 +251,154 @@
     hideBar(); startedHere = false;
     await send({ type: "stop", meetingUrl: `https://meet.google.com/${code}` });
     await refresh();
+  }
+
+  // ---------- Octo Live Coach inside Meet: a private chat-style panel (only this browser shows it) ----------
+  // Meet's own chat is visible to everyone, so the coach never posts there. Minimized it becomes a bubble
+  // that previews each new recommendation like a chat notification.
+  const THUMB_UP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>';
+  const THUMB_DOWN = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>';
+  let coach = null;
+  const coachWanted = () => !!(state.liveCoach && state.meetingId && LIVE.has(state.status));
+  function syncCoach() {
+    if (coachWanted() && (!coach || coach.meetingId !== state.meetingId)) { stopCoach(); startCoach(); }
+    else if (!coachWanted() && coach) stopCoach();
+  }
+  function startCoach() {
+    const c = coach = { meetingId: state.meetingId, seq: -1, id: 0, ins: [], segs: [], summary: "", unread: 0, open: false, tab: "tips", err: false, first: true, shownIns: -1, shownSeq: -2, timer: null, previewTimer: null };
+    c.pill = el("button", "om-coachpill"); c.pill.type = "button"; c.pill.setAttribute("aria-label", T.coach);
+    c.badge = el("span", "om-badge"); c.badge.hidden = true;
+    c.pill.append(el("span", "om-recdot"), el("span", null, T.coach), c.badge);
+    c.pill.addEventListener("click", () => setCoachOpen(true));
+    c.preview = el("button", "om-coachpreview"); c.preview.type = "button"; c.preview.hidden = true;
+    c.preview.addEventListener("click", () => setCoachOpen(true));
+    c.panel = el("section", "om-coach"); c.panel.setAttribute("aria-label", T.coach); c.panel.hidden = true;
+    const head = el("div", "om-coachhead");
+    const min = el("button", "om-iconbtn"); min.type = "button"; min.title = T.minimize; min.setAttribute("aria-label", T.minimize);
+    min.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>';
+    min.addEventListener("click", () => setCoachOpen(false));
+    const titles = el("div", "om-coachtitles");
+    titles.append(el("div", "om-coachtitle", T.coach), el("div", "om-coachsub", T.onlyYou));
+    head.append(el("span", "om-recdot"), titles, min);
+    dragBy(head, c.panel);
+    c.sum = el("div", "om-coachsum"); c.sum.hidden = true;
+    const tabs = el("div", "om-tabs");
+    c.tTips = el("button", "om-tab", T.tips); c.tTr = el("button", "om-tab", T.transcript);
+    for (const [b, tab] of [[c.tTips, "tips"], [c.tTr, "transcript"]]) { b.type = "button"; b.addEventListener("click", () => { c.tab = tab; paintCoach(true); }); }
+    tabs.append(c.tTips, c.tTr);
+    c.list = el("div", "om-coachlist"); c.list.setAttribute("aria-live", "polite");
+    c.tr = el("div", "om-coachlist om-coachtr");
+    c.errLine = el("div", "om-coacherr", T.reconnecting); c.errLine.hidden = true;
+    c.panel.append(head, c.sum, tabs, c.list, c.tr, c.errLine);
+    root.append(c.pill, c.preview, c.panel);
+    chrome.storage.local.get("octomeet_coach_open", (v) => { if (coach === c) setCoachOpen(!!(v && v.octomeet_coach_open)); });
+    pollCoach();
+  }
+  function stopCoach() {
+    if (!coach) return;
+    clearTimeout(coach.timer); clearTimeout(coach.previewTimer);
+    for (const n of [coach.pill, coach.preview, coach.panel]) n.remove();
+    coach = null;
+  }
+  function setCoachOpen(open) {
+    if (!coach) return;
+    coach.open = open;
+    chrome.storage.local.set({ octomeet_coach_open: open });
+    coach.panel.hidden = !open; coach.pill.hidden = open;
+    if (open) { coach.unread = 0; coach.preview.hidden = true; }
+    paintCoach(true);
+  }
+  // Drag the panel by its header so it can sit wherever it covers the least.
+  function dragBy(handle, box) {
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("button")) return;
+      const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      const move = (ev) => {
+        box.style.left = `${Math.max(0, Math.min(window.innerWidth - r.width, ev.clientX - dx))}px`;
+        box.style.top = `${Math.max(0, Math.min(window.innerHeight - 80, ev.clientY - dy))}px`;
+        box.style.right = "auto"; box.style.bottom = "auto"; box.style.height = `${r.height}px`;
+      };
+      const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+      e.preventDefault();
+    });
+  }
+  async function pollCoach() {
+    const c = coach;
+    if (!c) return;
+    const r = await send({ type: "coach", meetingId: c.meetingId, afterSeq: c.seq, afterId: c.id });
+    if (coach !== c) return;
+    if (r && r.entitled) {
+      c.err = false;
+      if (r.session && r.session.summary) c.summary = r.session.summary;
+      const segs = r.segments || [], ins = r.insights || [];
+      if (segs.length) { c.seq = segs[segs.length - 1].seq; c.segs = c.segs.concat(segs).slice(-300); }
+      if (ins.length) {
+        c.id = ins[ins.length - 1].id; c.ins = c.ins.concat(ins);
+        if (!c.open && !c.first) { c.unread += ins.length; showPreview(ins[ins.length - 1]); }
+      }
+      c.first = false;
+    } else c.err = true;
+    paintCoach(false);
+    c.timer = setTimeout(pollCoach, 3000);
+  }
+  function showPreview(i) {
+    const c = coach;
+    c.preview.textContent = "";
+    c.preview.append(kindChip(i.kind), el("span", "om-previewtitle", i.title || ""));
+    c.preview.hidden = false;
+    clearTimeout(c.previewTimer);
+    c.previewTimer = setTimeout(() => { if (coach === c) c.preview.hidden = true; }, 12000);
+  }
+  function kindChip(kind) { const k = T.kinds[kind] ? kind : "coaching"; return el("span", "om-kind om-k-" + k, T.kinds[k]); }
+  function tipNode(i) {
+    const m = el("div", "om-msg" + (i.priority === 1 ? " om-hi" : ""));
+    const top = el("div", "om-msgtop");
+    let time = "";
+    try { time = new Date(i.created_at).toLocaleTimeString(ES ? "es" : "en", { hour: "2-digit", minute: "2-digit" }); } catch (e) { /* no time */ }
+    top.append(kindChip(i.kind));
+    if (i.source === "deep") top.append(el("span", "om-muted", T.deep));
+    top.append(el("span", "om-muted om-time", time));
+    m.append(top, el("div", "om-msgtitle", i.title || ""));
+    if (i.body) m.append(el("div", "om-msgbody", i.body));
+    if (i.quote) m.append(el("div", "om-quote", `"${i.quote}"`));
+    const fb = el("div", "om-fb");
+    for (const [v, label, svg] of [["up", T.useful, THUMB_UP], ["down", T.notUseful, THUMB_DOWN]]) {
+      const b = el("button", "om-fbbtn" + (i.feedback === v ? " om-on-" + v : "")); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.innerHTML = svg;
+      b.addEventListener("click", () => { i.feedback = v; paintCoach(true); send({ type: "coach-vote", insightId: i.id, feedback: v }); });
+      fb.append(b);
+    }
+    m.append(fb);
+    return m;
+  }
+  function paintCoach(force) {
+    const c = coach;
+    if (!c) return;
+    c.badge.hidden = !c.unread; c.badge.textContent = String(c.unread);
+    c.errLine.hidden = !c.err;
+    c.sum.hidden = !c.summary; c.sum.textContent = "";
+    if (c.summary) c.sum.append(el("b", null, T.soFar + ": "), document.createTextNode(c.summary));
+    c.tTips.textContent = T.tips + (c.ins.length ? ` (${c.ins.length})` : "");
+    c.tTips.classList.toggle("om-tabon", c.tab === "tips"); c.tTr.classList.toggle("om-tabon", c.tab === "transcript");
+    c.list.hidden = c.tab !== "tips"; c.tr.hidden = c.tab !== "transcript";
+    if (!c.open) return;
+    const pin = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+    if (c.tab === "tips" && (force || c.shownIns !== c.ins.length)) {
+      const stick = force || pin(c.list);
+      c.list.textContent = "";
+      if (!c.ins.length) c.list.append(el("p", "om-empty", T.listening));
+      else for (const i of c.ins) c.list.append(tipNode(i));
+      c.shownIns = c.ins.length;
+      if (stick) c.list.scrollTop = c.list.scrollHeight;
+    }
+    if (c.tab === "transcript" && (force || c.shownSeq !== c.seq)) {
+      const stick = force || pin(c.tr);
+      c.tr.textContent = "";
+      if (!c.segs.length) c.tr.append(el("p", "om-empty", T.waitingTr));
+      for (const g of c.segs) { const p = el("p", "om-line"); p.append(el("b", null, (g.speaker || T.speaker) + ": "), document.createTextNode(g.text || "")); c.tr.append(p); }
+      c.shownSeq = c.seq;
+      if (stick) c.tr.scrollTop = c.tr.scrollHeight;
+    }
   }
 
   // Session token from the OctoMeet sign-in popup (only from OctoMeet origins).

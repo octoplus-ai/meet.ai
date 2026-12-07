@@ -50,3 +50,54 @@
 #octomeet-root .om-textbtn:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
 
 #octomeet-root .om-toast { position: fixed; z-index: 2147482003; left: 50%; bottom: 96px; transform: translateX(-50%); background: #3c4043; color: #e8eaed; padding: 10px 16px; border-radius: 8px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.4); max-width: 90vw; }
+/* Octo Live Coach: private chat-style panel (draggable) + minimized bubble with notification previews. */
+#octomeet-root .om-coachpill { position: fixed; z-index: 2147482000; top: 16px; right: 16px; display: flex; align-items: center; gap: 8px; border: 0; cursor: pointer;
+  background: rgba(45,46,49,.96); color: #e8eaed; border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 500; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+#octomeet-root .om-coachpill:hover { background: #3c4043; }
+#octomeet-root .om-coachpill:focus-visible, #octomeet-root .om-coachpreview:focus-visible, #octomeet-root .om-iconbtn:focus-visible, #octomeet-root .om-tab:focus-visible, #octomeet-root .om-fbbtn:focus-visible { outline: 2px solid #8ab4f8; outline-offset: 2px; }
+#octomeet-root .om-badge { min-width: 20px; height: 20px; border-radius: 999px; background: #7c3aed; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
+#octomeet-root .om-coachpreview { position: fixed; z-index: 2147482000; top: 60px; right: 16px; width: 320px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; cursor: pointer;
+  background: #2d2e31; color: #e8eaed; border: 1px solid rgba(167,139,250,.45); border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(0,0,0,.5); animation: om-in .18s ease-out; }
+#octomeet-root .om-previewtitle { font-size: 14px; font-weight: 500; line-height: 20px; }
+@keyframes om-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+#octomeet-root .om-coach { position: fixed; z-index: 2147482001; top: 16px; right: 16px; bottom: 100px; width: 360px; max-width: calc(100vw - 32px); display: flex; flex-direction: column;
+  background: #202124; color: #e8eaed; border: 1px solid #3c4043; border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.55); overflow: hidden; }
+#octomeet-root .om-coach[hidden], #octomeet-root .om-coachpill[hidden], #octomeet-root .om-coachpreview[hidden], #octomeet-root .om-coachlist[hidden], #octomeet-root .om-coachsum[hidden], #octomeet-root .om-coacherr[hidden], #octomeet-root .om-badge[hidden] { display: none; }
+#octomeet-root .om-coachhead { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 16px; cursor: move; user-select: none; border-bottom: 1px solid #3c4043;
+  background: linear-gradient(90deg, rgba(124,58,237,.22), rgba(32,33,36,0)); }
+#octomeet-root .om-coachtitles { flex: 1; min-width: 0; }
+#octomeet-root .om-coachtitle { font-size: 15px; font-weight: 500; }
+#octomeet-root .om-coachsub { font-size: 12px; color: #9aa0a6; }
+#octomeet-root .om-iconbtn { width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: #bdc1c6; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+#octomeet-root .om-iconbtn:hover { background: rgba(232,234,237,.1); color: #fff; }
+#octomeet-root .om-coachsum { max-height: 88px; overflow-y: auto; padding: 10px 16px; font-size: 12.5px; line-height: 18px; color: #bdc1c6; border-bottom: 1px solid #3c4043; }
+#octomeet-root .om-coachsum b { color: #e8eaed; font-weight: 500; }
+#octomeet-root .om-tabs { display: flex; gap: 4px; margin: 10px 12px 4px; padding: 3px; background: #2d2e31; border-radius: 10px; }
+#octomeet-root .om-tab { flex: 1; border: 0; border-radius: 8px; background: transparent; color: #9aa0a6; padding: 7px 6px; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+#octomeet-root .om-tab.om-tabon { background: #3c4043; color: #fff; }
+#octomeet-root .om-coachlist { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+#octomeet-root .om-empty { margin: 24px 8px; text-align: center; font-size: 13px; line-height: 19px; color: #9aa0a6; }
+#octomeet-root .om-msg { background: #2d2e31; border: 1px solid #3c4043; border-radius: 4px 14px 14px 14px; padding: 10px 12px; animation: om-in .18s ease-out; }
+#octomeet-root .om-msg.om-hi { border-color: rgba(242,139,130,.6); background: rgba(242,139,130,.08); }
+#octomeet-root .om-msgtop { display: flex; align-items: center; gap: 8px; }
+#octomeet-root .om-muted { font-size: 11px; color: #9aa0a6; }
+#octomeet-root .om-time { margin-left: auto; }
+#octomeet-root .om-msgtitle { margin-top: 6px; font-size: 14px; font-weight: 500; line-height: 20px; color: #fff; }
+#octomeet-root .om-msgbody { margin-top: 2px; font-size: 13px; line-height: 19px; color: #bdc1c6; }
+#octomeet-root .om-quote { margin-top: 6px; padding-left: 8px; border-left: 2px solid #5f6368; font-size: 12px; font-style: italic; color: #9aa0a6; }
+#octomeet-root .om-fb { display: flex; gap: 2px; margin-top: 6px; }
+#octomeet-root .om-fbbtn { width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: #9aa0a6; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+#octomeet-root .om-fbbtn:hover { background: rgba(232,234,237,.08); color: #e8eaed; }
+#octomeet-root .om-fbbtn.om-on-up { background: rgba(129,201,149,.18); color: #81c995; }
+#octomeet-root .om-fbbtn.om-on-down { background: rgba(242,139,130,.18); color: #f28b82; }
+#octomeet-root .om-kind { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 500; }
+#octomeet-root .om-k-coaching { background: rgba(167,139,250,.2); color: #c4b5fd; }
+#octomeet-root .om-k-agenda { background: rgba(138,180,248,.18); color: #8ab4f8; }
+#octomeet-root .om-k-objection { background: rgba(253,214,99,.18); color: #fdd663; }
+#octomeet-root .om-k-question { background: rgba(165,180,252,.2); color: #a5b4fc; }
+#octomeet-root .om-k-next_step { background: rgba(129,201,149,.18); color: #81c995; }
+#octomeet-root .om-k-risk { background: rgba(242,139,130,.18); color: #f28b82; }
+#octomeet-root .om-coachtr { gap: 0; }
+#octomeet-root .om-line { margin: 0 0 6px; font-size: 12.5px; line-height: 18px; color: #bdc1c6; }
+#octomeet-root .om-line b { color: #e8eaed; font-weight: 500; }
+#octomeet-root .om-coacherr { padding: 6px 16px 10px; font-size: 11.5px; color: #fdd663; }

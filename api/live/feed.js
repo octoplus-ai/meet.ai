@@ -13,11 +13,14 @@ const intParam = (v, d) => { const n = Number(v); return Number.isInteger(n) && 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   try {
-    const user = await currentUser(req);
+    // The OctoMeet Chrome extension (coach panel inside Google Meet) sends the session token as a Bearer header.
+    const viaToken = /^Bearer\s/.test(req.headers.authorization || "");
+    const user = await currentUser(req, { bearer: true });
     if (!user) return res.status(401).json({ error: "not authenticated" });
 
     if (req.method === "POST") {
-      requireZoomMutation(req); // same-origin JSON only
+      // Cookie requests must be same-origin JSON (CSRF); a Bearer token is never sent by the browser on its own.
+      if (!viaToken) requireZoomMutation(req);
       if (!hasLiveCoach(user)) return res.status(403).json({ entitled: false });
       const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
       const id = Number(body.insightId), feedback = body.feedback;

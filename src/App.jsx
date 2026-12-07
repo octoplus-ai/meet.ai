@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, useId } from "react";
+import { createPortal } from "react-dom";
 import {
   ThumbsDown,
   Users, Sparkles, ClipboardList, FolderPlus, Folder, Calendar, Star,
@@ -220,6 +221,7 @@ const EXTRA = {
     liveCoachPitch: "Get private, real-time recommendations while the meeting happens: unanswered questions, objections, agenda gaps and coaching on your delivery. Premium add-on, not included in any plan.",
     liveCoachGetAccess: "Request access", liveKindCoaching: "Coaching", liveKindAgenda: "Agenda", liveKindObjection: "Objection",
     liveKindQuestion: "Question", liveKindNextStep: "Next step", liveKindRisk: "Risk", liveSpeaker: "Speaker",
+    liveCoachFloat: "Floating window", liveCoachFloatHint: "Opens a window that stays on top of your meeting, even if you switch tabs or apps", liveCoachInFloat: "Open in the floating window.", liveCoachBringBack: "Bring it back here", liveCoachExpand: "Expand", liveCoachMinimize: "Minimize", liveCoachTabTips: "Recommendations", liveCoachTabTranscript: "Transcript", liveCoachPopupBlocked: "Allow pop-ups for this site to open the floating window.",
     liveAddonPrice: "Premium add-on", liveAddonNote: "Not included in any plan. Works on top of any paid plan.",
     liveAddonF1: "Live transcript of the meeting", liveAddonF2: "Real-time recommendations only you can see",
     liveAddonF3: "Objections, unanswered questions and agenda gaps", liveAddonF4: "Live coaching on your delivery", liveAddonF5: "Running summary while the meeting happens",
@@ -357,6 +359,7 @@ const EXTRA = {
     liveCoachPitch: "Recibí recomendaciones privadas en tiempo real mientras pasa la reunión: preguntas sin responder, objeciones, temas pendientes y coaching sobre cómo estás hablando. Complemento premium, no incluido en ningún plan.",
     liveCoachGetAccess: "Pedir acceso", liveKindCoaching: "Coaching", liveKindAgenda: "Agenda", liveKindObjection: "Objeción",
     liveKindQuestion: "Pregunta", liveKindNextStep: "Próximo paso", liveKindRisk: "Riesgo", liveSpeaker: "Participante",
+    liveCoachFloat: "Ventana flotante", liveCoachFloatHint: "Abre una ventana que queda arriba de tu reunión, aunque cambies de pestaña o de app", liveCoachInFloat: "Abierto en la ventana flotante.", liveCoachBringBack: "Traerlo de vuelta acá", liveCoachExpand: "Agrandar", liveCoachMinimize: "Minimizar", liveCoachTabTips: "Recomendaciones", liveCoachTabTranscript: "Transcripción", liveCoachPopupBlocked: "Permití las ventanas emergentes de este sitio para abrir la ventana flotante.",
     liveAddonPrice: "Complemento premium", liveAddonNote: "No incluido en ningún plan. Se suma a cualquier plan pago.",
     liveAddonF1: "Transcripción en vivo de la reunión", liveAddonF2: "Recomendaciones en tiempo real que solo ves vos",
     liveAddonF3: "Objeciones, preguntas sin responder y temas pendientes", liveAddonF4: "Coaching en vivo sobre cómo hablás", liveAddonF5: "Resumen que se actualiza durante la reunión",
@@ -6215,6 +6218,99 @@ function LiveCoachLocked() {
     </div>
   );
 }
+// Floating window: Document Picture-in-Picture (Chrome/Edge 116+) stays on top of every tab and app, so the
+// coach follows the user into Meet, Zoom or Teams. Other browsers get a small popup window instead.
+const COACH_EXPANDED_KEY = "octo.liveCoach.expanded";
+async function openCoachWindow() {
+  const width = 380, height = 580;
+  let win = null;
+  try { if (window.documentPictureInPicture) win = await window.documentPictureInPicture.requestWindow({ width, height }); } catch (e) { win = null; }
+  if (!win) win = window.open("", "octo-live-coach", `popup,width=${width},height=${height}`);
+  if (!win) return null;
+  const doc = win.document;
+  doc.title = tr("liveCoachTitle");
+  doc.head.querySelectorAll("[data-octo-coach-style]").forEach((n) => n.remove());
+  document.head.querySelectorAll('style, link[rel="stylesheet"]').forEach((n) => {
+    const c = n.cloneNode(true);
+    if (n.href) c.href = n.href; // absolute: the popup is about:blank
+    c.setAttribute("data-octo-coach-style", "");
+    doc.head.appendChild(c);
+  });
+  doc.body.innerHTML = "";
+  doc.body.style.margin = "0";
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  return { win, root };
+}
+function LiveDot() {
+  return <span className="relative flex h-2.5 w-2.5 shrink-0"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" /></span>;
+}
+function CoachInsight({ item, onVote }) {
+  const k = LIVE_KIND[item.kind] || LIVE_KIND.coaching, K = k.icon;
+  let time = "";
+  try { time = new Date(item.created_at).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }); } catch (e) { /* no time */ }
+  return (
+    <div className={"rounded-xl border p-3 " + (item.priority === 1 ? "border-rose-200 bg-rose-50/60" : "border-slate-200 bg-white")}>
+      <div className="flex items-center gap-2">
+        <span className={"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold " + k.cls}><K size={11} /> {tr(k.label)}</span>
+        {item.source === "deep" && <span className="text-[10.5px] text-slate-400">{tr("liveCoachDeep")}</span>}
+        <span className="ml-auto text-[10.5px] text-slate-400">{time}</span>
+      </div>
+      <div className="mt-1.5 text-[13.5px] font-semibold text-slate-900">{item.title}</div>
+      {item.body && <p className="mt-0.5 text-[12.5px] leading-relaxed text-slate-600">{item.body}</p>}
+      {item.quote && <p className="mt-1.5 border-l-2 border-slate-200 pl-2 text-[11.5px] italic text-slate-400">"{item.quote}"</p>}
+      <div className="mt-2 flex gap-1">
+        <button type="button" aria-label={tr("liveCoachUseful")} title={tr("liveCoachUseful")} onClick={() => onVote(item, "up")} className={"rounded-md p-1.5 transition " + (item.feedback === "up" ? "bg-emerald-100 text-emerald-700" : "text-slate-400 hover:bg-slate-100")}><ThumbsUp size={13} /></button>
+        <button type="button" aria-label={tr("liveCoachNotUseful")} title={tr("liveCoachNotUseful")} onClick={() => onVote(item, "down")} className={"rounded-md p-1.5 transition " + (item.feedback === "down" ? "bg-rose-100 text-rose-700" : "text-slate-400 hover:bg-slate-100")}><ThumbsDown size={13} /></button>
+      </div>
+    </div>
+  );
+}
+function CoachInsights({ ins, live, onVote, className }) {
+  return (
+    <div className={"space-y-2 overflow-y-auto p-3 " + className} aria-live="polite">
+      {ins.length === 0
+        ? <p className="px-4 py-8 text-center text-[13px] text-slate-400">{live ? tr("liveCoachListening") : tr("liveCoachNone")}</p>
+        : [...ins].reverse().map((i) => <CoachInsight key={i.id} item={i} onVote={onVote} />)}
+    </div>
+  );
+}
+function CoachTranscript({ segs, className }) {
+  const ref = useRef(null);
+  useEffect(() => { const el = ref.current; if (el) el.scrollTop = el.scrollHeight; }, [segs.length]);
+  return (
+    <div ref={ref} className={"overflow-y-auto p-3 text-[12.5px] leading-relaxed " + className}>
+      {segs.length === 0
+        ? <p className="py-8 text-center text-slate-400">{tr("liveCoachWaitingTranscript")}</p>
+        : segs.map((g) => <p key={g.seq} className="mb-1.5"><span className="font-semibold text-slate-700">{g.speaker || tr("liveSpeaker")}: </span><span className="text-slate-600">{g.text}</span></p>)}
+    </div>
+  );
+}
+// Compact single-column view for the floating window.
+function CoachFloatingView({ ins, segs, session, live, err, onVote }) {
+  const [tab, setTab] = useState("tips");
+  const tabCls = (on) => "flex-1 rounded-md px-2 py-1.5 text-[12px] font-semibold transition " + (on ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700");
+  return (
+    <div className="flex h-screen flex-col bg-white font-sans antialiased">
+      <div className="flex items-center gap-2 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-white px-3 py-2.5">
+        {live ? <LiveDot /> : <Sparkles size={15} className="text-violet-500" />}
+        <h3 className="text-sm font-bold text-slate-900">{tr("liveCoachTitle")}</h3>
+        <span className="ml-auto text-[10.5px] text-slate-400">{live ? tr("liveCoachOnlyYou") : tr("liveCoachEnded")}</span>
+      </div>
+      {session && session.summary ? (
+        <div className="max-h-24 overflow-y-auto border-b border-slate-100 px-3 py-2 text-[12px] leading-relaxed text-slate-600"><span className="font-semibold text-slate-800">{tr("liveCoachSummary")}: </span>{session.summary}</div>
+      ) : null}
+      <div className="flex gap-1 bg-slate-100 p-1">
+        <button type="button" className={tabCls(tab === "tips")} onClick={() => setTab("tips")}>{tr("liveCoachTabTips")}{ins.length ? ` (${ins.length})` : ""}</button>
+        <button type="button" className={tabCls(tab === "transcript")} onClick={() => setTab("transcript")}>{tr("liveCoachTabTranscript")}</button>
+      </div>
+      {tab === "tips"
+        ? <CoachInsights ins={ins} live={live} onVote={onVote} className="min-h-0 flex-1" />
+        : <CoachTranscript segs={segs} className="min-h-0 flex-1" />}
+      {err && <p className="px-3 pb-2 text-[11px] text-amber-600">{tr("liveCoachReconnecting")}</p>}
+    </div>
+  );
+}
 export function LiveCoachPanel({ meeting, user }) {
   const live = ["joining", "in_call", "recording"].includes(meeting.status);
   const entitled = !!(user && user.liveCoach);
@@ -6222,8 +6318,10 @@ export function LiveCoachPanel({ meeting, user }) {
   const [ins, setIns] = useState([]);
   const [session, setSession] = useState(null);
   const [err, setErr] = useState(false);
+  const [expanded, setExpanded] = useState(() => { try { return localStorage.getItem(COACH_EXPANDED_KEY) === "1"; } catch (e) { return false; } });
+  const [floating, setFloating] = useState(null); // { win, root } while the floating window is open
+  const [blocked, setBlocked] = useState(false);
   const cursor = useRef({ seq: -1, id: 0 });
-  const scroller = useRef(null);
   useEffect(() => {
     if (!entitled || !meeting.real) return undefined;
     let stop = false, timer = null;
@@ -6246,7 +6344,23 @@ export function LiveCoachPanel({ meeting, user }) {
     poll();
     return () => { stop = true; clearTimeout(timer); };
   }, [meeting.id, meeting.real, entitled, live]);
-  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [segs.length]);
+  // The floating window lives as long as this panel: closing it brings the coach back here.
+  useEffect(() => {
+    if (!floating) return undefined;
+    const onClose = () => setFloating(null);
+    floating.win.addEventListener("pagehide", onClose);
+    return () => { floating.win.removeEventListener("pagehide", onClose); };
+  }, [floating]);
+  const floatingRef = useRef(null);
+  floatingRef.current = floating;
+  useEffect(() => () => { const f = floatingRef.current; if (f) try { f.win.close(); } catch (e) { /* already closed */ } }, [meeting.id]);
+  const toggleExpanded = () => setExpanded((v) => { try { localStorage.setItem(COACH_EXPANDED_KEY, v ? "0" : "1"); } catch (e) { /* private mode */ } return !v; });
+  const openFloating = async () => {
+    const f = await openCoachWindow();
+    setBlocked(!f);
+    if (f) setFloating(f);
+  };
+  const closeFloating = () => { if (floating) try { floating.win.close(); } catch (e) { /* already closed */ } setFloating(null); };
   const vote = async (item, feedback) => {
     setIns((p) => p.map((x) => (x.id === item.id ? { ...x, feedback } : x)));
     try { await fetch("/api/live/feed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ insightId: item.id, feedback }) }); } catch (e) { /* best-effort */ }
@@ -6254,51 +6368,56 @@ export function LiveCoachPanel({ meeting, user }) {
   if (!meeting.real) return null;
   if (!entitled) return live ? <LiveCoachLocked /> : null;
   if (!live && !session && !ins.length) return null;
-  const clock = (iso) => { try { return new Date(iso).toLocaleTimeString(LOC(), { hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; } };
+  const latest = ins.length ? ins[ins.length - 1] : null;
+  const lk = latest ? (LIVE_KIND[latest.kind] || LIVE_KIND.coaching) : null;
+  const iconBtn = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-semibold transition";
   return (
     <section aria-label={tr("liveCoachTitle")} className="mb-5 overflow-hidden rounded-2xl border border-violet-200 bg-white shadow-sm">
-      <div className="flex items-center gap-2 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-white px-4 py-3">
-        {live
-          ? <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" /></span>
-          : <Sparkles size={15} className="text-violet-500" />}
+      <div className="flex items-center gap-2 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-white px-4 py-2.5">
+        {live ? <LiveDot /> : <Sparkles size={15} className="text-violet-500" />}
         <h3 className="text-sm font-bold text-slate-900">{tr("liveCoachTitle")}</h3>
         <span className="rounded-full bg-violet-600/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700">{tr("premium")}</span>
-        <span className="ml-auto text-[11px] text-slate-400">{live ? tr("liveCoachOnlyYou") : tr("liveCoachEnded")}</span>
-      </div>
-      {session && session.summary ? (
-        <div className="border-b border-slate-100 px-4 py-3 text-[13px] leading-relaxed text-slate-600"><span className="font-semibold text-slate-800">{tr("liveCoachSummary")}: </span>{session.summary}</div>
-      ) : null}
-      <div className="grid md:grid-cols-5">
-        <div className="max-h-[440px] space-y-2 overflow-y-auto p-3 md:col-span-3 md:border-r md:border-slate-100" aria-live="polite">
-          {ins.length === 0 ? (
-            <p className="px-4 py-8 text-center text-[13px] text-slate-400">{live ? tr("liveCoachListening") : tr("liveCoachNone")}</p>
-          ) : [...ins].reverse().map((i) => {
-            const k = LIVE_KIND[i.kind] || LIVE_KIND.coaching, K = k.icon;
-            return (
-              <div key={i.id} className={"rounded-xl border p-3 " + (i.priority === 1 ? "border-rose-200 bg-rose-50/60" : "border-slate-200 bg-white")}>
-                <div className="flex items-center gap-2">
-                  <span className={"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold " + k.cls}><K size={11} /> {tr(k.label)}</span>
-                  {i.source === "deep" && <span className="text-[10.5px] text-slate-400">{tr("liveCoachDeep")}</span>}
-                  <span className="ml-auto text-[10.5px] text-slate-400">{clock(i.created_at)}</span>
-                </div>
-                <div className="mt-1.5 text-[13.5px] font-semibold text-slate-900">{i.title}</div>
-                {i.body && <p className="mt-0.5 text-[12.5px] leading-relaxed text-slate-600">{i.body}</p>}
-                {i.quote && <p className="mt-1.5 border-l-2 border-slate-200 pl-2 text-[11.5px] italic text-slate-400">"{i.quote}"</p>}
-                <div className="mt-2 flex gap-1">
-                  <button type="button" aria-label={tr("liveCoachUseful")} title={tr("liveCoachUseful")} onClick={() => vote(i, "up")} className={"rounded-md p-1.5 transition " + (i.feedback === "up" ? "bg-emerald-100 text-emerald-700" : "text-slate-400 hover:bg-slate-100")}><ThumbsUp size={13} /></button>
-                  <button type="button" aria-label={tr("liveCoachNotUseful")} title={tr("liveCoachNotUseful")} onClick={() => vote(i, "down")} className={"rounded-md p-1.5 transition " + (i.feedback === "down" ? "bg-rose-100 text-rose-700" : "text-slate-400 hover:bg-slate-100")}><ThumbsDown size={13} /></button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <div ref={scroller} className="max-h-[440px] overflow-y-auto border-t border-slate-100 p-3 text-[12.5px] leading-relaxed md:col-span-2 md:border-t-0">
-          {segs.length === 0
-            ? <p className="py-8 text-center text-slate-400">{tr("liveCoachWaitingTranscript")}</p>
-            : segs.map((g) => <p key={g.seq} className="mb-1.5"><span className="font-semibold text-slate-700">{g.speaker || tr("liveSpeaker")}: </span><span className="text-slate-600">{g.text}</span></p>)}
+        <span className="hidden text-[11px] text-slate-400 sm:inline">{live ? tr("liveCoachOnlyYou") : tr("liveCoachEnded")}</span>
+        <div className="ml-auto flex items-center gap-1">
+          {live && !floating && (
+            <button type="button" onClick={openFloating} title={tr("liveCoachFloatHint")} className={iconBtn + " bg-violet-600 text-white hover:bg-violet-500"}><PictureInPicture2 size={14} /> <span className="hidden sm:inline">{tr("liveCoachFloat")}</span></button>
+          )}
+          {!floating && (
+            <button type="button" onClick={toggleExpanded} aria-expanded={expanded} aria-label={expanded ? tr("liveCoachMinimize") : tr("liveCoachExpand")} title={expanded ? tr("liveCoachMinimize") : tr("liveCoachExpand")} className={iconBtn + " text-slate-500 hover:bg-slate-100"}>{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button>
+          )}
         </div>
       </div>
-      {err && <p className="px-4 pb-2 text-[11px] text-amber-600">{tr("liveCoachReconnecting")}</p>}
+      {floating ? (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-[13px] text-slate-600">
+          <PictureInPicture2 size={15} className="text-violet-500" /> {tr("liveCoachInFloat")}
+          <button type="button" onClick={closeFloating} className="ml-auto text-[12.5px] font-semibold text-violet-600 hover:text-violet-500">{tr("liveCoachBringBack")}</button>
+        </div>
+      ) : expanded ? (
+        <>
+          {session && session.summary ? (
+            <div className="border-b border-slate-100 px-4 py-3 text-[13px] leading-relaxed text-slate-600"><span className="font-semibold text-slate-800">{tr("liveCoachSummary")}: </span>{session.summary}</div>
+          ) : null}
+          <div className="grid md:grid-cols-5">
+            <CoachInsights ins={ins} live={live} onVote={vote} className="max-h-[440px] md:col-span-3 md:border-r md:border-slate-100" />
+            <CoachTranscript segs={segs} className="max-h-[440px] border-t border-slate-100 md:col-span-2 md:border-t-0" />
+          </div>
+        </>
+      ) : (
+        <button type="button" onClick={toggleExpanded} className="flex w-full items-center gap-2 px-4 py-2.5 text-left transition hover:bg-slate-50">
+          {latest ? (
+            <>
+              <span className={"inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold " + lk.cls}><lk.icon size={11} /> {tr(lk.label)}</span>
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-800">{latest.title}</span>
+              {ins.length > 1 && <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">{ins.length}</span>}
+            </>
+          ) : (
+            <span className="min-w-0 flex-1 truncate text-[13px] text-slate-400">{live ? tr("liveCoachListening") : tr("liveCoachNone")}</span>
+          )}
+        </button>
+      )}
+      {blocked && !floating && <p className="px-4 pb-2 text-[11px] text-amber-600">{tr("liveCoachPopupBlocked")}</p>}
+      {err && !floating && <p className="px-4 pb-2 text-[11px] text-amber-600">{tr("liveCoachReconnecting")}</p>}
+      {floating && createPortal(<CoachFloatingView ins={ins} segs={segs} session={session} live={live} err={err} onVote={vote} />, floating.root)}
     </section>
   );
 }

@@ -33,6 +33,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       sendResponse(await api("/api/recall/start-bot", { method: "POST", body: JSON.stringify({ meetingUrl: msg.meetingUrl, title: msg.title || undefined }) }));
     } else if (msg.type === "stop") {
       sendResponse(await api("/api/bot/stop", { method: "POST", body: JSON.stringify({ meetingUrl: msg.meetingUrl }) }));
+    } else if (msg.type === "coach") {
+      const q = "meetingId=" + encodeURIComponent(msg.meetingId) + "&afterSeq=" + (Number(msg.afterSeq) | 0) + "&afterId=" + (Number(msg.afterId) | 0);
+      sendResponse(await api("/api/live/feed?" + q));
+    } else if (msg.type === "coach-vote") {
+      sendResponse(await api("/api/live/feed", { method: "POST", body: JSON.stringify({ insightId: msg.insightId, feedback: msg.feedback }) }));
     } else if (msg.type === "save-token") {
       await chrome.storage.local.set({ octomeet_token: msg.token });
       sendResponse({ ok: true });

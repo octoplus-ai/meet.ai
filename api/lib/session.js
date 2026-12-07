@@ -16,9 +16,10 @@ export function randomToken() {
 }
 
 // Returns the current user row from the om_session cookie, or null.
-export async function currentUser(req) {
-  const c = parseCookies(req);
-  const t = c.om_session;
+// bearer: also accept "Authorization: Bearer <session token>" (the Chrome extension). Opt-in per endpoint.
+export async function currentUser(req, { bearer = false } = {}) {
+  const auth = (bearer && req.headers && req.headers.authorization) || "";
+  const t = (auth.startsWith("Bearer ") ? auth.slice(7).trim() : "") || parseCookies(req).om_session;
   if (!t) return null;
   const s = await sb(`sessions?token=eq.${encodeURIComponent(t)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
   if (!s.length) return null;
