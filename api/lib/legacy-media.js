@@ -66,12 +66,18 @@ export async function authorizedLegacyMedia(req, meetingId, share, { database = 
 export function signedLegacyMediaUrl(meeting, kind, { env = process.env, method = 'GET', ttl = 60, now = new Date() } = {}) {
   const key = legacyMediaKey(meeting, kind, { env });
   if (!key) throw failure(404, 'media_not_found');
+  if (!['GET', 'HEAD'].includes(method)) throw failure(400, 'invalid_method');
+  return presignLegacyR2({ method, key, env, ttl, now });
+}
+
+// SigV4 query-signed URL for the legacy recordings bucket. key '' addresses the bucket itself
+// (ListObjectsV2); extra holds additional query parameters. Callers restrict the method.
+export function presignLegacyR2({ method, key, extra = {}, env = process.env, ttl = 60, now = new Date() }) {
   // RTMS credentials are intentionally scoped to a different bucket. Never reuse them.
   if (!env.R2_LEGACY_ACCESS_KEY_ID || !env.R2_LEGACY_SECRET_ACCESS_KEY) throw failure(503, 'legacy_storage_not_configured');
-  if (!['GET', 'HEAD'].includes(method)) throw failure(400, 'invalid_method');
-  const host = `${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`, path = `/${enc(env.R2_BUCKET)}/${key.split('/').map(enc).join('/')}`;
+  const host = `${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`, path = `/${enc(env.R2_BUCKET)}` + (key ? `/${key.split('/').map(enc).join('/')}` : '');
   const stamp = now.toISOString().replace(/[:-]|\.\d{3}/g, ''), day = stamp.slice(0, 8), scope = `${day}/auto/s3/aws4_request`;
-  const params = { 'X-Amz-Algorithm': 'AWS4-HMAC-SHA256', 'X-Amz-Credential': `${env.R2_LEGACY_ACCESS_KEY_ID}/${scope}`, 'X-Amz-Date': stamp, 'X-Amz-Expires': String(Math.max(1, Math.min(900, Math.floor(ttl) || 60))), 'X-Amz-SignedHeaders': 'host' };
+  const params = { ...extra, 'X-Amz-Algorithm': 'AWS4-HMAC-SHA256', 'X-Amz-Credential': `${env.R2_LEGACY_ACCESS_KEY_ID}/${scope}`, 'X-Amz-Date': stamp, 'X-Amz-Expires': String(Math.max(1, Math.min(900, Math.floor(ttl) || 60))), 'X-Amz-SignedHeaders': 'host' };
   const query = Object.keys(params).sort().map(k => `${enc(k)}=${enc(params[k])}`).join('&');
   const canonical = [method, path, query, `host:${host}\n`, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
   const toSign = ['AWS4-HMAC-SHA256', stamp, scope, createHash('sha256').update(canonical).digest('hex')].join('\n');

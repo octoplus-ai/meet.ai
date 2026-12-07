@@ -4,6 +4,7 @@ import { parseCookies } from "./lib/session.js";
 import { requestRtmsDeletion } from './lib/rtms-cleanup.js';
 import { requireZoomMutation } from './lib/zoom-security.js';
 import { adoptPrimary } from './lib/org-meetings.js';
+import { queueMediaPurge, drainMediaPurges } from './lib/media-purge.js';
 
 export const config = { maxDuration: 60 };
 
@@ -30,8 +31,11 @@ export default async function handler(req, res) {
       // Only this authenticated user request executes the original DB delete,
       // after physical cleanup. Cron merely purges media and records its receipt.
     }
+    // Queue the recording files before the row goes, so a failure in between cannot strand them.
+    const purges = await queueMediaPurge(own, 'meeting_deleted');
     await sb(`reports?meeting_id=eq.${id}`, { method: "DELETE" });
     await sb(`meetings?id=eq.${id}&user_id=eq.${uid}`, { method: "DELETE" });
+    await drainMediaPurges({ ids: purges.map((p) => p.id), budgetMs: 15000 }).catch(() => {});
     res.status(200).json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: String(e.message || e) });

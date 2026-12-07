@@ -1,13 +1,14 @@
 // Account deletion (GDPR "right to erasure"). Requires a valid session AND an email-confirmation match,
 // then permanently deletes ALL of the user's data across every table (children before parents, FK-safe),
 // best-effort revokes their Google OAuth token, kills their sessions, and expires the cookie. Irreversible.
-// Uses the service-role client (bypasses RLS). NOTE: the recording VIDEO files in R2 are signed-URL-gated
-// and expire; a scheduled R2 lifecycle/cleanup job removes the objects under recordings/<userId>/ (the
-// sensitive PII - transcripts, reports, tokens - is erased here immediately).
+// Uses the service-role client (bypasses RLS). Bot recording files in R2 (recordings/<userId>/...) are queued
+// for physical deletion before the rows go and purged right away; failures retry from the auto-join cron
+// (media-purge.js). A company recording that colleagues still have a copy of stays until the last copy goes.
 import { sb } from "../lib/supa.js";
 import { currentUser } from "../lib/session.js";
 import { requestRtmsDeletion } from '../lib/rtms-cleanup.js';
 import { requireZoomMutation } from '../lib/zoom-security.js';
+import { mediaOwner, queueMediaPurge, queueFolderPurge, drainMediaPurges } from '../lib/media-purge.js';
 
 export const config = { maxDuration: 60 };
 
@@ -51,7 +52,11 @@ export default async function handler(req, res) {
       if (tokens.length) await sb(`share_otps?token=in.(${tokens.map(enc).join(",")})`, { method: "DELETE" });
     } catch (e) {}
 
-    // 2) Delete every user-owned row, children before parents (FK-safe).
+    // 2) Queue the recording files first (own folder + videos of colleague copies), so a failure below
+    //    cannot strand them; then delete every user-owned row, children before parents (FK-safe).
+    //    The folder sweep covers the user's own files; colleague copies point at another folder.
+    const recorded = await sb(`meetings?user_id=eq.${enc(uid)}&capture_mode=eq.inhouse_bot&select=id,user_id,capture_mode,stage_info`);
+    const purges = [...await queueMediaPurge((recorded || []).filter((row) => mediaOwner(row)?.owner !== uid), 'account_deleted'), ...await queueFolderPurge(uid)];
     await sb(`reports?user_id=eq.${enc(uid)}`, { method: "DELETE" });
     await sb(`meetings?user_id=eq.${enc(uid)}`, { method: "DELETE" });
     await sb(`artifacts?user_id=eq.${enc(uid)}`, { method: "DELETE" });
@@ -59,6 +64,7 @@ export default async function handler(req, res) {
     await sb(`oauth_tokens?user_id=eq.${enc(uid)}`, { method: "DELETE" });
     await sb(`sessions?user_id=eq.${enc(uid)}`, { method: "DELETE" });
     await sb(`app_users?id=eq.${enc(uid)}`, { method: "DELETE" });
+    await drainMediaPurges({ ids: purges.map((p) => p.id), limit: 50, budgetMs: 25000 }).catch(() => {});
 
     res.setHeader("Set-Cookie", "om_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
     res.status(200).json({ ok: true });

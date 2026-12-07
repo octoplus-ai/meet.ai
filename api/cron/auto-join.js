@@ -5,6 +5,7 @@ import { armUserCalendar } from "../lib/schedule.js";
 import { ensureWatch } from "../lib/calendar-watch.js";
 import { sweepRtmsDeletions } from '../lib/rtms-cleanup.js';
 import { drainMeetingNotifications } from '../lib/notifications.js';
+import { drainMediaPurges } from '../lib/media-purge.js';
 
 export const config = { maxDuration: 60 };
 
@@ -44,6 +45,8 @@ export default async function handler(req, res) {
     // Calendar admission takes priority over recap retries. These are queued jobs only;
     // existing historical reports are never enumerated or replayed by this sweep.
     await drainMeetingNotifications({ limit: 2, budgetMs: 12000 }).catch(() => {});
+    // Recording files that a meeting or account deletion could not remove at once (R2 retries).
+    await drainMediaPurges({ limit: 2, budgetMs: 10000 }).catch(() => {});
     res.status(200).json({ ok: true, users: users.length, results });
   } catch (e) {
     res.status(500).json({ error: String(e.message || e) });

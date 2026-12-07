@@ -344,6 +344,7 @@ test('autonomous sweep includes default-on members and legacy calendar members w
     ensureWatch: async id => { watched.push(id); return { fresh: true }; },
     sweepRtmsDeletions: async options => { cleanups.push(options); return {}; },
     drainMeetingNotifications: async () => [],
+    drainMediaPurges: async () => [],
   });
   vm.runInContext(source('cron/auto-join.js'), context);
   const res = response();
