@@ -25,8 +25,8 @@ export default async function handler(req, res) {
   if (shareTok && !/^[A-Za-z0-9_-]{24,128}$/.test(shareTok)) throw new Error('invalid_oauth_request');
   const redirectUri = googleRedirectUri();
   const callbackOrigin = new URL(redirectUri).origin;
-  // The registered callback currently lives on Vercel. Set its host-only cookie
-  // only after moving there; a cookie on the branded host would never reach it.
+  // The callback lives on the branded host. Set its host-only cookie only after
+  // moving there; a cookie on the old Vercel host would never reach it.
   if (googleRequestOrigin(req) !== callbackOrigin) {
     const canonical = new URL('/api/auth/google/start', callbackOrigin);
     if (shareTok) canonical.searchParams.set('share', shareTok);

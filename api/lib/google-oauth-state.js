@@ -7,11 +7,11 @@ const CALLBACK_PATH = '/api/auth/google/callback';
 const validNonce = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 const invalid = () => new Error('invalid_oauth_state');
 
-export function googleRedirectUri(env = process.env) {
-  const url = new URL(env.GOOGLE_REDIRECT_URI || 'https://meet-ai-three-beige.vercel.app' + CALLBACK_PATH);
-  if (!ORIGINS.has(url.origin) || url.pathname !== CALLBACK_PATH || url.username || url.password || url.search || url.hash) throw invalid();
-  return url.href;
-}
+// Fixed on the branded host (registered in the Google OAuth client 2026-12-07). Deliberately not read
+// from env: a leftover GOOGLE_REDIRECT_URI pointing at the old Vercel host must not silently win.
+// The Vercel host still serves the app and bounces to the branded start.
+const REDIRECT_URI = 'https://meet.octoplusteam.com' + CALLBACK_PATH;
+export const googleRedirectUri = () => REDIRECT_URI;
 
 export function googleRequestOrigin(req) {
   for (const value of [req.headers?.host, req.headers?.['x-forwarded-host']].filter(value => value != null)) {
@@ -43,8 +43,8 @@ export function createGoogleOAuthState(context, { now = Date.now() } = {}) {
   return { state: nonce, cookie: `${GOOGLE_OAUTH_COOKIE}=${payload}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${TTL_MS / 1000}` };
 }
 
-export function consumeGoogleOAuthState(req, query, { now = Date.now(), env = process.env } = {}) {
-  if (googleRequestOrigin(req) !== new URL(googleRedirectUri(env)).origin || query.getAll('state').length !== 1
+export function consumeGoogleOAuthState(req, query, { now = Date.now() } = {}) {
+  if (googleRequestOrigin(req) !== new URL(googleRedirectUri()).origin || query.getAll('state').length !== 1
     || query.getAll('code').length > 1 || query.getAll('error').length > 1 || (query.has('code') && query.has('error'))) throw invalid();
   const state = query.get('state');
   if (!validNonce(state)) throw invalid();
