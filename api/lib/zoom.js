@@ -99,6 +99,15 @@ export async function getZoomAccessToken(userId) {
     throw error;
   }
 }
+// OBF ("on behalf of") token for the Zoom Meeting SDK bot: lets it join this meeting on the owner's behalf.
+// Short-lived and single use; fetched right before each join attempt, never stored.
+export async function getZoomObfToken(userId, meetingNumber) {
+  if (!/^\d{9,12}$/.test(String(meetingNumber))) throw zoomError('invalid_request', 400);
+  const token = await getZoomAccessToken(userId);
+  const value = await zoomFetch(`https://api.zoom.us/v2/users/me/token?type=onbehalf&meeting_id=${meetingNumber}`, { headers: { Authorization: `Bearer ${token}` } }, 'zoom_obf_failed');
+  if (typeof value?.token !== 'string' || !value.token || value.token.length > 8192) throw zoomError('zoom_obf_failed');
+  return value.token;
+}
 export async function controlZoomRtms(userId, meetingId, action) {
   if (!/^\d{9,12}$/.test(String(meetingId)) || !['start', 'stop'].includes(action)) throw zoomError('invalid_request', 400);
   const token = await getZoomAccessToken(userId);

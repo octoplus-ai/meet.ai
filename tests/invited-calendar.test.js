@@ -353,3 +353,25 @@ test('autonomous sweep includes default-on members and legacy calendar members w
   assert.deepEqual(armed, ['enabled', 'default']); assert.deepEqual(watched, ['enabled', 'default']);
   assert.equal(cleanups.length, 1); assert.equal(cleanups[0].limit, 1);
 });
+
+test('Zoom owners routed to the official SDK bot dispatch captureMode zoom_sdk (new and re-armed rows); other platforms do not', async () => {
+  for (const platform of Object.keys(urls)) {
+    const feed = calendar([{ items: [invite(`sdk-${platform}`, platform)] }]);
+    const { events } = await feed.context.listUpcomingEvents('member');
+    const fixture = scheduler(events);
+    fixture.context.resolveZoomCaptureRoute = async (_user, p) => ({ mode: p === 'zoom' ? 'zoom_sdk' : 'browser' });
+    assert.equal((await fixture.context.armUserCalendar('member')).armed, 1);
+    assert.equal(fixture.dispatched[0].captureMode, platform === 'zoom' ? 'zoom_sdk' : undefined, platform);
+    assert.equal(fixture.rows[0].capture_mode, 'inhouse_bot');
+    assert.equal(fixture.rows[0].stage_info.capture, platform === 'zoom' ? 'zoom_sdk' : undefined);
+  }
+  const feed = calendar([{ items: [invite('sdk-rearm', 'zoom')] }]);
+  const { events } = await feed.context.listUpcomingEvents('member');
+  const fixture = scheduler(events, [{ id: 'old', calendar_event_id: 'sdk-rearm', meeting_url: urls.zoom, status: 'error', error: 'NOT_ADMITTED_TIMEOUT',
+    start_time: start, end_time: end, status_synced_at: new Date(now - 30 * 60000).toISOString(), bot_id: 'own_old' }]);
+  fixture.context.resolveZoomCaptureRoute = async () => ({ mode: 'zoom_sdk' });
+  await fixture.context.armUserCalendar('member');
+  assert.equal(fixture.dispatched.length, 1);
+  assert.equal(fixture.dispatched[0].meetingId, 'old');
+  assert.equal(fixture.dispatched[0].captureMode, 'zoom_sdk');
+});

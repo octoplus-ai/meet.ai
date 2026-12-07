@@ -29,6 +29,21 @@ export function captureFailureMessage(error, { hasRecording = false, lang = "en"
   if (hasRecording) return es
     ? "La grabación está guardada, pero el informe no se completó. Podés ver el video."
     : "The recording is saved, but the report did not complete. You can watch the video.";
+  // Official Zoom Meeting SDK bot (captureMode zoom_sdk).
+  const reconnectZoom = ["Reconnect Zoom in Integrations so OctoMeet can join your Zoom meetings.", "Volvé a conectar Zoom en Integraciones para que OctoMeet pueda entrar a tus reuniones de Zoom."];
+  const zoomSdkMessages = {
+    ZOOM_OWNER_NOT_IN_MEETING: ["Zoom only lets OctoMeet in once you are in the meeting yourself, and you did not join in time. Next time, join the meeting and OctoMeet will come in a few seconds later.", "Zoom solo deja entrar a OctoMeet cuando vos ya estás en la reunión, y no entraste a tiempo. La próxima vez, entrá a la reunión y OctoMeet se une unos segundos después."],
+    ZOOM_NOT_CONNECTED: reconnectZoom, ZOOM_SDK_SCOPE_MISSING: reconnectZoom, ZOOM_OBF_INVALID: reconnectZoom, ZOOM_SDK_AUTH_REJECTED: reconnectZoom,
+    ZOOM_RECORDING_DENIED: ["The host did not allow OctoMeet to record, so nothing was recorded. Ask the host to accept OctoMeet's recording request.", "El anfitrión no permitió que OctoMeet grabe, así que no se grabó nada. Pedile al anfitrión que acepte la solicitud de grabación de OctoMeet."],
+    ZOOM_RECORDING_PERMISSION_TIMEOUT: ["The host did not answer OctoMeet's recording request in time, so nothing was recorded. Ask the host to accept it when it appears.", "El anfitrión no respondió a tiempo la solicitud de grabación de OctoMeet, así que no se grabó nada. Pedile que la acepte cuando aparezca."],
+    ZOOM_ENDED_BEFORE_RECORDING: ["The meeting ended before the host allowed OctoMeet to record.", "La reunión terminó antes de que el anfitrión permitiera grabar a OctoMeet."],
+    ZOOM_EXTERNAL_NOT_ALLOWED: ["Zoom does not allow OctoMeet into meetings of other Zoom accounts yet. It works in meetings of your own account.", "Zoom todavía no permite que OctoMeet entre a reuniones de otras cuentas de Zoom. Funciona en reuniones de tu propia cuenta."],
+    ZOOM_BLOCKED_BY_ADMIN: ["The Zoom account's administrator does not allow apps like OctoMeet in this meeting.", "El administrador de la cuenta de Zoom no permite apps como OctoMeet en esta reunión."],
+    ZOOM_MEETING_LOCKED: ["The Zoom meeting was locked, so OctoMeet could not join.", "La reunión de Zoom estaba bloqueada, así que OctoMeet no pudo entrar."],
+    ZOOM_MEETING_FULL: ["The Zoom meeting was full, so OctoMeet could not join.", "La reunión de Zoom estaba llena, así que OctoMeet no pudo entrar."],
+  };
+  const zoomSdkMessage = zoomSdkMessages[message]?.[es ? 1 : 0];
+  if (zoomSdkMessage) return zoomSdkMessage;
   if (message === "PROCESSING_STALLED") return es
     ? "El informe no terminó de procesarse y necesita revisión. No hay una grabación disponible en OctoMeet en este momento."
     : "The report did not finish processing and needs review. No recording is currently available in OctoMeet.";
@@ -56,7 +71,7 @@ export function captureFailureMessage(error, { hasRecording = false, lang = "en"
   if (message === "CAPTCHA_REQUIRED") return es
     ? "La reunión pidió una verificación de acceso que OctoMeet no pudo completar automáticamente. Contactá a soporte antes de volver a intentarlo."
     : "The meeting requested an access verification that OctoMeet could not complete automatically. Contact support before trying again.";
-  if (/^(PASSCODE_REQUIRED|PASSCODE_INVALID|invalid_meeting_url|unsupported_platform)$/.test(message)) return es
+  if (/^(PASSCODE_REQUIRED|PASSCODE_INVALID|ZOOM_PASSCODE_INVALID|ZOOM_MEETING_NOT_FOUND|invalid_meeting_url|unsupported_platform)$/.test(message)) return es
     ? "OctoMeet no pudo usar el enlace o código de acceso. Revisá la invitación del calendario antes de volver a probar."
     : "OctoMeet could not use the meeting link or passcode. Check the calendar invitation before trying again.";
   if (/^No speech was captured in this meeting\.?$/.test(message)) return es

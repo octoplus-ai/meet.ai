@@ -133,3 +133,17 @@ test('stalled report processing explains the actual stage without claiming an ad
   assert.match(captureFailureMessage('PROCESSING_STALLED', { hasRecording: true }), /recording is saved/);
   assert.doesNotMatch(captureFailureMessage('PROCESSING_STALLED: private-diagnostic'), /private-diagnostic/);
 });
+
+test('Zoom SDK bot codes get specific, allowlisted messages in both languages', () => {
+  const codes = ['ZOOM_OWNER_NOT_IN_MEETING', 'ZOOM_NOT_CONNECTED', 'ZOOM_SDK_SCOPE_MISSING', 'ZOOM_RECORDING_DENIED', 'ZOOM_RECORDING_PERMISSION_TIMEOUT',
+    'ZOOM_ENDED_BEFORE_RECORDING', 'ZOOM_EXTERNAL_NOT_ALLOWED', 'ZOOM_BLOCKED_BY_ADMIN', 'ZOOM_MEETING_LOCKED', 'ZOOM_MEETING_FULL', 'ZOOM_PASSCODE_INVALID'];
+  const generic = captureFailureMessage('SOMETHING_UNKNOWN');
+  for (const code of codes) for (const lang of ['en', 'es']) {
+    const text = captureFailureMessage(code, { lang });
+    assert.notEqual(text, captureFailureMessage('SOMETHING_UNKNOWN', { lang }), `${code}/${lang}`);
+    assert.ok(!/—/.test(text), 'no long dashes');
+  }
+  assert.match(captureFailureMessage('ZOOM_OWNER_NOT_IN_MEETING', { lang: 'es' }), /entrá a la reunión/);
+  assert.match(captureFailureMessage('ZOOM_RECORDING_DENIED', { hasRecording: true }), /recording is saved/, 'a saved recording keeps the saved-recording message');
+  assert.ok(generic);
+});

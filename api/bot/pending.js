@@ -6,6 +6,7 @@ import { sb } from "../lib/supa.js";
 import { effectivePlanForUser } from "../lib/internal-plan.js";
 import { limitsForPlan } from "../lib/plan.js";
 import { requireEnabledMeeting, meetingLimitMinutes } from "../../shared/meeting-platform.js";
+import { zoomSdkCaptureMode } from "../lib/zoom-routing.js";
 
 export default async function handler(req, res) {
   try {
@@ -28,7 +29,9 @@ export default async function handler(req, res) {
     const errCooldown = now - 90 * 1000;   // re-arm a timed-out meeting ~90s after it failed -> near-continuous lobby coverage
     // Retry ONLY admission/inactivity timeouts (empty room, host just late). NOT a denial or a redirect -
     // if the host actively rejected the bot, or the link is wrong, re-knocking every 90s would be spam.
-    const RETRYABLE_ERR = /NOT_ADMITTED_TIMEOUT|REQUEST_TIMEOUT|HARD_TIMEOUT|ADMISSION_TIMEOUT/i;
+    // Zoom Meeting SDK bot: Zoom only lets it in once the owner is in the meeting, so an owner who arrives late
+    // (ZOOM_OWNER_NOT_IN_MEETING after the 10-min wait) gets a fresh bot within the window, like an empty lobby.
+    const RETRYABLE_ERR = /NOT_ADMITTED_TIMEOUT|REQUEST_TIMEOUT|HARD_TIMEOUT|ADMISSION_TIMEOUT|ZOOM_OWNER_NOT_IN_MEETING|ZOOM_MEETING_NOT_STARTED|ZOOM_SDK_AUTH_UNAVAILABLE/i;
     const NO_RETRY_ERR = /AUTH_REQUIRED|MEETING_DENIED|CAPTCHA_REQUIRED|POLICY_BLOCKED|PASSCODE_REQUIRED|PASSCODE_INVALID|MEETING_ENDED/i;
     // Google Meet only: since late Oct 2026 Meet intermittently turns automated guests away BEFORE any host sees
     // a request ("You can't join this video call" = POLICY_BLOCKED, a bounce off meet.google.com = REDIRECTED_AWAY,
@@ -87,12 +90,21 @@ export default async function handler(req, res) {
       });
     }
 
+    // Zoom rows of owners routed to the official Meeting SDK bot (same decision as scheduleBot).
+    const sdkOwners = new Set();
+    const zoomOwners = [...new Set(rows.filter((r) => requireEnabledMeeting(r.meeting_url, process.env).platform === "zoom").map((r) => r.user_id).filter(Boolean))];
+    for (const uid of zoomOwners) if (await zoomSdkCaptureMode(uid) === "zoom_sdk") sdkOwners.add(uid);
+
     res.status(200).json({
-      pending: rows.map((r) => ({
-        meetingId: r.id, botId: r.bot_id, userId: r.user_id, meetingUrl: requireEnabledMeeting(r.meeting_url, process.env).url,
-        joinAt: r.start_time, title: r.title || "", botName: names[r.user_id] || "OctoMeet AI",
-        maxMeetingMin: caps[r.user_id] || 60,
-      })),
+      pending: rows.map((r) => {
+        const parsed = requireEnabledMeeting(r.meeting_url, process.env);
+        return {
+          meetingId: r.id, botId: r.bot_id, userId: r.user_id, meetingUrl: parsed.url,
+          joinAt: r.start_time, title: r.title || "", botName: names[r.user_id] || "OctoMeet AI",
+          maxMeetingMin: caps[r.user_id] || 60,
+          ...(parsed.platform === "zoom" && sdkOwners.has(r.user_id) ? { captureMode: "zoom_sdk" } : {}),
+        };
+      }),
     });
   } catch (e) {
     res.status(500).json({ error: "pending_feed_failed" });

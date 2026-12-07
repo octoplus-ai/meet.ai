@@ -1,20 +1,30 @@
 import { sb } from './supa.js';
 import { recordingGate } from './plan.js';
-import { getRtmsConnectionState } from './zoom.js';
+import { getRtmsConnectionState, getZoomConnection } from './zoom.js';
+import { zoomSdkEnabled, zoomSdkReady } from './zoom-sdk.js';
 import { controlRTMSMeeting } from './zoom-rtms.js';
 import { parseMeetingUrl, meetingLimitMinutes } from '../../shared/meeting-platform.js';
 
 // Enable only after the private Zoom schema and the RTMS service are installed.
 // Once selected, an unavailable or revoked RTMS connection never falls back to a browser bot.
-export async function resolveZoomCaptureRoute(userId, platform, { env = process.env, getState = getRtmsConnectionState } = {}) {
-  if (platform !== 'zoom' || env.ZOOM_RTMS_ROUTING !== 'true') return { mode: 'browser' };
-  try {
-    const state = await getState(userId);
-    if (!state.selected) return { mode: 'browser' };
-    return { mode: 'rtms', ready: state.ready === true, error: state.ready ? null : state.connected ? 'zoom_rtms_not_ready' : 'zoom_not_connected' };
-  } catch {
-    return { mode: 'rtms', ready: false, error: 'zoom_configuration_unavailable' };
+export async function resolveZoomCaptureRoute(userId, platform, { env = process.env, getState = getRtmsConnectionState, getConnection = getZoomConnection } = {}) {
+  if (platform !== 'zoom') return { mode: 'browser' };
+  if (env.ZOOM_RTMS_ROUTING === 'true') {
+    try {
+      const state = await getState(userId);
+      if (state.selected) return { mode: 'rtms', ready: state.ready === true, error: state.ready ? null : state.connected ? 'zoom_rtms_not_ready' : 'zoom_not_connected' };
+    } catch {
+      return { mode: 'rtms', ready: false, error: 'zoom_configuration_unavailable' };
+    }
   }
+  return { mode: (await zoomSdkCaptureMode(userId, { env, getConnection })) || 'browser' };
+}
+
+// Official Zoom Meeting SDK bot (OBF): for owners whose Zoom connection grants user:read:token, once
+// ZOOM_SDK_ENABLED is on. Anything else (flag off, no connection, lookup failure) keeps the browser bot.
+export async function zoomSdkCaptureMode(userId, { env = process.env, getConnection = getZoomConnection } = {}) {
+  if (!zoomSdkEnabled(env)) return null;
+  try { return zoomSdkReady(await getConnection(userId)) ? 'zoom_sdk' : null; } catch { return null; }
 }
 
 export async function expireRtmsIntents(userId, { database = sb, now = Date.now(), env = process.env } = {}) {

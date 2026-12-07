@@ -8,9 +8,10 @@ import { requireEnabledMeeting, meetingLimitMinutes } from '../shared/meeting-pl
 const urls = { google_meet: 'https://meet.google.com/abc-defg-hij', zoom: 'https://zoom.us/j/12345678901?pwd=fixture-only', teams: 'https://teams.microsoft.com/meet/1234567890123?p=fixture-only' };
 const source = name => fs.readFileSync(new URL(`../api/${name}`, import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/\bexport default /g, '').replace(/\bexport (?=(?:async )?function|const)/g, '');
 const row = (id, extra = {}) => ({ id, user_id: `u-${id}`, meeting_url: urls.google_meet, status: 'scheduled', start_time: new Date(Date.now() - 10 * 60000).toISOString(), status_synced_at: new Date(Date.now() - 3 * 60000).toISOString(), ...extra });
-async function feed({ rows = [], users = [], env = {}, lookupError = false, readError = false, secret = 'fixture-only', body = {} } = {}) {
+async function feed({ rows = [], users = [], env = {}, lookupError = false, readError = false, secret = 'fixture-only', body = {}, sdkOwners = [] } = {}) {
   const calls = [];
   const ctx = vm.createContext({ Date, URL, encodeURIComponent, requireEnabledMeeting, meetingLimitMinutes,
+    zoomSdkCaptureMode: async uid => sdkOwners.includes(uid) ? 'zoom_sdk' : null,
     process: { env: { BOT_INGEST_SECRET: 'fixture-only', ...env } },
     sb: async (query, request = {}) => {
       calls.push({ query, ...request });
@@ -96,4 +97,21 @@ test('stored calendar ends bound automatic reconciliation on all platforms witho
 
 test('pending feed failures return no raw database message or meeting secret', async () => {
   const result = await feed({ readError: true }); assert.equal(result.code, 500); assert.equal(result.body.error, 'pending_feed_failed');
+});
+
+test('Zoom SDK owners get captureMode zoom_sdk on their Zoom rows only; a late owner is retried', async () => {
+  const old = new Date(Date.now() - 5 * 60000).toISOString();
+  const rows = [
+    row('z1', { user_id: 'sdk', meeting_url: urls.zoom }),
+    row('m1', { user_id: 'sdk', meeting_url: urls.google_meet }),
+    row('z2', { user_id: 'web', meeting_url: urls.zoom }),
+    row('z3', { user_id: 'sdk', meeting_url: urls.zoom, status: 'error', error: 'ZOOM_OWNER_NOT_IN_MEETING', status_synced_at: old }),
+    row('z4', { user_id: 'sdk', meeting_url: urls.zoom, status: 'error', error: 'ZOOM_RECORDING_DENIED', status_synced_at: old }),
+  ];
+  const result = await feed({ rows, env: { BOT_ENABLED_PLATFORMS: 'google_meet,zoom,teams' }, sdkOwners: ['sdk'] });
+  assert.equal(result.code, 200);
+  const byId = Object.fromEntries(result.body.pending.map(item => [item.meetingId, item]));
+  assert.deepEqual(Object.keys(byId).sort(), ['m1', 'z1', 'z2', 'z3'], 'owner-not-in-meeting retries; a recording denial does not');
+  assert.equal(byId.z1.captureMode, 'zoom_sdk'); assert.equal(byId.z3.captureMode, 'zoom_sdk');
+  assert.equal(byId.m1.captureMode, undefined); assert.equal(byId.z2.captureMode, undefined);
 });

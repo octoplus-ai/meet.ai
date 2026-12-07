@@ -68,6 +68,8 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
   if (!enabledPlatforms(process.env).has(parsed.platform)) return { error: "platform_disabled", status: 409, platform: parsed.platform };
   const captureRoute = await resolveZoomCaptureRoute(userId, parsed.platform);
   if (captureRoute.mode === 'rtms') return scheduleRtmsMeeting(userId, { meetingUrl, title, joinAt, endAt, calendarEventId, botName, manualRetry }, captureRoute);
+  // Official Zoom Meeting SDK bot: same in-house meeting row and lifecycle, another worker image.
+  const sdkMode = captureRoute.mode === 'zoom_sdk' ? { captureMode: 'zoom_sdk' } : {};
   const OWN = process.env.BOT_ORCHESTRATOR_URL;
   if (!OWN) return { error: "bot_backend_unavailable", status: 503 };
   // Validate before allocating/rearming a meeting or constructing a callback.
@@ -166,7 +168,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
         const APP0 = httpsServiceOrigin(process.env.APP_URL || 'https://meet-ai-three-beige.vercel.app');
         const dispatched = await dispatchOwnBot({
           meetingId: m0.id, botId: m0.bot_id, userId, meetingUrl, platform: parsed.platform,
-          joinAt: schedOwn ? joinAt : null, botName: botName || "OctoMeet AI", maxMeetingMin: meetingLimitMinutes(gate.maxMeetingMin),
+          joinAt: schedOwn ? joinAt : null, botName: botName || "OctoMeet AI", maxMeetingMin: meetingLimitMinutes(gate.maxMeetingMin), ...sdkMode,
           callbackUrl: APP0 + "/api/bot/ingest", statusUrl: APP0 + "/api/bot/status", callbackSecret: process.env.BOT_INGEST_SECRET,
         });
         if (!dispatched.ok) return dispatchFailed(m0.id, dispatched);
@@ -208,7 +210,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
       body: {
         user_id: userId, title: title || "Live meeting", source: "OctoMeet Bot", meeting_url: meetingUrl,
         bot_id: botId, status: scheduledOwn ? "scheduled" : "joining", capture_mode: "inhouse_bot",
-        stage_info: { platform: parsed.platform },
+        stage_info: { platform: parsed.platform, ...(sdkMode.captureMode ? { capture: 'zoom_sdk' } : {}) },
         start_time: joinDate ? joinDate.toISOString() : new Date().toISOString(), end_time: endDate?.toISOString() || null,
         calendar_event_id: calendarEventId || null,
         ...(calendarEventId && typeof calendarTitle === "string" ? { calendar_title: calendarTitleOf(calendarTitle) } : {}),
@@ -220,7 +222,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
     const APP = httpsServiceOrigin(process.env.APP_URL || 'https://meet-ai-three-beige.vercel.app');
     const dispatched = await dispatchOwnBot({
       meetingId: m[0].id, botId, userId, meetingUrl, platform: parsed.platform,
-      joinAt: scheduledOwn ? joinAt : null, botName: botName || "OctoMeet AI", maxMeetingMin: meetingLimitMinutes(gate.maxMeetingMin),
+      joinAt: scheduledOwn ? joinAt : null, botName: botName || "OctoMeet AI", maxMeetingMin: meetingLimitMinutes(gate.maxMeetingMin), ...sdkMode,
       callbackUrl: APP + "/api/bot/ingest", statusUrl: APP + "/api/bot/status", callbackSecret: process.env.BOT_INGEST_SECRET,
     });
     if (!dispatched.ok) return dispatchFailed(m[0].id, dispatched);
