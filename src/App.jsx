@@ -4618,6 +4618,10 @@ function LoginView({ onLogin, onGoogle }) {
             </div>
           )}
         </div>
+
+        <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-400">
+          {tr("legalAgreePrefix")} <a href="/terms" target="_blank" rel="noopener" className="text-violet-500 underline">{tr("termsOfService")}</a> {tr("legalAnd")} <a href="/privacy" target="_blank" rel="noopener" className="text-violet-500 underline">{tr("privacyPolicy")}</a>.
+        </p>
       </div>
     </div>
   );
