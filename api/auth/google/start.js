@@ -1,5 +1,7 @@
-// Step 1 of Google OAuth: redirect the user to Google's consent screen,
-// asking for profile + read-only Calendar access.
+// Step 1 of Google OAuth: redirect the user to Google's consent screen.
+// Everyone: profile + read-only Calendar (GOOGLE_BASE_SCOPES). ?perm=full (internal staff and the bot
+// mailbox only, from their own buttons) adds calendar event writes and gmail.send. include_granted_scopes
+// keeps whatever the account already granted, so a normal sign-in never drops an earlier full grant.
 // Share mode (?share=<token>): identity-only sign-in for RESTRICTED shared reports. Uses this
 // same server-side redirect flow because the redirect_uri is already registered in GCP -
 // Google Identity Services (JS) required the domain in "Authorized JavaScript origins" and
@@ -7,6 +9,7 @@
 // account is already signed into the browser, the report opens with ZERO clicks.
 import { resolveShareToken } from "../../lib/share.js";
 import { createGoogleOAuthState, googleRedirectUri, googleRequestOrigin } from '../../lib/google-oauth-state.js';
+import { GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES } from '../../lib/google-scopes.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -16,7 +19,9 @@ export default async function handler(req, res) {
   const q = new URL(req.url, "http://x").searchParams;
   const addon = q.get("addon");
   const shareTok = q.get("share");
-  if (['addon', 'share', 'auto'].some(key => q.getAll(key).length > 1) || (addon && shareTok)) throw new Error('invalid_oauth_request');
+  const perm = q.get("perm");
+  if (['addon', 'share', 'auto', 'perm'].some(key => q.getAll(key).length > 1) || (addon && shareTok)) throw new Error('invalid_oauth_request');
+  if (perm !== null && (perm !== 'full' || shareTok)) throw new Error('invalid_oauth_request');
   if (shareTok && !/^[A-Za-z0-9_-]{24,128}$/.test(shareTok)) throw new Error('invalid_oauth_request');
   const redirectUri = googleRedirectUri();
   const callbackOrigin = new URL(redirectUri).origin;
@@ -27,6 +32,7 @@ export default async function handler(req, res) {
     if (shareTok) canonical.searchParams.set('share', shareTok);
     if (addon) canonical.searchParams.set('addon', '1');
     if (q.get('auto') === '1') canonical.searchParams.set('auto', '1');
+    if (perm) canonical.searchParams.set('perm', perm);
     res.writeHead(302, { Location: canonical.href }); return res.end();
   }
   const { state, cookie } = createGoogleOAuthState(shareTok ? { mode: 'share', shareToken: shareTok } : { mode: addon ? 'addon' : 'normal' });
@@ -56,20 +62,7 @@ export default async function handler(req, res) {
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
-    scope: [
-      "openid",
-      "email",
-      "profile",
-      "https://www.googleapis.com/auth/calendar.readonly",
-      // Write access so OctoMeet can annotate events (e.g. "OctoMeet will record"
-      // + post-meeting score/report link) inside the user's real Google Calendar.
-      "https://www.googleapis.com/auth/calendar.events",
-      // Meet Media API (botless capture): read the space + receive conference audio.
-      "https://www.googleapis.com/auth/meetings.space.readonly",
-      "https://www.googleapis.com/auth/meetings.conference.media.audio.readonly",
-      // Send shared-report emails automatically from the user's own Gmail.
-      "https://www.googleapis.com/auth/gmail.send",
-    ].join(" "),
+    scope: (perm === "full" ? GOOGLE_FULL_SCOPES : GOOGLE_BASE_SCOPES).join(" "),
   });
   if (addon) params.delete("prompt"); // silent re-auth for the add-on once already authorized
   res.writeHead(302, { Location: "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString() });

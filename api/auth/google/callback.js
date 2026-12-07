@@ -6,6 +6,7 @@ import { randomToken } from "../../lib/session.js";
 import { resolveShareToken } from "../../lib/share.js";
 import { shareProofCookie } from "../../lib/share-proof.js";
 import { consumeGoogleOAuthState, clearGoogleOAuthCookie, googleRedirectUri } from '../../lib/google-oauth-state.js';
+import { accessForEmail } from "../../lib/access.js";
 
 // Share mode: verify the visitor's Google identity against the per-person share entry and set
 // the same om_v_<token> cookie the OTP flow sets. NO app session, NO allowlist - an invited
@@ -52,9 +53,9 @@ async function handleShare(req, res, shareTok, code, oauthError) {
   }
 }
 
-// Free test access: only these emails get in for now. The bot mailbox logs in ONCE so its Gmail
-// tokens land in oauth_tokens - it is the official sender for every outgoing meeting email.
-const ALLOWLIST = ["santiago@octoplusteam.com", (process.env.BOT_SENDER_EMAIL || "octomeetnotetaker@gmail.com").toLowerCase()];
+// Pilot access (api/lib/access.js): built-in accounts, internal staff, company members and the testers
+// added in Configuración. The bot mailbox is built in: it logs in ONCE so its Gmail tokens land in
+// oauth_tokens - it is the official sender for every outgoing meeting email.
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -93,16 +94,19 @@ export default async function handler(req, res) {
     }).then((r) => r.json());
 
     if (ui.email_verified !== true) throw new Error("Google email is not verified");
-    if (!ALLOWLIST.includes((ui.email || "").toLowerCase())) {
+    let access;
+    try { access = await accessForEmail(ui.email); } catch { throw new Error("access_check_failed"); }
+    if (!access.allowed) {
       res.writeHead(302, { Location: '/?auth_error=account_not_allowed' });
       return res.end();
     }
 
-    // Only new accounts start free. Signing in must not reset an existing plan.
+    // New accounts start on the plan their access entry gives (free unless the admin chose pro).
+    // Signing in must not reset an existing plan.
     await sb("app_users?on_conflict=email", {
       method: "POST",
       prefer: "resolution=ignore-duplicates",
-      body: { email: ui.email.toLowerCase(), name: ui.name, picture: ui.picture, plan: "free" },
+      body: { email: ui.email.toLowerCase(), name: ui.name, picture: ui.picture, plan: access.plan || "free" },
     });
     // Refresh the Google profile without touching billing or quota fields.
     const users = await sb(`app_users?email=eq.${encodeURIComponent(ui.email.toLowerCase())}`, {

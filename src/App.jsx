@@ -180,6 +180,13 @@ const EXTRA = {
     notetakerNameDesc: "The name the bot shows as when it joins your meetings.", permissions: "Permissions", allowExternalSharing: "Allow external report sharing",
     lockSettingsMembers: "Lock settings for members", createAccountTitle: "Create your OctoMeet AI account", signInTitle: "Sign in to OctoMeet AI",
     signupSubtitle: "It's free to get started - no credit card required.", signinSubtitle: "Welcome back. Choose how to continue.", continueWithGoogle: "Continue with Google",
+    authNotAllowed: "This Google account does not have access to OctoMeet yet. Ask the person who invited you to add your email, then try again.", authFailed: "We could not sign you in. Please try again", pilotAccessNote: "OctoMeet is in a private pilot: sign in with the Google account that was given access. We only read your calendar.",
+    calendarWhyTitle: "Why do we ask for your calendar?", calendarWhyBody: "OctoMeet only reads your Google Calendar (read-only) to find meetings with a Google Meet, Zoom or Teams link and send the notetaker. It never edits your events.",
+    legalAgreePrefix: "By continuing, you agree to OctoMeet's", legalAnd: "and the", termsOfService: "Terms of Service", privacyPolicy: "Privacy Policy",
+    accessTitle: "Pilot access", accessDesc: "Who can sign in to OctoMeet. Add an email or a whole company domain (@company.com). Members of the companies below already have access through their domain.",
+    accessEntry: "Email or domain", accessEntryHint: "ana@company.com or @company.com", accessPlan: "Plan", accessNote: "Note (optional)", accessNoteHint: "e.g. Demo client", accessAdd: "Give access", accessAdded: "Access granted", accessNone: "No testers yet.",
+    accessInvalidEntry: "Enter a valid email or company domain. Public domains like @gmail.com cannot be added whole.", accessPlanFree: "Free (60 min per meeting, 5 h/month)", accessPlanPro: "Pro", accessWholeDomain: "Whole domain", accessSignedIn: "Signed in as {name}", accessNotYet: "Has not signed in yet",
+    accessPlanFor: "Plan for {entry}", accessRemove: "Remove access", accessRemoveFor: "Remove access for {entry}", accessRemoveConfirm: "Remove access for {entry}? They will be signed out. Their meetings are kept.",
     continueWithMicrosoft: "Continue with Microsoft", continueWithApple: "Continue with Apple", continueWithSSO: "Continue with SSO",
     emailPlaceholder: "name@company.com", createAccountBtn: "Create account", continueWithEmail: "Continue with email",
     newToOctomeet: "New to Octomeet?", createAnAccountLink: "Create an account", whyCalendarAccess: "Why does Octomeet need calendar access?",
@@ -318,6 +325,13 @@ const EXTRA = {
     notetakerNameDesc: "El nombre que muestra el bot cuando se une a tus reuniones.", permissions: "Permisos", allowExternalSharing: "Permitir compartir reportes externamente",
     lockSettingsMembers: "Bloquear la configuracion para los miembros", createAccountTitle: "Crea tu cuenta de OctoMeet AI", signInTitle: "Inicia sesion en OctoMeet AI",
     signupSubtitle: "Empezar es gratis - no se necesita tarjeta de credito.", signinSubtitle: "Bienvenido de nuevo. Elegi como continuar.", continueWithGoogle: "Continuar con Google",
+    authNotAllowed: "Esta cuenta de Google todavía no tiene acceso a OctoMeet. Pedile a quien te invitó que agregue tu email y volvé a intentar.", authFailed: "No pudimos iniciar tu sesión. Probá de nuevo", pilotAccessNote: "OctoMeet está en un piloto privado: entrá con la cuenta de Google que recibió acceso. Solo leemos tu calendario.",
+    calendarWhyTitle: "¿Por qué pedimos tu calendario?", calendarWhyBody: "OctoMeet solo lee tu Google Calendar (solo lectura) para encontrar reuniones con link de Google Meet, Zoom o Teams y enviar al notetaker. Nunca modifica tus eventos.",
+    legalAgreePrefix: "Al continuar, aceptás los", legalAnd: "y la", termsOfService: "Términos del servicio", privacyPolicy: "Política de privacidad",
+    accessTitle: "Acceso al piloto", accessDesc: "Quién puede entrar a OctoMeet. Agregá un email o el dominio completo de una empresa (@empresa.com). Los miembros de las empresas de abajo ya tienen acceso por su dominio.",
+    accessEntry: "Email o dominio", accessEntryHint: "ana@empresa.com o @empresa.com", accessPlan: "Plan", accessNote: "Nota (opcional)", accessNoteHint: "Ej: cliente de la demo", accessAdd: "Dar acceso", accessAdded: "Acceso otorgado", accessNone: "Todavía no hay testers.",
+    accessInvalidEntry: "Ingresá un email o un dominio de empresa válido. Los dominios públicos como @gmail.com no se pueden agregar completos.", accessPlanFree: "Free (60 min por reunión, 5 h/mes)", accessPlanPro: "Pro", accessWholeDomain: "Dominio completo", accessSignedIn: "Entró como {name}", accessNotYet: "Todavía no entró",
+    accessPlanFor: "Plan de {entry}", accessRemove: "Quitar acceso", accessRemoveFor: "Quitar acceso a {entry}", accessRemoveConfirm: "¿Quitar el acceso a {entry}? Se va a cerrar su sesión. Sus reuniones se conservan.",
     continueWithMicrosoft: "Continuar con Microsoft", continueWithApple: "Continuar con Apple", continueWithSSO: "Continuar con SSO",
     emailPlaceholder: "nombre@empresa.com", createAccountBtn: "Crear cuenta", continueWithEmail: "Continuar con correo",
     newToOctomeet: "Sos nuevo en Octomeet?", createAnAccountLink: "Crea una cuenta", whyCalendarAccess: "Por que Octomeet necesita acceso al calendario?",
@@ -1555,11 +1569,11 @@ export default function App() {
       {/* Reserve the collapsed width always; when PINNED, shift content to the expanded width so the
           sidebar never covers the header/cards. Hover-preview stays an overlay (no full-page reflow). */}
       <main className={"flex flex-1 flex-col overflow-hidden transition-[padding] duration-200 " + (navPinned ? "pl-60" : "pl-[68px]")}>
-        {user && user.gmailReady === false && gmailNudge && (
+        {user && user.internal && user.gmailReady === false && gmailNudge && (
           <div className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-900">
             <Mail size={15} className="shrink-0 text-amber-600" />
             <span className="flex-1">{tr("gmailNudgeMsg")}</span>
-            <button onClick={() => { window.location.href = "/api/auth/google/start"; }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-violet-500">{tr("reconnectGoogle")}</button>
+            <button onClick={() => { window.location.href = "/api/auth/google/start?perm=full"; }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-violet-500">{tr("reconnectGoogle")}</button>
             <button onClick={() => setGmailNudge(false)} className="text-amber-500 transition hover:text-amber-700"><X size={16} /></button>
           </div>
         )}
@@ -1829,6 +1843,70 @@ function OrgTermsEditor({ org, onSaved }) {
       {err && <p className="mt-2 text-[12px] text-rose-600">{err}</p>}
       <div className="mt-3 flex justify-end"><button type="button" disabled={busy} onClick={save} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? <Loader2 size={14} className="mr-1 inline animate-spin" /> : null}{tr("orgTermsSave")}</button></div>
     </div>
+  );
+}
+// Pilot access (internal admins): who may sign in, by email or whole domain, and each tester's plan.
+function TesterAccessPanel() {
+  const [entries, setEntries] = useState(null);
+  const [form, setForm] = useState({ entry: "", plan: "free", note: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const load = () => fetch("/api/admin/access", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { entries: [] })).then((d) => setEntries(d.entries || [])).catch(() => setEntries([]));
+  useEffect(() => { load(); }, []);
+  const post = async (payload) => {
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch("/api/admin/access", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error === "invalid_entry" ? tr("accessInvalidEntry") : d.error || "error");
+      await load();
+      return d;
+    } catch (e) { setErr(e.message); return null; } finally { setBusy(false); }
+  };
+  const add = async () => { if (await post({ action: "add", ...form })) { toast(tr("accessAdded")); setForm({ entry: "", plan: "free", note: "" }); } };
+  const remove = async (e) => { if (window.confirm(tf("accessRemoveConfirm", { entry: e.entry }))) await post({ action: "remove", entry: e.entry }); };
+  const planSelect = (value, onChange, label) => (
+    <select aria-label={label} value={value} onChange={(ev) => onChange(ev.target.value)} disabled={busy} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm outline-none focus:border-violet-400">
+      <option value="free">{tr("accessPlanFree")}</option>
+      <option value="pro">{tr("accessPlanPro")}</option>
+    </select>
+  );
+  return (
+    <>
+      <SecHead icon={KeyRound} title={tr("accessTitle")} desc={tr("accessDesc")} />
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+          <label className="block"><span className="text-[13px] font-semibold text-slate-700">{tr("accessEntry")}</span>
+            <input value={form.entry} onChange={(e) => setForm((f) => ({ ...f, entry: e.target.value }))} placeholder={tr("accessEntryHint")} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" /></label>
+          <label className="block"><span className="text-[13px] font-semibold text-slate-700">{tr("accessPlan")}</span>
+            <div className="mt-1">{planSelect(form.plan, (plan) => setForm((f) => ({ ...f, plan })), tr("accessPlan"))}</div></label>
+        </div>
+        <label className="block"><span className="text-[13px] font-semibold text-slate-700">{tr("accessNote")}</span>
+          <input value={form.note} maxLength={120} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder={tr("accessNoteHint")} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-violet-400" /></label>
+        {err && <p role="alert" className="text-[12px] text-rose-600">{err}</p>}
+        <div className="flex justify-end"><button type="button" disabled={busy || !form.entry.trim()} onClick={add} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{tr("accessAdd")}</button></div>
+      </div>
+      <div className="mb-8 rounded-xl border border-slate-200 bg-white">
+        {entries === null ? <p className="p-4 text-[13px] text-slate-400"><Loader2 size={14} className="mr-1 inline animate-spin" /></p>
+          : !entries.length ? <p className="p-4 text-[13px] text-slate-400">{tr("accessNone")}</p>
+          : entries.map((e) => {
+            const domain = e.entry.startsWith("@");
+            return (
+              <div key={e.entry} className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-semibold text-slate-800">{e.entry}</div>
+                  <div className="truncate text-[12px] text-slate-400">
+                    {domain ? tr("accessWholeDomain") : e.user ? tf("accessSignedIn", { name: e.user.name || e.user.email }) : tr("accessNotYet")}
+                    {e.note ? " · " + e.note : ""}
+                  </div>
+                </div>
+                {planSelect(e.plan, (plan) => post({ action: "plan", entry: e.entry, plan }), tf("accessPlanFor", { entry: e.entry }))}
+                <button type="button" disabled={busy} onClick={() => remove(e)} aria-label={tf("accessRemoveFor", { entry: e.entry })} title={tr("accessRemove")} className="rounded-lg p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-60"><Trash2 size={15} /></button>
+              </div>
+            );
+          })}
+      </div>
+    </>
   );
 }
 function OrgAdminPanel() {
@@ -4501,12 +4579,9 @@ function LoginView({ onLogin, onGoogle }) {
       if (e) { setAuthError(e); window.history.replaceState({}, "", window.location.pathname); }
     } catch (er) { /* ignore */ }
   }, []);
-  const providers = [
-    { label: tr("continueWithGoogle"), icon: <GoogleIcon />, real: true },
-    { label: tr("continueWithMicrosoft"), icon: <MicrosoftIcon /> },
-    { label: tr("continueWithApple"), icon: <AppleIcon /> },
-    { label: tr("continueWithSSO"), icon: <KeyRound size={17} className="text-slate-500" /> },
-  ];
+  // Google is the only real sign-in (the account's calendar is how meetings are found). The demo-only
+  // providers and the email box were removed so nobody lands in sample data by mistake.
+  const authMsg = authError === "account_not_allowed" ? tr("authNotAllowed") : tr("authFailed") + " (" + authError + ")";
   return (
     <div className="rai-body flex min-h-screen w-full items-center justify-center bg-[#F4F5FA] px-4">
       <StyleInject />
@@ -4518,18 +4593,14 @@ function LoginView({ onLogin, onGoogle }) {
         </div>
         {authError && (
           <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700">
-            <AlertTriangle size={16} className="mt-0.5 shrink-0" /> <span><b>No se pudo iniciar sesión:</b> {authError}</span>
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" /> <span role="alert">{authMsg}</span>
           </div>
         )}
-        <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          {providers.map((p) => (
-            <button key={p.label} onClick={p.real ? onGoogle : onLogin} className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:shadow-sm">
-              <span className="flex w-5 justify-center">{p.icon}</span> {p.label}
-            </button>
-          ))}
-          <div className="flex items-center gap-3 py-1 text-[12px] text-slate-400"><span className="h-px flex-1 bg-slate-200" /> or <span className="h-px flex-1 bg-slate-200" /></div>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder={tr("emailPlaceholder")} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400" />
-          <button onClick={onLogin} className="w-full rounded-lg bg-violet-600 py-2.5 text-sm font-semibold text-white hover:bg-violet-500">{signup ? tr("createAccountBtn") : tr("continueWithEmail")}</button>
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <button onClick={onGoogle} className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-slate-200 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:shadow-sm">
+            <span className="flex w-5 justify-center"><GoogleIcon /></span> {tr("continueWithGoogle")}
+          </button>
+          <p className="text-center text-[12px] leading-relaxed text-slate-500">{tr("pilotAccessNote")}</p>
         </div>
 
         <div className="mt-4 text-center text-[13px] text-slate-500">
@@ -4542,17 +4613,15 @@ function LoginView({ onLogin, onGoogle }) {
           <button onMouseEnter={() => setTip(true)} onMouseLeave={() => setTip(false)} className="text-[13px] font-medium text-violet-600 underline">{tr("whyCalendarAccess")}</button>
           {tip && (
             <div className="absolute bottom-full left-1/2 z-10 mb-2 w-72 -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-2xl">
-              <div className="text-sm font-bold text-slate-800">Effortless meeting notes.</div>
-              <p className="mt-1 text-[13px] leading-relaxed text-slate-500">Octomeet syncs Google Calendar events and recognizes Meet, Zoom and Teams links. Recording availability depends on which platforms are enabled.</p>
+              <div className="text-sm font-bold text-slate-800">{tr("calendarWhyTitle")}</div>
+              <p className="mt-1 text-[13px] leading-relaxed text-slate-500">{tr("calendarWhyBody")}</p>
             </div>
           )}
         </div>
 
-        {signup && (
-          <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-400">
-            By creating an account, I agree to Octomeet's <a href="https://octomeet.ai/termsofservice" target="_blank" rel="noreferrer" className="text-violet-500 underline">Terms of Service</a> and acknowledge I have read the <a href="https://octomeet.ai/privacy-policy" target="_blank" rel="noreferrer" className="text-violet-500 underline">Privacy Policy</a>.
-          </p>
-        )}
+        <p className="mt-5 text-center text-[11px] leading-relaxed text-slate-400">
+          {tr("legalAgreePrefix")} <a href="/terms" target="_blank" rel="noopener" className="text-violet-500 underline">{tr("termsOfService")}</a> {tr("legalAnd")} <a href="/privacy" target="_blank" rel="noopener" className="text-violet-500 underline">{tr("privacyPolicy")}</a>.
+        </p>
       </div>
     </div>
   );
@@ -4937,7 +5006,7 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
           <div className="mx-auto max-w-2xl space-y-5">
 
             {ORG_TAB && TABS[sec] === ORG_TAB && <OrgBrandingSettings key={user.org.logoVersion + ":" + user.org.botName} org={user.org} onSaved={(org) => onOrgUpdated && onOrgUpdated(org)} />}
-            {ADMIN_TAB && TABS[sec] === ADMIN_TAB && <OrgAdminPanel />}
+            {ADMIN_TAB && TABS[sec] === ADMIN_TAB && <><TesterAccessPanel /><OrgAdminPanel /></>}
             {sec === 0 && (<>
               <SecHead icon={Users} title="Profile & Account" desc="Manage name, role, email, password, and SSO settings." />
               <div className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-5">

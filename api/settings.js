@@ -2,6 +2,7 @@
 import { sb } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
 import { defaultBotName } from "./lib/org.js";
+import { recapDefaultForUser } from "./lib/recap-prefs.js";
 
 // Retired recording options are ignored for older clients, without changing
 // unrelated sharing preferences or deleting any existing meeting media.
@@ -24,14 +25,15 @@ export default async function handler(req, res) {
     const uid = await userId(req);
     if (!uid) return res.status(401).json({ error: "not authenticated" });
 
-    // Report Sharing preference defaults (auto-recap ON by default).
-    const PREF_DEFAULTS = { autoRecap: true, internalAccess: true, externalAccess: false, oneClick: true, internalRole: "Editor", updateCalendar: true };
+    // Report Sharing preference defaults. Recap to attendees starts ON only for internal staff; pilot testers
+    // start with recaps to themselves only until they turn it on (api/lib/recap-prefs.js).
+    const prefDefaults = (user) => ({ autoRecap: recapDefaultForUser(user), internalAccess: true, externalAccess: false, oneClick: true, internalRole: "Editor", updateCalendar: true });
     if (req.method === "GET") {
-      const u = await sb(`app_users?id=eq.${uid}&select=auto_join,notetaker_name,recall_calendar_id,recall_calendar_status,sharing_prefs,policy,org_id`);
+      const u = await sb(`app_users?id=eq.${uid}&select=id,email,plan,auto_join,notetaker_name,recall_calendar_id,recall_calendar_status,sharing_prefs,policy,org_id`);
       const row = u[0] || {};
       const org = row.org_id ? (await sb(`organizations?id=eq.${encodeURIComponent(row.org_id)}&select=name,bot_name`))[0] : null;
       if (org) row.notetaker_name = org.bot_name || defaultBotName(org.name); // company accounts: the bot name is set by the company
-      const prefs = { ...PREF_DEFAULTS, ...activeSharingPrefs(row.sharing_prefs) };
+      const prefs = { ...prefDefaults(row), ...activeSharingPrefs(row.sharing_prefs) };
       const policy = (row.policy && typeof row.policy === "object") ? { ...row.policy } : {};
       if (org) policy.notetakerName = row.notetaker_name;
       return res.status(200).json({ org_locked: !!org, org_name: org ? org.name : null, auto_join: row.auto_join !== false, notetaker_name: row.notetaker_name || "OctoMeet AI", recall_connected: !!row.recall_calendar_id, recall_status: row.recall_calendar_status || null, sharing_prefs: prefs, policy });
@@ -42,8 +44,8 @@ export default async function handler(req, res) {
       if (typeof body.auto_join === "boolean") patch.auto_join = body.auto_join;
       if (typeof body.notetaker_name === "string") patch.notetaker_name = body.notetaker_name.slice(0, 80);
       if (body.sharing_prefs && typeof body.sharing_prefs === "object") {
-        const cur = (await sb(`app_users?id=eq.${uid}&select=sharing_prefs`))[0] || {};
-        patch.sharing_prefs = activeSharingPrefs({ ...PREF_DEFAULTS, ...activeSharingPrefs(cur.sharing_prefs), ...activeSharingPrefs(body.sharing_prefs) });
+        const cur = (await sb(`app_users?id=eq.${uid}&select=id,email,plan,sharing_prefs`))[0] || {};
+        patch.sharing_prefs = activeSharingPrefs({ ...prefDefaults(cur), ...activeSharingPrefs(cur.sharing_prefs), ...activeSharingPrefs(body.sharing_prefs) });
       }
       // Meeting Policy: store the whole object AND sync the auto_join + notetaker_name columns
       // the cron/calendar arming already reads, so policy actually drives the bot.

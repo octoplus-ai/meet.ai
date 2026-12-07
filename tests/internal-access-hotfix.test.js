@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { createGoogleOAuthState, consumeGoogleOAuthState, clearGoogleOAuthCookie, googleRedirectUri } from '../api/lib/google-oauth-state.js';
+import { accessForEmail } from '../api/lib/access.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = file => fs.readFileSync(path.join(root, file), 'utf8')
@@ -101,6 +102,7 @@ async function oauth(storedPlan, verified, concurrent = false) {
   const calls = [];
   const callback = vm.createContext({ URL, URLSearchParams, Date, encodeURIComponent,
     consumeGoogleOAuthState, clearGoogleOAuthCookie, googleRedirectUri,
+    accessForEmail: (email) => accessForEmail(email, { database: async () => { throw new Error('built-in accounts never query the database'); } }),
     process: { env: { GOOGLE_CLIENT_SECRET: 'mock', SUPABASE_SERVICE_ROLE_KEY: 'mock' } },
     console: { log() {}, error() {} }, randomToken: () => 'mock-session',
     fetch: async url => ({ json: async () => url.includes('/token') ? { access_token: 'mock-token' }

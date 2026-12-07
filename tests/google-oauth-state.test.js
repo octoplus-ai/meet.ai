@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { createGoogleOAuthState, consumeGoogleOAuthState, clearGoogleOAuthCookie, googleRedirectUri, googleRequestOrigin, GOOGLE_OAUTH_COOKIE } from '../api/lib/google-oauth-state.js';
+import { GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES } from '../api/lib/google-scopes.js';
+import { accessForEmail } from '../api/lib/access.js';
 
 const canonical = 'meet-ai-three-beige.vercel.app', branded = 'meet.octoplusteam.com', shareToken = 'a'.repeat(48);
 const env = { GOOGLE_REDIRECT_URI: `https://${canonical}/api/auth/google/callback`, GOOGLE_CLIENT_SECRET: 'fixture-secret', SUPABASE_SERVICE_ROLE_KEY: 'fixture-only' };
@@ -15,10 +17,11 @@ const readSource = async name => (await readFile(new URL(`../api/auth/google/${n
   .replace(/^import .*;\r?\n/gm, '').replace('export default async function handler', 'async function handler');
 const startSource = await readSource('start'), callbackSource = await readSource('callback');
 
-function handlers({ providerFailure = false, verified = true } = {}) {
+function handlers({ providerFailure = false, verified = true, email = 'santiago@octoplusteam.com', access = null } = {}) {
   const calls = [], writes = [];
   const bindings = { URL, URLSearchParams, Date, encodeURIComponent, console: { error() {} }, process: { env },
-    createGoogleOAuthState, clearGoogleOAuthCookie, googleRequestOrigin,
+    createGoogleOAuthState, clearGoogleOAuthCookie, googleRequestOrigin, GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES,
+    accessForEmail: access || ((who) => accessForEmail(who, { database: async () => { throw new Error('built-in accounts never query the database'); } })),
     googleRedirectUri: () => googleRedirectUri(env),
     consumeGoogleOAuthState: (req, query) => consumeGoogleOAuthState(req, query, { env }),
     randomToken: () => 'fixture-session', shareProofCookie: (token, email) => `om_v_${token}=fixture-proof; Path=/; HttpOnly; Secure; SameSite=Lax`,
@@ -26,7 +29,7 @@ function handlers({ providerFailure = false, verified = true } = {}) {
     fetch: async (url, options) => {
       calls.push({ url, options });
       if (url === 'https://oauth2.googleapis.com/token') return { json: async () => providerFailure ? { error: 'PRIVATE_PROVIDER_ERROR', access_debug: 'PRIVATE_TOKEN' } : { access_token: 'fixture-access' } };
-      if (url === 'https://www.googleapis.com/oauth2/v3/userinfo') return { json: async () => ({ email: 'santiago@octoplusteam.com', email_verified: verified, name: 'Fixture' }) };
+      if (url === 'https://www.googleapis.com/oauth2/v3/userinfo') return { json: async () => ({ email, email_verified: verified, name: 'Fixture' }) };
       throw new Error('Unexpected provider request');
     },
     sb: async (path, options) => { writes.push({ path, options }); return path.startsWith('app_users?email=') ? [{ id: 'fixture-user' }] : []; },
@@ -127,4 +130,52 @@ test('provider errors, denial and failed identity verification never expose payl
   const share = createGoogleOAuthState({ mode: 'share', shareToken }), f = handlers(), res = response();
   await f.callback({ ...reqFor(share), url: '/api/auth/google/callback?state=' + share.state + '&error=PRIVATE_PROVIDER_ERROR' }, res);
   assert.equal(res.headers.location, '/?share=' + shareToken + '&gate=1'); assert.equal(f.calls.length, 0); assert.equal(f.writes.length, 0);
+});
+
+const startScopes = async (suffix) => {
+  const f = handlers(), res = response();
+  await f.start({ method: 'GET', headers: { host: canonical }, url: '/api/auth/google/start' + suffix }, res);
+  const location = new URL(res.headers.location, 'https://' + canonical);
+  return location.origin === 'https://accounts.google.com' ? location.searchParams.get('scope').split(' ') : location.search;
+};
+
+test('everyone signs in with the minimum Google scopes; only ?perm=full adds calendar writes and gmail.send', async () => {
+  const base = await startScopes('');
+  assert.deepEqual(base, ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/calendar.readonly']);
+  assert.equal(base.some(s => /gmail|meetings\.|calendar\.events/.test(s)), false);
+  assert.deepEqual(await startScopes('?addon=1'), base, 'the extension sign-in asks for the same minimum');
+  const full = await startScopes('?perm=full');
+  assert.deepEqual(full, [...GOOGLE_BASE_SCOPES, 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/gmail.send']);
+  assert.deepEqual(full, [...GOOGLE_FULL_SCOPES]);
+  for (const bad of ['?perm=admin', '?perm=full&perm=full', '?perm=full&share=' + shareToken]) assert.equal(await startScopes(bad), '?auth_error=oauth_start_failed');
+  // The branded-host bounce keeps the request for full scopes.
+  const f = handlers(), res = response();
+  await f.start({ method: 'GET', headers: { host: branded }, url: '/api/auth/google/start?perm=full' }, res);
+  assert.equal(new URL(res.headers.location).searchParams.get('perm'), 'full');
+});
+
+test('pilot access: an email without access gets a clear error and no account, session or token is written', async () => {
+  const f = handlers({ email: 'stranger@other.example', access: async () => ({ allowed: false, source: null, plan: null }) }), res = response();
+  await f.callback(reqFor(createGoogleOAuthState({ mode: 'normal' })), res);
+  assert.equal(res.headers.location, '/?auth_error=account_not_allowed');
+  assert.equal(f.writes.length, 0);
+});
+
+test('pilot access: a tester signs in and a NEW account starts on the plan the admin chose', async () => {
+  for (const plan of ['pro', null]) {
+    const f = handlers({ email: 'Ana@Client.example', access: async () => ({ allowed: true, source: 'email', plan }) }), res = response();
+    await f.callback(reqFor(createGoogleOAuthState({ mode: 'normal' })), res);
+    assert.equal(res.headers.location, '/');
+    const insert = f.writes.find(w => w.path === 'app_users?on_conflict=email');
+    assert.equal(insert.options.prefer, 'resolution=ignore-duplicates', 'an existing account keeps its plan');
+    assert.deepEqual([insert.options.body.email, insert.options.body.plan], ['ana@client.example', plan || 'free']);
+    assert.equal(f.writes.filter(w => w.path === 'sessions').length, 1);
+  }
+});
+
+test('pilot access fails closed: a lookup error signs nobody in', async () => {
+  const f = handlers({ email: 'ana@client.example', access: async () => { throw new Error('db down'); } }), res = response();
+  await f.callback(reqFor(createGoogleOAuthState({ mode: 'normal' })), res);
+  assert.equal(res.headers.location, '/?auth_error=oauth_failed');
+  assert.equal(f.writes.length, 0);
 });

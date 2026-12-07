@@ -75,3 +75,9 @@ test('recap automatically includes the partial-capture notice from persisted met
   await notifier.notify(meeting);
   assert.deepEqual(summaries,[PARTIAL_CAPTURE_NOTICES.es+'\n\nActual captured discussion']);
 });
+test('a tester who never chose gets the recap alone; attendees only after opting in',async()=>{
+  await seedNotifications(db,{autoRecap:null,attendees:[{email:'client@example.invalid',responseStatus:'accepted'}]});
+  const quiet=fixture();await quiet.notify(meeting);assert.deepEqual(quiet.sent.map(x=>x.to),['owner@example.invalid']);
+  await seedNotifications(db,{autoRecap:true,attendees:[{email:'client@example.invalid',responseStatus:'accepted'}]});
+  const opted=fixture();await opted.notify(meeting);assert.deepEqual(opted.sent.map(x=>x.to).sort(),['client@example.invalid','owner@example.invalid']);
+});
