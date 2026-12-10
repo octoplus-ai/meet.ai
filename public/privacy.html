@@ -108,8 +108,8 @@ Privacy contact: Santiago Llorach, Co-Founder &amp; CEO, Octoplus AI LLC, <a hre
       <tr><td>Account data</td><td>Until you delete your account</td></tr>
       <tr><td>Zoom OAuth tokens</td><td>Until you disconnect Zoom, Zoom deauthorises the app, or you delete your account; then cleared</td></tr>
       <tr><td>OBF tokens and SDK tokens</td><td>Not stored</td></tr>
-      <tr><td>Recordings (audio, video, screen share)</td><td>Until you delete the meeting or your account; then deleted from all storage (Supabase and Cloudflare R2) within 30 days of the deletion</td></tr>
-      <tr><td>Transcripts, summaries and AI reports</td><td>Until you delete the meeting or your account; then deleted from all storage (Supabase and Cloudflare R2) within 30 days of the deletion</td></tr>
+      <tr><td>Recordings (audio, video, screen share)</td><td>Until you delete the meeting or your account; then deleted from OctoMeet's own storage (Supabase and Cloudflare R2) within 30 days of the deletion</td></tr>
+      <tr><td>Transcripts, summaries and AI reports</td><td>Until you delete the meeting or your account; then deleted from OctoMeet's own storage (Supabase and Cloudflare R2) within 30 days of the deletion. Copies held by the transcription provider (AssemblyAI) follow that provider's retention terms</td></tr>
       <tr><td>Share links and access codes</td><td>Share links stay valid until you revoke them or delete the meeting; one-time email access codes expire after 10 minutes</td></tr>
       <tr><td>Logs</td><td>Retained for the period provided by our hosting providers</td></tr>
       <tr><td>Backups</td><td>Deleted data may remain in provider backups until those backups expire under the provider's backup schedule</td></tr>
@@ -118,7 +118,8 @@ Privacy contact: Santiago Llorach, Co-Founder &amp; CEO, Octoplus AI LLC, <a hre
       <ul>
       <li><strong>A meeting and its report:</strong> use &quot;Delete Report&quot; in OctoMeet. The meeting and its report are removed from your account straight away.</li>
       <li><strong>Your account:</strong> use the account deletion option in OctoMeet and confirm with your email. We remove your meetings, reports, artifacts, bot jobs, OAuth tokens, sessions and Zoom connection from our database, and revoke your Google token.</li>
-      <li><strong>Recording files and other stored content:</strong> when you delete a meeting or your account, we delete the related recordings, transcripts and reports from all storage we use, including our database (Supabase) and recording storage (Cloudflare R2), within 30 days of the deletion. You can also write to us and we will delete them.</li>
+      <li><strong>Recording files and other stored content:</strong> when you delete a meeting or your account, we delete the related recordings, transcripts and reports from OctoMeet's own storage: our database (Supabase), recording storage (Cloudflare R2) and old meeting covers in Supabase Storage. Deletion starts when you delete, and all of it is completed within 30 days. If a file deletion fails, it is logged and retried automatically, at most every 6 hours; if it is still pending after 7 days, it is flagged as overdue so we can fix it. You can also write to us and we will delete them.</li>
+      <li><strong>Copies at the transcription provider:</strong> the transcription provider (AssemblyAI) may keep a copy of the audio and transcript according to its own retention terms. Our bot does not yet delete those copies automatically; automatic deletion at the transcription provider is planned. You can ask us to request deletion from the provider.</li>
       <li>You can also ask us to delete data by emailing <a href="mailto:hello@octoplusteam.com">hello@octoplusteam.com</a>. We respond within 30 days.</li>
       </ul>
       <h2>8. Security</h2>
