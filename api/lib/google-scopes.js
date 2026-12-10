@@ -15,3 +15,12 @@ export const GOOGLE_FULL_SCOPES = Object.freeze([
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/gmail.send",
 ]);
+
+// Any of these lets OctoMeet list the user's events, which auto-join needs. Google's consent screen lets people
+// leave the Calendar box unticked: the sign-in still works, but no meeting is ever detected or joined.
+const CALENDAR_READ_SCOPES = new Set([
+  "https://www.googleapis.com/auth/calendar.readonly",
+  "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/calendar",
+]);
+export const grantsCalendarRead = (scope) => String(scope || "").split(/\s+/).some((s) => CALENDAR_READ_SCOPES.has(s));

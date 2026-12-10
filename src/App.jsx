@@ -153,6 +153,7 @@ const EXTRA = {
     sharedLinkUnavailable: "This shared report link is no longer available", linkInvalidOrRevoked: "The link may be invalid or was revoked by the owner.", loadingSharedReport: "Loading shared report…",
     sharedReportBadge: "Shared report · {role}", viewOnly: "view only", getOctoMeet: "Get OctoMeet",
     gmailNudgeMsg: "Activá el envío de reportes por email: reconectá tu cuenta de Google para conceder el permiso de Gmail (un solo click).", reconnectGoogle: "Reconectar Google", accountSettings: "Account Settings",
+    calendarNudgeMsg: "OctoMeet can't see your Google Calendar, so the bot can't join your meetings on its own. Reconnect Google and tick the Calendar box on Google's screen.", calendarNudgeCta: "Give calendar access",
     planBilling: "Plan & Billing", addPeople2: "Add People", support: "Support",
     logOut: "Log Out", sendingBotToMeeting: "Sending OctoMeet to the meeting…", botJoiningMeeting: "OctoMeet is joining the meeting 🎥",
     pasteMeetingUrlPh: "Meet, Zoom or Teams link + Enter", addToFolder: "Add to Folder", searchFoldersPh: "Search folders...",
@@ -298,6 +299,7 @@ const EXTRA = {
     sharedLinkUnavailable: "Este link de reporte compartido ya no está disponible", linkInvalidOrRevoked: "El link puede ser inválido o fue revocado por el dueño.", loadingSharedReport: "Cargando reporte compartido…",
     sharedReportBadge: "Reporte compartido · {role}", viewOnly: "solo lectura", getOctoMeet: "Obtené OctoMeet",
     gmailNudgeMsg: "Activá el envío de reportes por email: reconectá tu cuenta de Google para conceder el permiso de Gmail (un solo click).", reconnectGoogle: "Reconectar Google", accountSettings: "Configuración de la cuenta",
+    calendarNudgeMsg: "OctoMeet no puede ver tu Google Calendar, así que el bot no puede unirse solo a tus reuniones. Reconectá Google y marcá la casilla del calendario en la pantalla de Google.", calendarNudgeCta: "Dar acceso al calendario",
     planBilling: "Plan y facturación", addPeople2: "Agregar personas", support: "Soporte",
     logOut: "Cerrar sesión", sendingBotToMeeting: "Enviando OctoMeet a la reunión…", botJoiningMeeting: "OctoMeet se está uniendo a la reunión 🎥",
     pasteMeetingUrlPh: "Enlace de Meet, Zoom o Teams + Enter", addToFolder: "Agregar a carpeta", searchFoldersPh: "Buscar carpetas...",
@@ -1519,6 +1521,7 @@ export default function App() {
   const active = useMemo(() => allMeetings.find((m) => m.id === activeId), [allMeetings, activeId]);
   const [shareIntent, setShareIntent] = useState(false);
   const [gmailNudge, setGmailNudge] = useState(true);
+  const [calendarNudge, setCalendarNudge] = useState(true);
   const [navPinned, setNavPinned] = useState(false); // sidebar pinned open -> main content shifts to make room (no overlap)
   // White-label: the browser tab shows the company name.
   useEffect(() => { if (user && user.org && user.org.name) document.title = user.org.name; }, [user && user.org && user.org.name]);
@@ -1582,6 +1585,16 @@ export default function App() {
       {/* Reserve the collapsed width always; when PINNED, shift content to the expanded width so the
           sidebar never covers the header/cards. Hover-preview stays an overlay (no full-page reflow). */}
       <main className={"flex flex-1 flex-col overflow-hidden transition-[padding] duration-200 " + (navPinned ? "pl-60" : "pl-[68px]")}>
+        {/* Every user: without Calendar read access the bot never detects or joins a meeting (Google lets people
+            untick that box at sign-in). The plain sign-in asks for it again and keeps any earlier grant. */}
+        {user && user.calendarReady === false && calendarNudge && (
+          <div role="alert" className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-900">
+            <Calendar size={15} className="shrink-0 text-amber-600" />
+            <span className="flex-1">{tr("calendarNudgeMsg")}</span>
+            <button onClick={() => { window.location.href = "/api/auth/google/start"; }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-violet-500">{tr("calendarNudgeCta")}</button>
+            <button aria-label={tr("dismiss")} onClick={() => setCalendarNudge(false)} className="text-amber-500 transition hover:text-amber-700"><X size={16} /></button>
+          </div>
+        )}
         {user && user.internal && user.gmailReady === false && gmailNudge && (
           <div className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-900">
             <Mail size={15} className="shrink-0 text-amber-600" />
