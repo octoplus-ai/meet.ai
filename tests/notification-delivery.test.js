@@ -9,9 +9,9 @@ before(async()=>{db=await notificationDatabase();rest=notificationRest(db);});af
 const meeting={id:ids.meeting,user_id:ids.user};
 const rows=async()=> (await db.query('select * from meeting_notification_deliveries order by recipient')).rows;
 const ready=()=>db.query("update meeting_notification_deliveries set next_attempt_at=now()-interval '1 second' where status='retry'");
-function fixture({send,ownerToken,botSender,database,backup}={}){
+function fixture({send,ownerToken,botSender,database,backup,relay}={}){
   const sent=[];const notifier=createMeetingNotifier({database:database||rest,ownerToken:ownerToken||(async()=> 'owner-token'),botSender:botSender||(async()=>null),
-    backupReady:()=>!!backup,backup:async(message)=>{sent.push({token:'smtp',to:message.to,from:null});return backup(message);},
+    backupReady:()=>!!backup,relaySender:async()=>relay||null,backup:async(message)=>{sent.push({token:'smtp',to:message.to,from:null});return backup(message);},
     token:()=>randomUUID().replaceAll('-',''),logger:{log(){},error(){}},
     send:async(token,message)=>{sent.push({token,to:message.to,from:message.fromAddress});return send?send(token,message):{ok:true,status:200,id:'gmail-fixture'};},
   });return{sent,...notifier};
@@ -68,7 +68,7 @@ test('delivery table and RPCs are inaccessible to browser roles',async()=>{
 test('recap automatically includes the partial-capture notice from persisted metadata',async()=>{
   await db.query('update meetings set stage_info=$1 where id=$2',[{captureInterrupted:true,recovery:{fullMeetingRecovered:false},languageCode:'es'},ids.meeting]);
   const summaries=[];
-  const notifier=createMeetingNotifier({database:rest,ownerToken:async()=> 'owner-token',botSender:async()=>null,backupReady:()=>false,
+  const notifier=createMeetingNotifier({database:rest,ownerToken:async()=> 'owner-token',botSender:async()=>null,backupReady:()=>false,relaySender:async()=>null,
     token:()=>randomUUID().replaceAll('-',''),logger:{log(){},error(){}},
     render:content=>{summaries.push(content.summary);return{subject:'Fixture',text:content.summary,html:content.summary};},
     send:async()=>({ok:true,status:200,id:'fixture-message'}),
@@ -105,4 +105,20 @@ test('SMTP results map to retry only when the server refused before taking the m
   assert.deepEqual(await smtpBackup(msg,{mail:async()=>({ok:true,id:'<x>'})}),{ok:true,status:250,id:'<x>'});
   assert.equal((await smtpBackup(msg,{mail:async()=>({ok:false,code:'EAUTH'})})).status,550);
   const unknown=await smtpBackup(msg,{mail:async()=>({ok:false,code:'ETIMEDOUT'})});assert.equal(unknown.uncertain,true);assert.equal(unknown.status,undefined);
+});
+test('when the bot mailbox and the owner Gmail refuse, an admin Gmail delivers as OctoMeet AI',async()=>{
+  const msgs=[];
+  const f=fixture({botSender:async()=>({token:'bot-token',fromAddress:'bot@example.invalid'}),relay:{token:'admin-token',fromAddress:'admin@example.invalid'},
+    send:async(token,m)=>{msgs.push(m);return token==='admin-token'?{ok:true,status:200,id:'admin-msg'}:{ok:false,status:403,error:'needScope'};}});
+  await f.notify(meeting);assert.deepEqual(f.sent.map(x=>x.token),['bot-token','owner-token','admin-token']);
+  const last=msgs.at(-1);assert.equal(last.fromAddress,'admin@example.invalid');assert.equal(last.fromName,'OctoMeet AI');assert.equal(last.replyTo,'owner@example.invalid');assert.equal(last.to,'owner@example.invalid');
+  const row=(await rows())[0];assert.equal(row.status,'sent');assert.equal(row.provider_message_id,'admin-msg');
+});
+test('the admin Gmail is never tried after an uncertain or quota failure',async()=>{
+  const f=fixture({relay:{token:'admin-token',fromAddress:'admin@example.invalid'},send:async(token)=>token==='owner-token'?{ok:false,status:429,error:'send_failed'}:{ok:true,status:200}});
+  await f.notify(meeting);assert.deepEqual(f.sent.map(x=>x.token),['owner-token']);assert.equal((await rows())[0].status,'retry');
+});
+test('SMTP backup comes before the admin Gmail, which only covers an explicit SMTP refusal',async()=>{
+  const f=fixture({ownerToken:async()=>null,relay:{token:'admin-token',fromAddress:'admin@example.invalid'},backup:async()=>({ok:false,status:550,error:'smtp_rejected'})});
+  await f.notify(meeting);assert.deepEqual(f.sent.map(x=>x.token),['smtp','admin-token']);assert.equal((await rows())[0].status,'sent');
 });

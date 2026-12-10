@@ -4,22 +4,18 @@
 // (the bot mailbox died on 2026-07-10). Sent through channels that do not depend on the dead account: the SMTP
 // backup when configured, else each admin's own Gmail. Best-effort: never throws.
 import { sb } from "./supa.js";
-import { sendMail, sendViaGmail, BOT_SENDER_EMAIL } from "./email.js";
+import { sendMail, sendViaGmail, adminEmails, BOT_SENDER_EMAIL } from "./email.js";
+export { adminEmails };
 
 const APP = "https://meet.octoplusteam.com/";
 const enc = encodeURIComponent;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-export function adminEmails(env = process.env) {
-  const list = String(env.APP_INTERNAL_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  return [...new Set([...list, "santiago@octoplusteam.com"])].filter((e) => e !== BOT_SENDER_EMAIL);
-}
-
 export function disconnectNotice(email) {
   if (email === BOT_SENDER_EMAIL) return {
     subject: "OctoMeet: el buzón que envía los reportes se desconectó",
     text: `Google rechazó renovar el acceso de ${email}, el buzón que envía los reportes por mail.\n\n`
-      + "Mientras siga así, los usuarios no reciben los reportes por mail (salvo quien tenga su propio Gmail conectado para enviar, o si hay un SMTP de respaldo configurado).\n\n"
+      + "Mientras siga así, los reportes salen por el SMTP de respaldo si está configurado, o si no desde el Gmail de un admin (con remitente OctoMeet AI).\n\n"
       + `Para reconectarlo: abrí una ventana de incógnito, entrá a ${APP}api/auth/google/start?perm=full con ${email} y marcá todas las casillas. Los mails pendientes salen solos después.`,
   };
   return {

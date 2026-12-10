@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {adminEmails, disconnectNotice, alertGoogleDisconnected} from '../api/lib/google-alert.js';
-import {BOT_SENDER_EMAIL} from '../api/lib/email.js';
+import {BOT_SENDER_EMAIL,getRelaySender} from '../api/lib/email.js';
 
 async function googleContext({patchResult}){
   const source=(await readFile(new URL('../api/lib/google.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace(/export /g,'')
@@ -59,4 +59,16 @@ test('without SMTP each admin gets it from their own Gmail',async()=>{
 });
 test('alert never throws',async()=>{
   const r=await alertGoogleDisconnected('u-dead',{database:async()=>{throw new Error('db down');},env,logger:quiet});assert.equal(r.sent,0);
+});
+
+test('relay sender picks the first admin whose Gmail can send',async()=>{
+  const env={APP_INTERNAL_EMAILS:'nogmail@example.invalid,admin@example.invalid'};
+  const ids={'nogmail@example.invalid':'u-no','admin@example.invalid':'u-admin'};
+  const database=async(path)=>{
+    const email=decodeURIComponent(path.match(/email=ilike\.([^&]+)/)?.[1]||'');if(email)return ids[email]?[{id:ids[email],email}]:[];
+    const id=path.match(/user_id=eq\.([^&]+)/)?.[1];return [{scope:id==='u-admin'?'openid https://www.googleapis.com/auth/gmail.send':'openid'}];
+  };
+  const relay=await getRelaySender({},{database,env,tokenFor:async(id)=>id+'-token'});
+  assert.deepEqual(relay,{token:'u-admin-token',fromAddress:'admin@example.invalid'});
+  assert.equal(await getRelaySender({},{database,env,tokenFor:async()=>null}),null);
 });

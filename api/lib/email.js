@@ -30,6 +30,28 @@ export async function getBotSender(options) {
   }
 }
 
+// Internal admins (APP_INTERNAL_EMAILS + the owner account), never the bot mailbox.
+export function adminEmails(env = process.env) {
+  const list = String(env.APP_INTERNAL_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  return [...new Set([...list, "santiago@octoplusteam.com"])].filter((e) => e !== BOT_SENDER_EMAIL);
+}
+
+// Last resort for report emails when the bot mailbox, the owner's Gmail and the SMTP backup cannot send:
+// the first internal admin whose Gmail is connected with gmail.send. null = none available.
+export async function getRelaySender(options, { database = sb, tokenFor = getValidToken, env = process.env } = {}) {
+  for (const email of adminEmails(env)) {
+    try {
+      const user = (await database(`app_users?email=ilike.${encodeURIComponent(email)}&select=id,email`))?.[0];
+      if (!user) continue;
+      const scope = (await database(`oauth_tokens?user_id=eq.${user.id}&provider=eq.google&select=scope`))?.[0]?.scope || "";
+      if (!scope.includes("gmail.send")) continue;
+      const token = await tokenFor(user.id, options);
+      if (token) return { token, fromAddress: user.email };
+    } catch (e) { /* try the next admin */ }
+  }
+  return null;
+}
+
 // Branded domain for every link + asset in outgoing mail: bare *.vercel.app links are a classic
 // spam-filter signal, and the custom domain serves the same deployment.
 const APP = "https://meet.octoplusteam.com/";
