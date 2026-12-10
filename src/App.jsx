@@ -154,6 +154,7 @@ const EXTRA = {
     sharedReportBadge: "Shared report · {role}", viewOnly: "view only", getOctoMeet: "Get OctoMeet",
     gmailNudgeMsg: "Activá el envío de reportes por email: reconectá tu cuenta de Google para conceder el permiso de Gmail (un solo click).", reconnectGoogle: "Reconectar Google", accountSettings: "Account Settings",
     calendarNudgeMsg: "OctoMeet can't see your Google Calendar, so the bot can't join your meetings on its own. Reconnect Google and tick the Calendar box on Google's screen.", calendarNudgeCta: "Give calendar access",
+    botMailboxMsg: "The mailbox that sends report emails (octomeetnotetaker@gmail.com) is disconnected, so nobody gets reports by email. To fix it, open this link in an incognito window, sign in with that mailbox and tick every box. Pending emails go out on their own afterwards.", botMailboxCopy: "Copy link", botMailboxCopied: "Copied",
     planBilling: "Plan & Billing", addPeople2: "Add People", support: "Support",
     logOut: "Log Out", sendingBotToMeeting: "Sending OctoMeet to the meeting…", botJoiningMeeting: "OctoMeet is joining the meeting 🎥",
     pasteMeetingUrlPh: "Meet, Zoom or Teams link + Enter", addToFolder: "Add to Folder", searchFoldersPh: "Search folders...",
@@ -300,6 +301,7 @@ const EXTRA = {
     sharedReportBadge: "Reporte compartido · {role}", viewOnly: "solo lectura", getOctoMeet: "Obtené OctoMeet",
     gmailNudgeMsg: "Activá el envío de reportes por email: reconectá tu cuenta de Google para conceder el permiso de Gmail (un solo click).", reconnectGoogle: "Reconectar Google", accountSettings: "Configuración de la cuenta",
     calendarNudgeMsg: "OctoMeet no puede ver tu Google Calendar, así que el bot no puede unirse solo a tus reuniones. Reconectá Google y marcá la casilla del calendario en la pantalla de Google.", calendarNudgeCta: "Dar acceso al calendario",
+    botMailboxMsg: "El buzón que envía los reportes por mail (octomeetnotetaker@gmail.com) está desconectado, así que nadie recibe los reportes por mail. Para arreglarlo, abrí este link en una ventana de incógnito, entrá con ese buzón y marcá todas las casillas. Los mails pendientes salen solos después.", botMailboxCopy: "Copiar link", botMailboxCopied: "Copiado",
     planBilling: "Plan y facturación", addPeople2: "Agregar personas", support: "Soporte",
     logOut: "Cerrar sesión", sendingBotToMeeting: "Enviando OctoMeet a la reunión…", botJoiningMeeting: "OctoMeet se está uniendo a la reunión 🎥",
     pasteMeetingUrlPh: "Enlace de Meet, Zoom o Teams + Enter", addToFolder: "Agregar a carpeta", searchFoldersPh: "Buscar carpetas...",
@@ -1522,6 +1524,7 @@ export default function App() {
   const [shareIntent, setShareIntent] = useState(false);
   const [gmailNudge, setGmailNudge] = useState(true);
   const [calendarNudge, setCalendarNudge] = useState(true);
+  const [mailboxLinkCopied, setMailboxLinkCopied] = useState(false);
   const [navPinned, setNavPinned] = useState(false); // sidebar pinned open -> main content shifts to make room (no overlap)
   // White-label: the browser tab shows the company name.
   useEffect(() => { if (user && user.org && user.org.name) document.title = user.org.name; }, [user && user.org && user.org.name]);
@@ -1593,6 +1596,15 @@ export default function App() {
             <span className="flex-1">{tr("calendarNudgeMsg")}</span>
             <button onClick={() => { window.location.href = "/api/auth/google/start"; }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-violet-500">{tr("calendarNudgeCta")}</button>
             <button aria-label={tr("dismiss")} onClick={() => setCalendarNudge(false)} className="text-amber-500 transition hover:text-amber-700"><X size={16} /></button>
+          </div>
+        )}
+        {/* Admins only: the bot mailbox sends every report email. When Google stops renewing its access the
+            emails wait in the queue; this says so right away instead of failing silently (it happened for months). */}
+        {user && user.internal && user.botMailboxReady === false && (
+          <div role="alert" className="flex items-center gap-3 border-b border-red-200 bg-red-50 px-6 py-2.5 text-[13px] text-red-900">
+            <Mail size={15} className="shrink-0 text-red-600" />
+            <span className="flex-1">{tr("botMailboxMsg")}</span>
+            <button onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin + "/api/auth/google/start?perm=full"); setMailboxLinkCopied(true); setTimeout(() => setMailboxLinkCopied(false), 2000); } catch (e) {} }} className="flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-red-500">{mailboxLinkCopied ? <Check size={13} /> : <Copy size={13} />}{tr(mailboxLinkCopied ? "botMailboxCopied" : "botMailboxCopy")}</button>
           </div>
         )}
         {user && user.internal && user.gmailReady === false && gmailNudge && (

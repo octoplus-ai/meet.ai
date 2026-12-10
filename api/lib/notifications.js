@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sb } from './supa.js';
 import { getValidToken } from './google.js';
 import { randomToken } from './session.js';
-import { getBotSender, sendViaGmail, reportEmail } from './email.js';
+import { getBotSender, sendViaGmail, sendMail, reportEmail } from './email.js';
 import { deliverReport } from './deliver.js';
 import { partialCaptureSummary } from './capture-integrity.js';
 import { recapToAttendees } from './recap-prefs.js';
@@ -20,8 +20,18 @@ export function recapCoverUrl(meeting, shareToken) {
 
 // No credentials or report bodies enter the delivery ledger. A lease protects each recipient;
 // confirmed sends stay sent, explicit provider rejections retry, and ambiguous sends need review.
+// SMTP backup (GMAIL_NOREPLY_USER/PASS): only these failures happen before the message is handed over,
+// so they are safe to retry; anything else after connecting may have been delivered.
+const SMTP_REJECTED = new Set(['EAUTH', 'ECONNECTION', 'EENVELOPE', 'ETLS', 'EDNS']);
+export const smtpReady = (env = process.env) => !!(env.GMAIL_NOREPLY_USER && env.GMAIL_NOREPLY_PASS);
+export async function smtpBackup(message, { mail = sendMail } = {}) {
+  const r = await mail({ to: message.to, subject: message.subject, html: message.html, text: message.text, fromName: message.fromName, replyTo: message.replyTo });
+  if (r?.ok) return { ok: true, status: 250, id: r.id || null };
+  return SMTP_REJECTED.has(r?.code) ? { ok: false, status: 550, error: 'smtp_rejected' } : { ok: false, error: 'smtp_outcome_unknown', uncertain: true };
+}
+
 export function createMeetingNotifier({ database = sb, ownerToken = getValidToken, botSender = getBotSender,
-  send = sendViaGmail, push = deliverReport, render = reportEmail, request = fetch,
+  send = sendViaGmail, backup = smtpBackup, backupReady = smtpReady, push = deliverReport, render = reportEmail, request = fetch,
   token = randomToken, uuid = randomUUID, now = Date.now, logger = console } = {}) {
   const finish = (job, lease, status, error = null, providerId = null) => database('rpc/finish_meeting_notification', {
     method: 'POST', body: { p_id: job.id, p_lease: lease, p_status: status, p_error: error, p_provider_id: providerId },
@@ -61,7 +71,11 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
         if (!share) { await finish(job, lease, 'cancelled', 'share_revoked'); return 'cancelled'; }
         const [bot, ownToken] = await Promise.all([botSender({ timeoutMs: remaining(8000) }).catch(() => null), ownerToken(job.user_id, { timeoutMs: remaining(8000) }).catch(() => null)]);
         const accessToken = bot?.token || ownToken;
-        if (!accessToken) { await finish(job, lease, 'retry', 'no_sender'); return 'retry'; }
+        const hasBackup = !!backupReady();
+        if (!accessToken && !hasBackup) {
+          logger.error('[recap]', job.id, 'no_sender: reconnect the bot mailbox or set GMAIL_NOREPLY_USER/PASS');
+          await finish(job, lease, 'retry', 'no_sender'); return 'retry';
+        }
         let whenText = '';
         if (meeting.start_time) whenText = new Date(meeting.start_time).toLocaleString('en-US', { month: 'long', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' });
         const sharer = owner.name || owner.email;
@@ -71,14 +85,25 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
         if (!(await stillAvailable())) { await finish(job, lease, 'cancelled', 'meeting_unavailable'); return 'cancelled'; }
         const message = { ...content, to: claimed.recipient, fromName: `${sharer} via OctoMeet AI`, replyTo: owner.email };
         if (now() >= deadline) { await finish(job, lease, 'retry', 'time_budget'); return 'retry'; }
-        attempted = true;
-        result = await send(accessToken, { ...message, fromAddress: bot?.fromAddress || owner.email }, { timeoutMs: remaining(15000) });
-        // Only retry a different sender after an explicit authentication rejection: network
-        // errors may happen after Gmail accepted the message and must never cause a duplicate.
-        if (!result.ok && result.error === 'needScope' && bot?.token && ownToken && ownToken !== bot.token && now() < deadline) {
-          if (!(await stillAvailable())) { await finish(job, lease, 'cancelled', 'meeting_unavailable'); return 'cancelled'; }
-          result = await send(ownToken, { ...message, fromAddress: owner.email }, { timeoutMs: remaining(15000) });
+        if (accessToken) {
+          attempted = true;
+          result = await send(accessToken, { ...message, fromAddress: bot?.fromAddress || owner.email }, { timeoutMs: remaining(15000) });
+          // Only retry a different sender after an explicit authentication rejection: network
+          // errors may happen after Gmail accepted the message and must never cause a duplicate.
+          if (!result.ok && result.error === 'needScope' && bot?.token && ownToken && ownToken !== bot.token && now() < deadline) {
+            if (!(await stillAvailable())) { await finish(job, lease, 'cancelled', 'meeting_unavailable'); return 'cancelled'; }
+            result = await send(ownToken, { ...message, fromAddress: owner.email }, { timeoutMs: remaining(15000) });
+          }
         }
+        // SMTP backup: when there is no Gmail sender, or Gmail refused every sender before
+        // accepting the message. Never after an uncertain outcome (it may have been delivered).
+        if (hasBackup && (!accessToken || (!result.ok && result.error === 'needScope')) && now() < deadline) {
+          if (accessToken && !(await stillAvailable())) { await finish(job, lease, 'cancelled', 'meeting_unavailable'); return 'cancelled'; }
+          attempted = true;
+          result = await backup(message);
+          logger.log('[recap]', job.id, 'smtp backup', result.ok ? 'sent' : result.error);
+        }
+        if (!result) { await finish(job, lease, 'retry', 'time_budget'); return 'retry'; }
       }
       const status = result.ok ? 'sent' : result.uncertain || !result.status ? 'uncertain' : 'retry';
       await finish(job, lease, status, result.ok ? null : result.error || 'delivery_failed', result.id || null);

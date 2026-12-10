@@ -6,7 +6,7 @@ import nodemailer from "nodemailer";
 import { sb } from "./supa.js";
 import { getValidToken } from "./google.js";
 
-const BOT_SENDER_EMAIL = (process.env.BOT_SENDER_EMAIL || "octomeetnotetaker@gmail.com").toLowerCase();
+export const BOT_SENDER_EMAIL = (process.env.BOT_SENDER_EMAIL || "octomeetnotetaker@gmail.com").toLowerCase();
 
 // Resolve the bot mailbox's Gmail OAuth token (the bot account simply logs into the app once,
 // like any user - its tokens land in oauth_tokens). We memoize ONLY the identity lookup (with a
@@ -93,7 +93,7 @@ export async function sendMail({ to, subject, html, text, fromName, replyTo }) {
     return { ok: true, id: info.messageId, sent: list.length };
   } catch (e) {
     console.error("[email] send failed:", e && (e.message || e));
-    return { ok: false, error: String(e.message || e) };
+    return { ok: false, error: String(e.message || e), code: e && e.code };
   }
 }
 

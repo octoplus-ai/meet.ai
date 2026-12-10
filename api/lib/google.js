@@ -31,6 +31,15 @@ export async function getValidToken(userId, { timeoutMs = 8000 } = {}) {
       });
     } else {
       console.error("[google] token refresh failed:", nt.error === 'invalid_grant' ? 'reconnect_required' : 'provider_rejected');
+      if (nt.error === 'invalid_grant') {
+        // Permanently refused (expired or revoked). Drop the dead refresh token so the app shows "reconnect"
+        // (/api/me), and tell the admins ONCE: only the request that actually clears it sends the alert. The
+        // expiry filter keeps a fresh sign-in that landed meanwhile from being wiped.
+        const cleared = await sb(`oauth_tokens?user_id=eq.${userId}&provider=eq.google&refresh_token=not.is.null&${tk.expiry ? `expiry=eq.${encodeURIComponent(tk.expiry)}` : "expiry=is.null"}&select=user_id`, {
+          method: "PATCH", prefer: "return=representation", body: { refresh_token: null },
+        }).catch(() => null);
+        if (Array.isArray(cleared) && cleared.length) await import("./google-alert.js").then((m) => m.alertGoogleDisconnected(userId)).catch(() => {});
+      }
       // Do NOT hand back the stale token: callers treat any truthy token as "connected" and
       // would send doomed 401 requests instead of falling back (e.g. bot sender -> owner Gmail).
       return null;

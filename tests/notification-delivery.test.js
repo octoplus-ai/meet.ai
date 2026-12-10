@@ -1,7 +1,7 @@
 import test, {before,after,beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {createMeetingNotifier} from '../api/lib/notifications.js';
+import {createMeetingNotifier,smtpBackup} from '../api/lib/notifications.js';
 import {PARTIAL_CAPTURE_NOTICES} from '../api/lib/capture-integrity.js';
 import {notificationDatabase,notificationRest,seedNotifications,ids} from './helpers/notification-db.mjs';
 let db,rest;
@@ -9,8 +9,9 @@ before(async()=>{db=await notificationDatabase();rest=notificationRest(db);});af
 const meeting={id:ids.meeting,user_id:ids.user};
 const rows=async()=> (await db.query('select * from meeting_notification_deliveries order by recipient')).rows;
 const ready=()=>db.query("update meeting_notification_deliveries set next_attempt_at=now()-interval '1 second' where status='retry'");
-function fixture({send,ownerToken,botSender,database}={}){
+function fixture({send,ownerToken,botSender,database,backup}={}){
   const sent=[];const notifier=createMeetingNotifier({database:database||rest,ownerToken:ownerToken||(async()=> 'owner-token'),botSender:botSender||(async()=>null),
+    backupReady:()=>!!backup,backup:async(message)=>{sent.push({token:'smtp',to:message.to,from:null});return backup(message);},
     token:()=>randomUUID().replaceAll('-',''),logger:{log(){},error(){}},
     send:async(token,message)=>{sent.push({token,to:message.to,from:message.fromAddress});return send?send(token,message):{ok:true,status:200,id:'gmail-fixture'};},
   });return{sent,...notifier};
@@ -67,7 +68,7 @@ test('delivery table and RPCs are inaccessible to browser roles',async()=>{
 test('recap automatically includes the partial-capture notice from persisted metadata',async()=>{
   await db.query('update meetings set stage_info=$1 where id=$2',[{captureInterrupted:true,recovery:{fullMeetingRecovered:false},languageCode:'es'},ids.meeting]);
   const summaries=[];
-  const notifier=createMeetingNotifier({database:rest,ownerToken:async()=> 'owner-token',botSender:async()=>null,
+  const notifier=createMeetingNotifier({database:rest,ownerToken:async()=> 'owner-token',botSender:async()=>null,backupReady:()=>false,
     token:()=>randomUUID().replaceAll('-',''),logger:{log(){},error(){}},
     render:content=>{summaries.push(content.summary);return{subject:'Fixture',text:content.summary,html:content.summary};},
     send:async()=>({ok:true,status:200,id:'fixture-message'}),
@@ -80,4 +81,28 @@ test('a tester who never chose gets the recap alone; attendees only after opting
   const quiet=fixture();await quiet.notify(meeting);assert.deepEqual(quiet.sent.map(x=>x.to),['owner@example.invalid']);
   await seedNotifications(db,{autoRecap:true,attendees:[{email:'client@example.invalid',responseStatus:'accepted'}]});
   const opted=fixture();await opted.notify(meeting);assert.deepEqual(opted.sent.map(x=>x.to).sort(),['client@example.invalid','owner@example.invalid']);
+});
+
+test('with no Gmail sender the SMTP backup delivers instead of waiting for a reconnect',async()=>{
+  const f=fixture({ownerToken:async()=>null,backup:async()=>({ok:true,status:250,id:'smtp-1'})});
+  await f.notify(meeting);assert.deepEqual(f.sent.map(x=>x.token),['smtp']);
+  const row=(await rows())[0];assert.equal(row.status,'sent');assert.equal(row.provider_message_id,'smtp-1');
+});
+test('SMTP backup runs only after every Gmail sender explicitly refused',async()=>{
+  const f=fixture({botSender:async()=>({token:'bot-token',fromAddress:'bot@example.invalid'}),send:async()=>({ok:false,status:403,error:'needScope'}),backup:async()=>({ok:true,status:250,id:'smtp-2'})});
+  await f.notify(meeting);assert.deepEqual(f.sent.map(x=>x.token),['bot-token','owner-token','smtp']);assert.equal((await rows())[0].status,'sent');
+});
+test('an uncertain Gmail send never falls back to SMTP',async()=>{
+  const f=fixture({send:async()=>({ok:false,error:'send_outcome_unknown',uncertain:true}),backup:async()=>({ok:true,status:250,id:'smtp-3'})});
+  await f.notify(meeting);assert.deepEqual(f.sent.map(x=>x.token),['owner-token']);assert.equal((await rows())[0].status,'uncertain');
+});
+test('a Gmail success never also sends through SMTP',async()=>{
+  const f=fixture({backup:async()=>({ok:true,status:250,id:'smtp-4'})});
+  await f.notify(meeting);assert.deepEqual(f.sent.map(x=>x.token),['owner-token']);
+});
+test('SMTP results map to retry only when the server refused before taking the message',async()=>{
+  const msg={to:'a@example.invalid',subject:'s',html:'h',text:'t'};
+  assert.deepEqual(await smtpBackup(msg,{mail:async()=>({ok:true,id:'<x>'})}),{ok:true,status:250,id:'<x>'});
+  assert.equal((await smtpBackup(msg,{mail:async()=>({ok:false,code:'EAUTH'})})).status,550);
+  const unknown=await smtpBackup(msg,{mail:async()=>({ok:false,code:'ETIMEDOUT'})});assert.equal(unknown.uncertain,true);assert.equal(unknown.status,undefined);
 });
