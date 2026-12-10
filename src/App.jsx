@@ -1174,8 +1174,20 @@ function ShareSignInGate({ token, emailHint, wrongAccount, onVerified }) {
           </>
         )}
         {msg && <p role="status" className="mt-3 text-[12px] text-slate-500">{tf(msg.key, msg.values || {})}</p>}
+        <LegalLinks className="mt-5 text-slate-400" />
       </div>
     </div>
+  );
+}
+
+// Privacy Policy and Terms of Service (public pages /privacy and /terms): login, share gate and footers.
+export function LegalLinks({ className = "" }) {
+  return (
+    <nav aria-label="Legal" className={"flex flex-wrap items-center justify-center gap-x-2 text-[11px] " + className}>
+      <a href="/privacy" target="_blank" rel="noopener" className="hover:underline">{tr("privacyPolicy")}</a>
+      <span aria-hidden="true">·</span>
+      <a href="/terms" target="_blank" rel="noopener" className="hover:underline">{tr("termsOfService")}</a>
+    </nav>
   );
 }
 
@@ -1356,7 +1368,7 @@ export function SharedReportView({ token, lang, setLang }) {
         <span className="text-[15px] font-bold text-slate-900">OctoMeet</span>
         <span className="hidden rounded-full bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 md:inline">{tf("sharedReportBadge", { role: role === "Editor" ? "Editor" : tr("viewOnly") })}</span>
         <div className="ms-auto">{languageSelector}</div>
-        <a href="https://meet-ai-three-beige.vercel.app/" target="_blank" rel="noreferrer" className="hidden min-h-11 items-center rounded-lg bg-violet-600 px-3 text-[12px] font-semibold text-white transition hover:bg-violet-500 sm:inline-flex">{tr("getOctoMeet")}</a>
+        <a href="/" target="_blank" rel="noreferrer" className="hidden min-h-11 items-center rounded-lg bg-violet-600 px-3 text-[12px] font-semibold text-white transition hover:bg-violet-500 sm:inline-flex">{tr("getOctoMeet")}</a>
       </header>
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-violet-100 bg-violet-50 px-4 py-2 text-sm text-slate-600 sm:px-5">
         <span role="status" aria-live="polite" className="flex items-center gap-2">
@@ -1371,6 +1383,7 @@ export function SharedReportView({ token, lang, setLang }) {
             this view too - a no-op left the UI stale and made unchecking items impossible. */}
         <MeetingDetail key={translation ? "translated" : "original"} meeting={shownMeeting} meetings={[shownMeeting]} shared role={translation ? "Viewer" : role} shareTok={token} onBack={null} onUpdate={(list) => { if (translation) return; const next = Array.isArray(list) && list.find((x) => x && x.id === meeting.id); if (next) setMeeting(next); }} />
       </div>
+      <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-1.5"><LegalLinks className="text-slate-400" /></footer>
     </div>
   );
 }
@@ -2120,6 +2133,7 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
               </div>
               <ChevronRight size={16} className="ml-auto text-slate-500" />
             </button>
+            <LegalLinks className="mt-2 text-slate-500" />
           </>
         )}
       </div>

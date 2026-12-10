@@ -1,14 +1,15 @@
 // Account deletion (GDPR "right to erasure"). Requires a valid session AND an email-confirmation match,
 // then permanently deletes ALL of the user's data across every table (children before parents, FK-safe),
 // best-effort revokes their Google OAuth token, kills their sessions, and expires the cookie. Irreversible.
-// Uses the service-role client (bypasses RLS). Bot recording files in R2 (recordings/<userId>/...) are queued
-// for physical deletion before the rows go and purged right away; failures retry from the auto-join cron
-// (media-purge.js). A company recording that colleagues still have a copy of stays until the last copy goes.
+// Uses the service-role client (bypasses RLS). Every stored file (R2 recordings/, private/ and recovery/
+// folders of the user, legacy Supabase covers) is queued for physical deletion before the rows go and purged
+// right away; failures are recorded and retry from the auto-join cron (media-purge.js). A company recording
+// that colleagues still have a copy of stays until the last copy goes.
 import { sb } from "../lib/supa.js";
 import { currentUser } from "../lib/session.js";
 import { requestRtmsDeletion } from '../lib/rtms-cleanup.js';
 import { requireZoomMutation } from '../lib/zoom-security.js';
-import { mediaOwner, queueMediaPurge, queueFolderPurge, drainMediaPurges } from '../lib/media-purge.js';
+import { mediaOwner, supabaseCoverPath, queueMediaPurge, queueFolderPurge, drainMediaPurges } from '../lib/media-purge.js';
 
 export const config = { maxDuration: 60 };
 
@@ -52,11 +53,12 @@ export default async function handler(req, res) {
       if (tokens.length) await sb(`share_otps?token=in.(${tokens.map(enc).join(",")})`, { method: "DELETE" });
     } catch (e) {}
 
-    // 2) Queue the recording files first (own folder + videos of colleague copies), so a failure below
-    //    cannot strand them; then delete every user-owned row, children before parents (FK-safe).
-    //    The folder sweep covers the user's own files; colleague copies point at another folder.
-    const recorded = await sb(`meetings?user_id=eq.${enc(uid)}&capture_mode=eq.inhouse_bot&select=id,user_id,capture_mode,stage_info`);
-    const purges = [...await queueMediaPurge((recorded || []).filter((row) => mediaOwner(row)?.owner !== uid), 'account_deleted'), ...await queueFolderPurge(uid)];
+    // 2) Queue the files first, so a failure below cannot strand them; then delete every user-owned row,
+    //    children before parents (FK-safe). The folder sweep covers the user's own R2 files; colleague copies
+    //    point at another folder and legacy covers live in Supabase Storage, so those go per meeting.
+    const rows = await sb(`meetings?user_id=eq.${enc(uid)}&select=id,user_id,capture_mode,stage_info,cover_url`);
+    const perMeeting = (rows || []).filter((row) => mediaOwner(row)?.owner !== uid || supabaseCoverPath(row.cover_url));
+    const purges = [...await queueMediaPurge(perMeeting, 'account_deleted'), ...await queueFolderPurge(uid)];
     await sb(`reports?user_id=eq.${enc(uid)}`, { method: "DELETE" });
     await sb(`meetings?user_id=eq.${enc(uid)}`, { method: "DELETE" });
     await sb(`artifacts?user_id=eq.${enc(uid)}`, { method: "DELETE" });
