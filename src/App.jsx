@@ -153,7 +153,7 @@ const EXTRA = {
     sharedLinkUnavailable: "This shared report link is no longer available", linkInvalidOrRevoked: "The link may be invalid or was revoked by the owner.", loadingSharedReport: "Loading shared report…",
     sharedReportBadge: "Shared report · {role}", viewOnly: "view only", getOctoMeet: "Get OctoMeet",
     gmailNudgeMsg: "Activá el envío de reportes por email: reconectá tu cuenta de Google para conceder el permiso de Gmail (un solo click).", reconnectGoogle: "Reconectar Google", accountSettings: "Account Settings",
-    calendarNudgeMsg: "OctoMeet can't see your Google Calendar, so the bot can't join your meetings on its own. Reconnect Google and tick the Calendar box on Google's screen.", calendarNudgeCta: "Give calendar access",
+    calendarNudgeMsg: "OctoMeet can't see your Google Calendar, so the bot can't join your meetings on its own. Reconnect Google and tick the Calendar box on Google's screen.", calendarNudgeCta: "Give calendar access", schedulingSoon: "Scheduling links are coming soon.",
     botMailboxMsg: "The mailbox that sends report emails (octomeetnotetaker@gmail.com) is disconnected, so nobody gets reports by email. To fix it, open this link in an incognito window, sign in with that mailbox and tick every box. Pending emails go out on their own afterwards.", botMailboxCopy: "Copy link", botMailboxCopied: "Copied",
     planBilling: "Plan & Billing", addPeople2: "Add People", support: "Support",
     logOut: "Log Out", sendingBotToMeeting: "Sending OctoMeet to the meeting…", botJoiningMeeting: "OctoMeet is joining the meeting 🎥",
@@ -300,7 +300,7 @@ const EXTRA = {
     sharedLinkUnavailable: "Este link de reporte compartido ya no está disponible", linkInvalidOrRevoked: "El link puede ser inválido o fue revocado por el dueño.", loadingSharedReport: "Cargando reporte compartido…",
     sharedReportBadge: "Reporte compartido · {role}", viewOnly: "solo lectura", getOctoMeet: "Obtené OctoMeet",
     gmailNudgeMsg: "Activá el envío de reportes por email: reconectá tu cuenta de Google para conceder el permiso de Gmail (un solo click).", reconnectGoogle: "Reconectar Google", accountSettings: "Configuración de la cuenta",
-    calendarNudgeMsg: "OctoMeet no puede ver tu Google Calendar, así que el bot no puede unirse solo a tus reuniones. Reconectá Google y marcá la casilla del calendario en la pantalla de Google.", calendarNudgeCta: "Dar acceso al calendario",
+    calendarNudgeMsg: "OctoMeet no puede ver tu Google Calendar, así que el bot no puede unirse solo a tus reuniones. Reconectá Google y marcá la casilla del calendario en la pantalla de Google.", calendarNudgeCta: "Dar acceso al calendario", schedulingSoon: "Los links de agenda llegan pronto.",
     botMailboxMsg: "El buzón que envía los reportes por mail (octomeetnotetaker@gmail.com) está desconectado, así que nadie recibe los reportes por mail. Para arreglarlo, abrí este link en una ventana de incógnito, entrá con ese buzón y marcá todas las casillas. Los mails pendientes salen solos después.", botMailboxCopy: "Copiar link", botMailboxCopied: "Copiado",
     planBilling: "Plan y facturación", addPeople2: "Agregar personas", support: "Soporte",
     logOut: "Cerrar sesión", sendingBotToMeeting: "Enviando OctoMeet a la reunión…", botJoiningMeeting: "OctoMeet se está uniendo a la reunión 🎥",
@@ -1625,12 +1625,12 @@ export default function App() {
         {view === "support" && <SupportView onBack={() => setView("reports")} />}
         {view === "logout" && <LogoutView onCancel={() => setView("reports")} onLogout={logout} />}
         {view === "folders" && <FoldersView onAsk={goAsk} meetings={allMeetings} onOpenFolder={(name) => { setFolderFilter(name); setView("reports"); }} user={user} />}
-        {view === "calendar" && <CalendarView onAsk={goAsk} initialTab={calTab} meetings={allMeetings} onOpen={openMeeting} />}
+        {view === "calendar" && <CalendarView onAsk={goAsk} initialTab={calTab} meetings={allMeetings} onOpen={openMeeting} user={user} />}
         {view === "for-you" && <ForYouView meetings={allMeetings} onOpen={openMeeting} onAsk={goAsk} user={user} />}
         {view === "coaching" && <CoachingView meetings={allMeetings} onOpen={openMeeting} onAsk={goAsk} user={user} />}
         {view === "recommendations" && <RecommendationsView meetings={allMeetings} onOpen={openMeeting} onAsk={goAsk} user={user} />}
         {view === "integrations" && <IntegrationsView onAsk={goAsk} />}
-        {view === "meeting-policy" && <MeetingPolicyView onAsk={goAsk} />}
+        {view === "meeting-policy" && <MeetingPolicyView onAsk={goAsk} user={user} />}
       </main>
       {uploadOpen && <UploadModal onClose={() => setUploadOpen(false)} onSave={handleUploadSave} onUploaded={handleMediaUploaded} />}
       {user && user.org && user.org.role === "admin" && !user.org.setupDone && <OrgOnboarding org={user.org} onDone={(org) => setUser((u) => (u ? { ...u, org } : u))} />}
@@ -2011,7 +2011,7 @@ function MenuItem({ icon: Icon, label, onClick }) {
 }
 function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned, setPinned }) {
   const uName = user?.name || user?.email || "You";
-  const uEmail = user?.email || "nicolas@octomeet.ai";
+  const uEmail = user?.email || "";
   const uInit = initialsOf(uName);
   const [copied, setCopied] = useState(false);
   // `pinned` is lifted to the parent so <main> can shift its padding and never be overlapped.
@@ -2025,13 +2025,10 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
   // Collapsed by default; expands on hover or when pinned, and stays open while any popup is active.
   const collapsed = !(pinned || hovered || langOpen || menuOpen || durOpen || liveOpen);
   const copyLink = async () => {
-    try { await navigator.clipboard.writeText("https://cal.octomeet.ai/nicolas-82n88"); } catch {}
-    setCopied(true); setTimeout(() => setCopied(false), 1600);
+    toast(tr("schedulingSoon")); // no real booking page yet: never copy a made-up link
   };
   const copyDur = async (d) => {
-    const slug = d === "Any duration" ? "" : "/" + d.split("-")[0] + "-min";
-    try { await navigator.clipboard.writeText("https://cal.octomeet.ai/nicolas-82n88" + slug); } catch {}
-    setCopied(true); setDurOpen(false); setTimeout(() => setCopied(false), 1600);
+    setDurOpen(false); toast(tr("schedulingSoon"));
   };
 
   return (
@@ -3337,7 +3334,7 @@ function MonthCalendar({ cursor, setCursor, byDay, onPick }) {
     </div>
   );
 }
-export function CalendarView({ onAsk, initialTab, meetings, onOpen }) {
+export function CalendarView({ onAsk, initialTab, meetings, onOpen, user }) {
   const [tab, setTab] = useState(initialTab || "month");
   const [cursor, setCursor] = useState(() => new Date()); // viewed month
   const [pick, setPick] = useState(null); // event clicked in the grid -> detail popover
@@ -3483,7 +3480,7 @@ export function CalendarView({ onAsk, initialTab, meetings, onOpen }) {
 
   return (
     <>
-      <SectionTop title="Calendar" onAsk={onAsk} right={<button onClick={async () => { try { await navigator.clipboard.writeText("https://cal.octomeet.ai/nicolas-82n88"); } catch (e) {} toast("Scheduling link copied"); }} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-violet-500"><Link2 size={15} /> Scheduling Link</button>} />
+      <SectionTop title="Calendar" onAsk={onAsk} right={<button onClick={() => toast(tr("schedulingSoon"))} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-violet-500"><Link2 size={15} /> Scheduling Link</button>} />
       <div className="flex-1 overflow-y-auto px-6 py-5">
         <div className="mb-5 flex items-center gap-5 border-b border-slate-200">
           {[{ k: "month", l: "Calendar" }, { k: "upcoming", l: "List" }, { k: "schedule", l: "Schedule" }, { k: "scheduling", l: "Scheduling" }].map((tb) => (
@@ -3570,18 +3567,18 @@ export function CalendarView({ onAsk, initialTab, meetings, onOpen }) {
         ) : (
           <div className="space-y-6">
             <div className="flex items-center justify-between rounded-lg bg-slate-50 px-4 py-3 text-sm">
-              <span className="flex items-center gap-1.5 text-slate-600"><BrandIcon name="googleCalendar" size={16} /> Scheduling based on: <b>nicolas@octomeet.ai</b> (Google Calendar)</span>
+              <span className="flex items-center gap-1.5 text-slate-600"><BrandIcon name="googleCalendar" size={16} /> Scheduling based on: <b>{user?.email}</b> (Google Calendar)</span>
               <span className="flex gap-4 text-[13px] font-semibold text-violet-600"><button onClick={() => toast("Change calendar - coming soon")}>Change Calendar</button><button onClick={() => toast("Scheduling settings - coming soon")}>Scheduling Settings</button></span>
             </div>
             <div>
               <h3 className="text-lg font-bold text-slate-900">Default scheduling links</h3>
-              <p className="mb-4 text-sm text-slate-500">Allows others to schedule a meeting with you. <span className="text-violet-600">cal.octomeet.ai/nicolas-82n88</span></p>
+              <p className="mb-4 text-sm text-slate-500">Allows others to schedule a meeting with you. <span className="text-slate-400">{tr("schedulingSoon")}</span></p>
               <div className="space-y-3">
                 {links.map((l) => (
                   <div key={l.m} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4">
                     <div className="flex items-center gap-3">
                       <CalToggle on={true} />
-                      <div><div className="text-sm font-semibold text-slate-800">{l.m}-minute Meeting</div><div className="text-[12px] text-violet-600">cal.octomeet.ai/nicolas-82n88/{l.m}-min</div></div>
+                      <div><div className="text-sm font-semibold text-slate-800">{l.m}-minute Meeting</div></div>
                     </div>
                     <Link2 size={16} className="text-slate-400" />
                   </div>
@@ -4450,7 +4447,8 @@ function IntegrationsView({ onAsk }) {
 
 /* ============================ MEETING POLICY ===================== */
 const DEFAULT_POLICY = { autoJoin: true, recording: true, consent: true, affective: true, externalShare: false, lockMembers: false, which: "all", who: "any", retention: "90", notetakerName: "OctoMeet AI" };
-function MeetingPolicyView({ onAsk }) {
+function MeetingPolicyView({ onAsk, user }) {
+  const domain = String(user?.email || "").split("@")[1] || "your domain";
   const [orgLock, setOrgLock] = useState(null);
   const [p, setP] = useState(DEFAULT_POLICY);
   // Single source of truth = the DB (so the auto-join cron + bot honor it). Falls back to the
@@ -4472,7 +4470,7 @@ function MeetingPolicyView({ onAsk }) {
       <div className="flex-1 overflow-y-auto px-6 py-6">
         <div className="mx-auto max-w-2xl space-y-5">
           <SecHead icon={ShieldCheck} title={tr("meetingPolicyHead")} desc={tr("meetingPolicyDesc")} />
-          <div className="rounded-lg bg-violet-50 p-3 text-[13px] text-violet-700">{tr("policyDefaultsNote")}</div>
+          <div className="rounded-lg bg-violet-50 p-3 text-[13px] text-violet-700">{tr("policyDefaultsNote").replace("octomeet.ai", domain)}</div>
 
           <div className="text-sm font-bold text-slate-800">Auto-Join</div>
           <ToggleRow title={tr("autoJoinMeetings")} desc="Octomeet automatically joins scheduled meetings from connected calendars." on={p.autoJoin} onChange={(v) => set1("autoJoin", v)}>
@@ -4486,7 +4484,7 @@ function MeetingPolicyView({ onAsk }) {
                 <div>
                   <div className="mb-1 text-[13px] font-semibold text-slate-700">Who's invited</div>
                   <Radio label="Any participants" desc="Join regardless of who is invited" def checked={who === "any"} onClick={() => set1("who", "any")} />
-                  <Radio label="Internal only" desc="Only when all invitees are @octomeet.ai" checked={who === "internal"} onClick={() => set1("who", "internal")} />
+                  <Radio label="Internal only" desc={"Only when all invitees are @" + domain} checked={who === "internal"} onClick={() => set1("who", "internal")} />
                 </div>
               </div>
             )}
@@ -4511,7 +4509,7 @@ function MeetingPolicyView({ onAsk }) {
           </div>
 
           <div className="text-sm font-bold text-slate-800">{tr("permissions")}</div>
-          <ToggleRow title={tr("allowExternalSharing")} desc="Members can share reports with people outside octomeet.ai." on={p.externalShare} onChange={(v) => set1("externalShare", v)} />
+          <ToggleRow title={tr("allowExternalSharing")} desc={"Members can share reports with people outside " + domain + "."} on={p.externalShare} onChange={(v) => set1("externalShare", v)} />
           <ToggleRow title={tr("lockSettingsMembers")} desc="Members cannot override these workspace defaults." on={p.lockMembers} onChange={(v) => set1("lockMembers", v)} />
         </div>
       </div>
@@ -4671,7 +4669,7 @@ function SupportView({ onBack }) {
   const cards = [
     { icon: FileText, title: tr("helpCenter"), desc: "Browse guides and articles." },
     { icon: MessageSquareText, title: tr("chatWithUs"), desc: "Get help from our support team." },
-    { icon: Mail, title: "Email support", desc: "support@octomeet.ai" },
+    { icon: Mail, title: "Email support", desc: "hello@octoplusteam.com" },
     { icon: Sparkles, title: tr("whatsNew"), desc: "Latest features and updates." },
   ];
   return (
@@ -4685,7 +4683,7 @@ function SupportView({ onBack }) {
         <p className="mt-1 text-sm text-slate-500">Find answers, contact us, or send feedback.</p>
         <div className="mt-6 grid gap-4 sm:grid-cols-2">
           {cards.map((c) => (
-            <button key={c.title} onClick={() => { if (c.title === "Email support") { window.location.href = "mailto:support@octomeet.ai"; } else { toast(c.title + " - coming soon"); } }} className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-violet-300 hover:shadow-sm">
+            <button key={c.title} onClick={() => { if (c.title === "Email support") { window.location.href = "mailto:hello@octoplusteam.com"; } else { toast(c.title + " - coming soon"); } }} className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-violet-300 hover:shadow-sm">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-500"><c.icon size={18} /></div>
               <div><div className="text-sm font-semibold text-slate-800">{c.title}</div><div className="text-[13px] text-slate-500">{c.desc}</div></div>
             </button>
@@ -4900,7 +4898,7 @@ function ToggleRow({ title, desc, on, onChange, children }) {
     </div>
   );
 }
-function IntegRow({ name, brand, connectedAs }) {
+function IntegRow({ name, brand, connectedAs, onConnect }) {
   return (
     <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3.5 last:border-0">
       <div className="flex items-center gap-3">
@@ -4912,7 +4910,7 @@ function IntegRow({ name, brand, connectedAs }) {
       </div>
       {connectedAs
         ? <button onClick={() => toast("Manage " + name)} className="rounded-lg border border-violet-300 px-4 py-1.5 text-[13px] font-semibold text-violet-700 hover:bg-violet-50">Manage</button>
-        : <button onClick={() => toast("Connecting " + name + "…")} className="rounded-lg bg-violet-600 px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500">Connect</button>}
+        : <button onClick={onConnect || (() => toast("Connecting " + name + "…"))} className="rounded-lg bg-violet-600 px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500">Connect</button>}
     </div>
   );
 }
@@ -4984,13 +4982,15 @@ export function DangerZone({ email }) {
 }
 
 function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
+  const myDomain = String(user?.email || "").split("@")[1] || "your domain";
+  const myFirst = String(user?.name || "").trim().split(/\s+/)[0] || String(user?.email || "My").split("@")[0];
   // Default from the real signed-in Google account (name / email / profile photo).
   const [profile, setProfile] = useState(() => ({ name: user?.name || "Your Name", jobTitle: "", roleLevel: "", department: "", email: user?.email || "you@company.com", photo: user?.picture || null }));
   // Keep in sync if the user object loads after this view mounts (and the user hasn't edited yet).
   useEffect(() => { if (user) setProfile((p) => ({ ...p, name: p.name === "Your Name" ? (user.name || p.name) : p.name, email: p.email === "you@company.com" ? (user.email || p.email) : p.email, photo: p.photo || user.picture || null })); }, [user]);
   const [vocab, setVocab] = useState([]);
   const [newWord, setNewWord] = useState("");
-  const [slug, setSlug] = useState(((user?.email || "user").split("@")[0]) + "-82n88");
+  const [slug, setSlug] = useState((user?.email || "user").split("@")[0]);
   const fileRef = useRef(null);
   const onPhoto = (e) => {
     const f = e.target.files && e.target.files[0];
@@ -5092,8 +5092,8 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
                 <div className="mb-2 text-sm font-bold text-slate-800">Calendar & Meetings</div>
                 <p className="mb-3 text-[13px] text-slate-500">Allow Octomeet to join your meetings and automatically generate meeting summaries</p>
                 <div className="rounded-xl border border-slate-200 bg-white">
-                  <IntegRow name="Google Calendar" brand="googleCalendar" connectedAs="nicolas@octomeet.ai" />
-                  <IntegRow name="Google Meet" brand="googleMeet" connectedAs="nicolas@octomeet.ai" />
+                  <IntegRow name="Google Calendar" brand="googleCalendar" connectedAs={user?.calendarReady === false ? null : user?.email} onConnect={() => { window.location.href = "/api/auth/google/start"; }} />
+                  <IntegRow name="Google Meet" brand="googleMeet" connectedAs={user?.calendarReady === false ? null : user?.email} onConnect={() => { window.location.href = "/api/auth/google/start"; }} />
                   <IntegRow name="Outlook Calendar" brand="outlook" />
                 </div>
                 <div className="mt-3"><ZoomConnection lang={lang} icon={<BrandIcon name="zoom" />} /></div>
@@ -5101,7 +5101,7 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
               <div>
                 <div className="mb-2 text-sm font-bold text-slate-800">Apps</div>
                 <div className="rounded-xl border border-slate-200 bg-white">
-                  <IntegRow name="Octomeet Web Extension" brand="extension" connectedAs="nicolas@octomeet.ai" />
+                  <IntegRow name="Octomeet Web Extension" brand="extension" />
                   <IntegRow name="Slack" brand="slack" />
                   <IntegRow name="HubSpot" brand="hubspot" />
                   <IntegRow name="Salesforce" brand="salesforce" />
@@ -5124,7 +5124,7 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
                     <div>
                       <div className="mb-1 text-[13px] font-semibold text-slate-700">Who's Invited</div>
                       <Radio label="Any participants" desc="Join regardless of who is on the calendar invite" def checked={whoInvited === "any"} onClick={() => setWhoInvited("any")} />
-                      <Radio label="Internal participants only" desc="Only join when all invitees are from your domain (@octomeet.ai)" checked={whoInvited === "internal"} onClick={() => setWhoInvited("internal")} />
+                      <Radio label="Internal participants only" desc={"Only join when all invitees are from your domain (@" + myDomain + ")"} checked={whoInvited === "internal"} onClick={() => setWhoInvited("internal")} />
                     </div>
                   </div>
                 )}
@@ -5135,7 +5135,7 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
                 <div className="text-sm font-semibold text-slate-800">Assistant Name</div>
                 <p className="mb-2 text-[13px] text-slate-500">Choose the name your Assistant will show when it joins a meeting.</p>
                 <select className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-violet-400">
-                  <option>octomeet.ai meeting notes</option><option>Meeting Analytics from Octomeet</option><option>Nicolas's Assistant</option><option>Nicolas's Notetaker</option>
+                  <option>OctoMeet</option><option>Meeting Analytics from Octomeet</option><option>{myFirst}'s Assistant</option><option>{myFirst}'s Notetaker</option>
                 </select>
               </div>
             </>)}
@@ -5156,8 +5156,8 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
             {sec === 4 && (<>
               <SecHead icon={Share2} title="Report Sharing" desc="Manage how reports are shared with meeting participants." />
               <div className="text-sm font-bold text-slate-800">Sharing Preferences</div>
-              <ToggleRow title="Internal Participant Access" desc="Automatically grant report access for internal (octomeet.ai) meeting participants" on={tg.internalAccess} onChange={(v) => set1("internalAccess", v)} />
-              <ToggleRow title="External Participant Access" desc="Automatically grant report access for external (not octomeet.ai) meeting participants" on={tg.externalAccess} onChange={(v) => set1("externalAccess", v)} />
+              <ToggleRow title="Internal Participant Access" desc={"Automatically grant report access for internal (" + myDomain + ") meeting participants"} on={tg.internalAccess} onChange={(v) => set1("internalAccess", v)} />
+              <ToggleRow title="External Participant Access" desc={"Automatically grant report access for external (not " + myDomain + ") meeting participants"} on={tg.externalAccess} onChange={(v) => set1("externalAccess", v)} />
               <ToggleRow title="One-Click Sharing" desc="Share reports instantly with a single click for quicker collaboration." on={tg.oneClick} onChange={(v) => set1("oneClick", v)} />
               <div className="text-sm font-bold text-slate-800">Report Distribution</div>
               <ToggleRow title="Meeting Reports" desc="Send meeting notes, transcript, and more after a meeting ends" on={tg.mtgReports} onChange={(v) => set1("mtgReports", v)} />
@@ -6645,7 +6645,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
   const shortSummary = (meeting.summary || "").split(/(?<=[.!?])\s+/).slice(0, 2).join(" ");
   // People you can share with: known attendee/share EMAILS (participant names are useless -
   // doShare's email filter silently dropped them) + a few company teammates.
-  const COMPANY = ["santiago@octoplusteam.com", "nicolas@octoplusteam.com", "team@octoplusteam.com"];
+  const COMPANY = /@octoplusteam\.com$/i.test(user?.email || "") ? ["santiago@octoplusteam.com", "nicolas@octoplusteam.com", "team@octoplusteam.com"] : [];
   const shareCandidates = [...new Set([...(meeting.contacts || []).map((c) => c.email), ...COMPANY])].filter((n) => n && !addPeople.includes(n));
   const shareMatches = shareQuery.trim() ? shareCandidates.filter((n) => n.toLowerCase().includes(shareQuery.trim().toLowerCase())) : [];
 
