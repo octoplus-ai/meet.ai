@@ -78,7 +78,7 @@ test('settings remain closed to unauthenticated callers', async () => {
   assert.equal(res.code, 401);
 });
 
-test('recap to attendees: testers start with it off, internal staff on, an explicit choice always wins', async () => {
+test('recap to attendees (Meeting Reports): on by default for everyone, an explicit choice always wins', async () => {
   process.env.APP_INTERNAL_EMAILS = 'staff@octo.example';
   const run = async (row) => {
     const writes = [];
@@ -94,7 +94,7 @@ test('recap to attendees: testers start with it off, internal staff on, an expli
     const post = response(); await handler({ method: 'POST', body: { sharing_prefs: { externalAccess: true } } }, post);
     return [get.body.sharing_prefs.autoRecap, writes[0].sharing_prefs.autoRecap];
   };
-  assert.deepEqual(await run({ id: 't1', email: 'ana@client.example', plan: 'free', sharing_prefs: null }), [false, false], 'saving another preference does not switch recaps on');
+  assert.deepEqual(await run({ id: 't1', email: 'ana@client.example', plan: 'free', sharing_prefs: null }), [true, true], 'default on; external participants are filtered by their own switch');
   assert.deepEqual(await run({ id: 't2', email: 'bob@client.example', plan: 'pro', sharing_prefs: { autoRecap: true } }), [true, true]);
   assert.deepEqual(await run({ id: 's1', email: 'staff@octo.example', plan: 'free', sharing_prefs: null }), [true, true]);
   assert.deepEqual(await run({ id: 's2', email: 'owner@octo.example', plan: 'internal', sharing_prefs: { autoRecap: false } }), [false, false]);

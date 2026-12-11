@@ -199,8 +199,8 @@ export default async function handler(req, res) {
     await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: patch });
 
     // Auto-recap email THE MOMENT the meeting ends (this path never sent it - only the Recall
-    // pipeline did). Recipients: all attendees + owner if the owner's autoRecap pref is on (default on
-    // only for internal staff, see api/lib/recap-prefs.js), owner only otherwise. Sender: the bot mailbox when connected. Idempotent
+    // pipeline did). Recipients: the owner always; attendees per Settings > Report Sharing (colleagues by
+    // default, external participants only when switched on, see api/lib/recap-prefs.js). Idempotent
     // (notified_at claim) and best-effort - a mail failure never breaks delivery.
     await notifyParticipants({ ...meeting, ...patch, title, id: meeting.id }, ai, reportRow); // current calendar title in the recap
 

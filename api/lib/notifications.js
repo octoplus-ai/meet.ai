@@ -5,7 +5,7 @@ import { randomToken } from './session.js';
 import { getBotSender, getRelaySender, sendViaGmail, sendMail, reportEmail } from './email.js';
 import { deliverReport } from './deliver.js';
 import { partialCaptureSummary } from './capture-integrity.js';
-import { recapToAttendees } from './recap-prefs.js';
+import { recapToAttendees, attendeeRecapAllowed } from './recap-prefs.js';
 
 const APP_URL = 'https://meet.octoplusteam.com/';
 const list = value => Array.isArray(value) ? value : [];
@@ -64,7 +64,8 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
         result = await push(claimed.recipient, cfg, { title: meeting.title || 'Meeting report', summary,
           score: report.scores?.overall || 0, actionItems: report.action_items || [], nextSteps: report.next_steps || [], date: meeting.start_time, link: APP_URL }, { timeoutMs: remaining(10000) });
       } else {
-        if (!recapToAttendees(owner) && claimed.recipient !== owner.email.toLowerCase()) {
+        // Re-checked at send time: switching a preference off also stops recaps already queued.
+        if (claimed.recipient !== owner.email.toLowerCase() && !attendeeRecapAllowed(owner, claimed.recipient)) {
           await finish(job, lease, 'cancelled', 'participant_recap_disabled'); return 'cancelled';
         }
         const share = list(meeting.shares).find(entry => entry.token === claimed.share_token && entry.email?.toLowerCase() === claimed.recipient);
@@ -149,7 +150,7 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
             } catch { /* Stored invitees still work when Google refresh/calendar is unavailable. */ }
           }
         }
-        for (const attendee of attendees) if (attendee?.email && !attendee.resource && (attendee.responseStatus || attendee.response) !== 'declined') recipients.add(attendee.email.toLowerCase());
+        for (const attendee of attendees) if (attendee?.email && !attendee.resource && (attendee.responseStatus || attendee.response) !== 'declined' && attendeeRecapAllowed(owner, attendee.email)) recipients.add(attendee.email.toLowerCase());
       }
       const targets = [...recipients].filter(value => emailPattern.test(value)).slice(0, 180).map(recipient => ({ kind: 'email', recipient, token: token(), magic: token() }));
       for (const [recipient, cfg] of Object.entries(owner.integrations || {}).slice(0, 20)) if (cfg?.autoPush && (cfg.url || cfg.token)) targets.push({ kind: 'push', recipient });

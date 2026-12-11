@@ -76,11 +76,23 @@ test('recap automatically includes the partial-capture notice from persisted met
   await notifier.notify(meeting);
   assert.deepEqual(summaries,[PARTIAL_CAPTURE_NOTICES.es+'\n\nActual captured discussion']);
 });
-test('a tester who never chose gets the recap alone; attendees only after opting in',async()=>{
-  await seedNotifications(db,{autoRecap:null,attendees:[{email:'client@example.invalid',responseStatus:'accepted'}]});
-  const quiet=fixture();await quiet.notify(meeting);assert.deepEqual(quiet.sent.map(x=>x.to),['owner@example.invalid']);
-  await seedNotifications(db,{autoRecap:true,attendees:[{email:'client@example.invalid',responseStatus:'accepted'}]});
-  const opted=fixture();await opted.notify(meeting);assert.deepEqual(opted.sent.map(x=>x.to).sort(),['client@example.invalid','owner@example.invalid']);
+test('by default the recap reaches the owner and colleagues who attended, never external participants',async()=>{
+  const attendees=[{email:'colleague@example.invalid',responseStatus:'accepted'},{email:'client@client.invalid',responseStatus:'accepted'}];
+  await seedNotifications(db,{autoRecap:null,attendees});
+  const byDefault=fixture();await byDefault.notify(meeting);assert.deepEqual(byDefault.sent.map(x=>x.to).sort(),['colleague@example.invalid','owner@example.invalid']);
+  await seedNotifications(db,{attendees});await db.query('update app_users set sharing_prefs=$1 where id=$2',[{autoRecap:true,externalAccess:true},ids.user]);
+  const withExternal=fixture();await withExternal.notify(meeting);assert.deepEqual(withExternal.sent.map(x=>x.to).sort(),['client@client.invalid','colleague@example.invalid','owner@example.invalid']);
+  await seedNotifications(db,{attendees});await db.query('update app_users set sharing_prefs=$1 where id=$2',[{internalAccess:false},ids.user]);
+  const noInternal=fixture();await noInternal.notify(meeting);assert.deepEqual(noInternal.sent.map(x=>x.to),['owner@example.invalid']);
+  await seedNotifications(db,{autoRecap:false,attendees});
+  const off=fixture();await off.notify(meeting);assert.deepEqual(off.sent.map(x=>x.to),['owner@example.invalid']);
+});
+test('turning external access off stops external recaps that were already queued',async()=>{
+  await seedNotifications(db,{attendees:[{email:'client@client.invalid'}]});await db.query('update app_users set sharing_prefs=$1 where id=$2',[{autoRecap:true,externalAccess:true},ids.user]);
+  const offline=fixture({ownerToken:async()=>null});await offline.notify(meeting);await ready();
+  await db.query('update app_users set sharing_prefs=$1 where id=$2',[{autoRecap:true,externalAccess:false},ids.user]);
+  const f=fixture();await f.drain({limit:10});assert.deepEqual(f.sent.map(x=>x.to),['owner@example.invalid']);
+  assert.deepEqual((await rows()).map(x=>[x.recipient,x.status]),[['client@client.invalid','cancelled'],['owner@example.invalid','sent']]);
 });
 
 test('with no Gmail sender the SMTP backup delivers instead of waiting for a reconnect',async()=>{

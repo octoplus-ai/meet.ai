@@ -5156,11 +5156,11 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
             {sec === 4 && (<>
               <SecHead icon={Share2} title="Report Sharing" desc="Manage how reports are shared with meeting participants." />
               <div className="text-sm font-bold text-slate-800">Sharing Preferences</div>
-              <ToggleRow title="Internal Participant Access" desc={"Automatically grant report access for internal (" + myDomain + ") meeting participants"} on={tg.internalAccess} onChange={(v) => set1("internalAccess", v)} />
-              <ToggleRow title="External Participant Access" desc={"Automatically grant report access for external (not " + myDomain + ") meeting participants"} on={tg.externalAccess} onChange={(v) => set1("externalAccess", v)} />
+              <ToggleRow title="Internal Participant Access" desc={"Email the recap and grant report access to internal (" + myDomain + ") meeting participants"} on={tg.internalAccess} onChange={(v) => set1("internalAccess", v)} />
+              <ToggleRow title="External Participant Access" desc={"Email the recap and grant report access to external (not " + myDomain + ") meeting participants, such as clients or candidates"} on={tg.externalAccess} onChange={(v) => set1("externalAccess", v)} />
               <ToggleRow title="One-Click Sharing" desc="Share reports instantly with a single click for quicker collaboration." on={tg.oneClick} onChange={(v) => set1("oneClick", v)} />
               <div className="text-sm font-bold text-slate-800">Report Distribution</div>
-              <ToggleRow title="Meeting Reports" desc="Send meeting notes, transcript, and more after a meeting ends" on={tg.mtgReports} onChange={(v) => set1("mtgReports", v)} />
+              <ToggleRow title="Meeting Reports" desc="After a meeting ends, email the report to the participants allowed above. You always get it." on={tg.mtgReports} onChange={(v) => set1("mtgReports", v)} />
               <ToggleRow title="Meeting Pre-Reads" desc="Send a recap of the previous meeting before an upcoming meeting" on={tg.preReads} onChange={(v) => set1("preReads", v)} />
               <ToggleRow title="Update Calendar Event" desc="After a meeting, update the calendar event description with a summary and report link" on={tg.updateCal} onChange={(v) => set1("updateCal", v)} />
               <ToggleRow title="Display Meeting Thumbnail" desc="Display thumbnail images in Meeting Recap and Pre-Read emails for reports you own." on={tg.thumb} onChange={(v) => set1("thumb", v)} />
