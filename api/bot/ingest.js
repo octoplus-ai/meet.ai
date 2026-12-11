@@ -3,7 +3,7 @@
 // the Recall path uses and write a full report - so the whole app works identically, at ~$0.20/h.
 // POST { secret, meetingId?|botId?, title?, meetingUrl?, durationMin?, recordingUrl?, turns:[{speaker,text,t}] }
 import { sb } from "../lib/supa.js";
-import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants, annotateReportReady } from "../lib/process.js";
+import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants, annotateReportReady, INGEST_ANALYSIS_MS } from "../lib/process.js";
 import { deliverToFollowers, mirrorFollowers } from "../lib/org-meetings.js";
 import { checkOrgUsageAlerts } from "../lib/org-usage.js";
 import { cameraMetadata, preserveCameraMetadata } from "../lib/speaker-media.js";
@@ -95,7 +95,7 @@ export default async function handler(req, res) {
       ...(Array.isArray(meeting.participants) ? meeting.participants.filter((x) => typeof x === "string") : []),
     ])];
 
-    const ai = await analyzeTranscript(text, title, hintNames);
+    const ai = await analyzeTranscript(text, title, hintNames, { timeoutMs: INGEST_ANALYSIS_MS });
     if (!(ai.summary && ai.summary.trim())) {
       await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: { status: "processing", status_synced_at: new Date().toISOString() } });
       return res.status(200).json({ ok: false, skipped: "analysis empty - retry" });

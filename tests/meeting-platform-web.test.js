@@ -111,10 +111,10 @@ test("invalid URLs and invalid dates cannot allocate a meeting", async () => {
     assert.equal(result.status, 400); assert.equal(s.db.length, 0); assert.equal(s.calls.length, 0);
   }
 });
-test("the capture request never exceeds two hours without changing billing policy", async () => {
+test("the capture request never exceeds four hours without changing billing policy", async () => {
   const s = scheduler({ gate: { allow: true, maxMeetingMin: 240 } });
   assert.equal((await s.context.scheduleBot("u", { meetingUrl: urls.google_meet })).ok, true);
-  assert.equal(s.calls[0].maxMeetingMin, 120);
+  assert.equal(s.calls[0].maxMeetingMin, 240);
 });
 test("missing own backend never falls back to Recall even when a Recall key exists", async () => {
   const s = scheduler({ env: { BOT_ORCHESTRATOR_URL: undefined, RECALL_API_KEY: "synthetic-not-a-real-key" } });
@@ -221,7 +221,7 @@ test("late discovery preserves calendar times, allows the grace period and retai
     const s = scheduler({ env: { BOT_ENABLED_PLATFORMS: "google_meet,zoom,teams" }, gate: { allow: true, maxMeetingMin: 240 } });
     const result = await s.context.scheduleBot("u", { meetingUrl, calendarEventId: "e", joinAt: start, endAt: end });
     assert.equal(result.ok, true); assert.equal(s.row.start_time, start); assert.equal(s.row.end_time, end);
-    assert.equal(s.calls[0].joinAt, null); assert.equal(s.calls[0].maxMeetingMin, 120);
+    assert.equal(s.calls[0].joinAt, null); assert.equal(s.calls[0].maxMeetingMin, 240);
     assert.equal(s.calls[0].endAt, undefined, "Calendar end must not stop an admitted recording");
   }
 });

@@ -14,7 +14,7 @@ async function run({ body = payload, status = "processing", failAI = false, prio
   let report = prior ? { coaching: { ...prior, strengths: ["Existing"] } } : null;
   let aiCalls = 0, writes = 0;
   const context = vm.createContext({ ...orgStubs, Date, encodeURIComponent, console: { error() {}, log() {} },
-    process: { env: { BOT_INGEST_SECRET: "mock" } }, cameraMetadata, preserveCameraMetadata, partialCaptureSummary, captureWindow, ANALYSIS_VERSION: 13,
+    process: { env: { BOT_INGEST_SECRET: "mock" } }, cameraMetadata, preserveCameraMetadata, partialCaptureSummary, captureWindow, ANALYSIS_VERSION: 13, INGEST_ANALYSIS_MS: 230000,
     sanitizeSpeakerMap: () => ({}), notifyParticipants: async () => {},
     refreshTitleFromCalendar: async (m) => m.title || null, // no calendar link in these fixtures
 

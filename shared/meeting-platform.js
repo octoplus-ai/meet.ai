@@ -81,9 +81,12 @@ export function requireEnabledMeeting(raw, env = {}) {
   return parsed;
 }
 
+// Longest meeting any plan records: 4 h (paid plans' product max; the pilot customer holds 3-hour meetings).
+// The orchestrator and the worker clamp to the same 240 minutes. A missing value stays 120.
+export const MAX_MEETING_MINUTES = 240;
 export function meetingLimitMinutes(value) {
   const minutes = Number(value);
-  return Number.isFinite(minutes) && minutes > 0 ? Math.min(120, minutes) : 120;
+  return Number.isFinite(minutes) && minutes > 0 ? Math.min(MAX_MEETING_MINUTES, minutes) : 120;
 }
 
 function decodeHtml(text) {

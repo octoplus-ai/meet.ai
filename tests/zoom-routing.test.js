@@ -42,13 +42,13 @@ test('revoked selected connections cannot allocate a meeting or fall back to the
   const f=fixture(); const result=await scheduleRtmsMeeting('owner',options,route,f.deps);
   assert.equal(result.error,'zoom_not_connected'); assert.equal(f.rows.length,0);
 });
-test('hosted and invited calendar entries create pending RTMS intent with real time and an independent two-hour maximum', async () => {
+test('hosted and invited calendar entries create pending RTMS intent with real time and an independent four-hour maximum', async () => {
   for (const kind of ['hosted','invited']) {
     const f=fixture(); const result=await scheduleRtmsMeeting('owner',{...options,calendarEventId:kind},{ready:true},f.deps);
     assert.equal(result.mode,'zoom_rtms'); assert.equal(result.awaitingAuthorization,true);
     assert.equal(f.rows[0].status,'scheduled'); assert.equal(f.rows[0].capture_mode,'zoom_rtms'); assert.equal(f.rows[0].bot_id,null);
     assert.equal(f.rows[0].start_time,'2026-10-29T21:00:00.000Z'); assert.equal(f.rows[0].end_time,'2026-10-29T21:30:00.000Z');
-    assert.equal(f.rows[0].stage_info.maxMeetingMin,120);
+    assert.equal(f.rows[0].stage_info.maxMeetingMin,240);
   }
 });
 test('existing browser capture is not replaced or duplicated across Zoom subdomains and passcodes', async () => {

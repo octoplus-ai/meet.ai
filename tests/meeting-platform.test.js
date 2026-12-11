@@ -86,7 +86,7 @@ test('default rollout keeps only Meet, unknown values never enable new providers
   assert.deepEqual([...enabledPlatforms({BOT_ENABLED_PLATFORMS:'all,zoomish'})], []);
   assert.deepEqual([...enabledPlatforms({BOT_ENABLED_PLATFORMS:'google_meet,zoom,teams,zoom'})], ['google_meet','zoom','teams']);
   assert.throws(() => requireEnabledMeeting('https://zoom.us/j/12345678901'), {code:'platform_disabled',status:409});
-  assert.equal(meetingLimitMinutes(60),60); assert.equal(meetingLimitMinutes(240),120);
+  assert.equal(meetingLimitMinutes(60),60); assert.equal(meetingLimitMinutes(180),180); assert.equal(meetingLimitMinutes(240),240); assert.equal(meetingLimitMinutes(600),240);
   assert.equal(meetingLimitMinutes('invalid'),120); assert.equal(meetingLimitMinutes(-1),120);
 });
 

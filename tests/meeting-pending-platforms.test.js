@@ -41,7 +41,7 @@ test('pending feed gates every URL by rollout; Meet remains the only default', a
   const closed = await feed({ rows, env: { BOT_ENABLED_PLATFORMS: 'none' } }); assert.equal(closed.body.pending.length, 0);
 });
 
-test('pending feed preserves Free 60m and caps paid/internal plans at 120m using stored identity', async () => {
+test('pending feed preserves Free 60m and caps paid/internal plans at 240m using stored identity', async () => {
   const rows = ['free', 'paid', 'internal', 'unknown'].map(id => row(id));
   const users = [
     { id: 'u-free', email: 'ordinary@example.test', plan: 'free', notetaker_name: 'Free bot' },
@@ -50,7 +50,7 @@ test('pending feed preserves Free 60m and caps paid/internal plans at 120m using
     { id: 'u-unknown', email: 'unknown@example.test', plan: 'unknown-plan' },
   ];
   const result = await feed({ rows, users, env: { APP_INTERNAL_EMAILS: 'internal@example.test' }, body: { email: 'internal@example.test', plan: 'enterprise' } });
-  assert.deepEqual(Array.from(result.body.pending, item => item.maxMeetingMin), [60, 120, 120, 60]);
+  assert.deepEqual(Array.from(result.body.pending, item => item.maxMeetingMin), [60, 240, 240, 60]);
   assert.equal(result.body.pending[0].botName, 'Free bot');
   assert(result.calls.some(call => call.query.includes('select=id,email,plan,notetaker_name')));
 });

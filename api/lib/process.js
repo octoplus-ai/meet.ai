@@ -10,6 +10,7 @@ import { preserveCameraMetadata } from "./speaker-media.js";
 import { partialCaptureSummary } from "./capture-integrity.js";
 import { usesRecall } from './processing-state.js';
 import { createHash } from 'node:crypto';
+import { extractJson } from './aijson.js';
 
 const APP_URL = "https://meet.octoplusteam.com/"; // branded domain (same deployment; better email deliverability)
 const arr = (x) => (Array.isArray(x) ? x : []);
@@ -130,6 +131,11 @@ function noDashes(v) {
   return v;
 }
 
+// Longest wait for the report. The bot ingest (maxDuration 300 s) passes INGEST_ANALYSIS_MS: a 3-4 hour transcript
+// takes longer to read than the old 180 s ceiling allowed, and ingest still has ~70 s for everything else.
+export const MAX_ANALYSIS_MS = 240000;
+export const INGEST_ANALYSIS_MS = 230000;
+
 // Rich analysis prompt — mirrors Read.ai's report surface.
 export async function analyzeTranscript(text, title, participantNames, { timeoutMs = 180000 } = {}) {
   const sys =
@@ -163,7 +169,7 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
   // email to echo into the summary; the transcript's real names still win via speakerMap.
   const cleanNames = (participantNames || []).map((n) => { const s = String(n || "").trim(); if (!s) return ""; return s.includes("@") ? s.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : s; }).filter(Boolean);
   const known = cleanNames.length ? `Known participants: ${cleanNames.join(", ")}.\n\n` : "";
-  const signal = AbortSignal.timeout(Math.max(1, Math.min(180000, Number(timeoutMs) || 180000)));
+  const signal = AbortSignal.timeout(Math.max(1, Math.min(MAX_ANALYSIS_MS, Number(timeoutMs) || 180000)));
   const ask = (modelParams) => fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     signal,
@@ -186,22 +192,31 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
   // ("between_tools" is this model's no-thinking mode; "disabled" is rejected).
   // Real meetings produce a large JSON report (topics, action items, chapters, timestamped highlights,
   // coaching). 2500 truncated it mid-JSON -> parse failure -> empty report; 8000 Sonnet 4.6 tokens
-  // left ample headroom, and 11000 is the same on 5.5.
-  let r = await ask({ model: "claude-sonnet-5-5", thinking: { type: "between_tools" }, max_tokens: 11000 });
+  // left ample headroom, and 11000 is the same on 5.5. Raised to 14000 (fallback 10000) for 3-4 hour meetings
+  // with many speakers (participants and pitch analysis grow per speaker); only tokens actually written are billed.
+  let r = await ask({ model: "claude-sonnet-5-5", thinking: { type: "between_tools" }, max_tokens: 14000 });
   // A request the new model rejects must never cost a report: retry once on the proven Sonnet 4.6 setup.
   if (r.status === 400 || r.status === 404) {
     console.warn("analyzeTranscript: claude-sonnet-5-5 rejected the request (" + r.status + "); using claude-sonnet-4-6");
-    r = await ask({ model: "claude-sonnet-4-6", max_tokens: 8000 });
+    r = await ask({ model: "claude-sonnet-4-6", max_tokens: 10000 });
   }
   if (!r.ok) throw Object.assign(new Error('ANALYSIS_PROVIDER_UNAVAILABLE'), { code: 'ANALYSIS_PROVIDER_UNAVAILABLE', status: r.status });
   const d = await r.json();
   if (d && d.stop_reason === "max_tokens") console.warn("analyzeTranscript: response hit max_tokens — JSON may be truncated");
   let out = (d.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
   out = out.replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
+  const raw = out;
   const a = out.indexOf("{"), b = out.lastIndexOf("}");
   if (a >= 0 && b >= 0) out = out.slice(a, b + 1);
   // The model that wrote the report (non-enumerable: never stored inside the report itself).
   try { return Object.defineProperty(noDashes(JSON.parse(out)), "model", { value: d.model || null, enumerable: false }); } catch (e) {
+    // A report cut off at max_tokens is still mostly there (the summary comes first): close the open JSON
+    // instead of returning an empty report, which the bot would retry with the same result and finally park.
+    const repaired = extractJson(raw);
+    if (repaired && typeof repaired === "object" && !Array.isArray(repaired) && typeof repaired.summary === "string" && repaired.summary.trim()) {
+      console.warn("analyzeTranscript: repaired an incomplete provider JSON (stop_reason " + (d && d.stop_reason) + ")");
+      return Object.defineProperty(noDashes(repaired), "model", { value: d.model || null, enumerable: false });
+    }
     console.error("analyzeTranscript: invalid provider JSON");
     return { summary: "", topics: [], keyQuestions: [], actionItems: [], chapters: [], highlights: [], participants: [], coaching: {}, scores: {}, sentimentLabel: "Neutral", sentimentTimeline: [] };
   }
