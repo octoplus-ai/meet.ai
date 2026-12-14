@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OctoMeet AI</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+      font-family: "Google Sans", Roboto, Arial, sans-serif; background: #f1f3f8; color: #1f1f1f; }
+    .card { width: min(520px, 100%); background: #fff; border-radius: 24px; padding: 32px 32px 24px; box-shadow: 0 8px 30px rgba(31,31,31,.12); }
+    .logo { width: 48px; height: 48px; border-radius: 12px; background: linear-gradient(135deg, #a855f7, #6d28d9); display: flex; align-items: center; justify-content: center; margin-bottom: 18px; }
+    h1 { margin: 0 0 12px; font-size: 26px; line-height: 34px; font-weight: 400; }
+    p { margin: 0 0 12px; font-size: 15px; line-height: 23px; color: #444746; }
+    .status { min-height: 23px; margin: 14px 0 0; font-size: 14px; color: #0b57d0; }
+    .status.err { color: #b3261e; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+    button, a.btn { border: 0; border-radius: 20px; padding: 10px 20px; font: 500 15px "Google Sans", Roboto, Arial, sans-serif; cursor: pointer; text-decoration: none; }
+    .primary { background: #6d28d9; color: #fff; }
+    .primary:hover { background: #5b21b6; }
+    .text { background: transparent; color: #0b57d0; }
+    .text:hover { background: rgba(11,87,208,.08); }
+    button:disabled { opacity: .55; cursor: wait; }
+    button:focus-visible, a.btn:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="card" role="main">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="32" height="32"><g transform="translate(9 12) scale(0.72)"><path d="M44 19 L58 12 Q61 10.5 61 14.5 V37.5 Q61 41.5 58 40 L44 33 Z" fill="#fff"/><path d="M10 27 C10 16 19 8 28 8 C37 8 46 16 46 27 L46 40 Q43.5 46 41 46 Q38.5 46 36.5 40 Q34 46 32 46 Q29.5 46 27.5 40 Q25 46 23 46 Q20.5 46 18.5 40 Q16 46 14 46 Q11 46 10 40 Z" fill="#fff"/></g></svg>
+    </div>
+    <h1 id="title"></h1>
+    <p id="p1"></p>
+    <p id="p2"></p>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div class="actions">
+      <button id="secondary" class="text" type="button" hidden></button>
+      <a id="link" class="btn text" target="_blank" rel="noopener" hidden></a>
+      <button id="primary" class="primary" type="button"></button>
+    </div>
+  </main>
+  <script src="rec-setup.js"></script>
+</body>
+</html>

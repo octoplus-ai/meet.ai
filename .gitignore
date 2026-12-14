@@ -4,3 +4,6 @@ test-results
 .env
 rtms-*-verification.log
 rtms-final-tests.log
+
+# local A/B output (contains meeting content)
+ab-out/

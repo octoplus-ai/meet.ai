@@ -1,7 +1,8 @@
 // Physical deletion of every stored file of a deleted meeting or account:
 //  - R2 (bucket R2_BUCKET): whatever the Meet, Teams and Zoom bots, the workers and the recovery tools wrote,
 //    recordings/<owner>/<meeting>* (video, cover, salvaged payload, any other derived file),
-//    private/<owner>/<meeting>/ and recovery/<owner>/<meeting>/. Listed by prefix, so new derived files are
+//    private/<owner>/<meeting>/, recovery/<owner>/<meeting>/ and rec-parts/<owner>/<meeting>/ (the parts a browser
+//    recording uploads before it is joined, cost-v2). Listed by prefix, so new derived files are
 //    covered without code changes. (Zoom RTMS media lives in its own private bucket: rtms-cleanup.js.)
 //  - Supabase Storage: the cover thumbnails of the first bot provider (bucket "covers").
 // Deleting a meeting or an account first queues what to purge (media_purges), then deletes the rows, then
@@ -20,10 +21,10 @@ const enc = encodeURIComponent;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const ID = new RegExp(`^${UUID}$`, 'i');
 const SUFFIXES = ['.mp4', '.webm', '-cover.jpg', '-payload.json'];
-const ROOTS = ['recordings', 'private', 'recovery'];
+const ROOTS = ['recordings', 'private', 'recovery', 'rec-parts'];
 // Only a user's folder or one meeting's files: an empty or loose prefix would cover other people's files.
-const SAFE_PREFIX = new RegExp(`^(?:recordings|private|recovery)\\/${UUID}\\/(?:${UUID}\\/?)?$`, 'i');
-const MEETING_OF = new RegExp(`^(?:recordings|private|recovery)\\/${UUID}\\/(${UUID})`, 'i');
+const SAFE_PREFIX = new RegExp(`^(?:recordings|private|recovery|rec-parts)\\/${UUID}\\/(?:${UUID}\\/?)?$`, 'i');
+const MEETING_OF = new RegExp(`^(?:recordings|private|recovery|rec-parts)\\/${UUID}\\/(${UUID})`, 'i');
 const COVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 // A queued purge whose meeting row still exists may belong to a delete that is still running.
 const GRACE_MS = 10 * 60000;
@@ -32,7 +33,7 @@ export const OVERDUE_MS = 7 * 24 * 3600000;
 
 export const mediaKeys = (owner, meetingId) => SUFFIXES.map((suffix) => `recordings/${owner}/${meetingId}${suffix}`);
 // In recordings/ a meeting's files start with its id; in the other roots they sit in a folder named after it.
-export const meetingPrefixes = (owner, meetingId) => [`recordings/${owner}/${meetingId}`, `private/${owner}/${meetingId}/`, `recovery/${owner}/${meetingId}/`];
+export const meetingPrefixes = (owner, meetingId) => [`recordings/${owner}/${meetingId}`, `private/${owner}/${meetingId}/`, `recovery/${owner}/${meetingId}/`, `rec-parts/${owner}/${meetingId}/`];
 export const ownerPrefixes = (owner) => ROOTS.map((root) => `${root}/${owner}/`);
 
 // The folder that holds a row's files: a colleague copy or an adopted primary points at the recording bot's.
@@ -79,6 +80,15 @@ export async function queueFolderPurge(owner, { database = sb } = {}) {
 
 async function r2(method, key, { extra, env, fetcher }) {
   return fetcher(presignLegacyR2({ method, key, extra, env }), { method, redirect: 'error', signal: AbortSignal.timeout(15000) });
+}
+
+// Delete exact keys (video retention, cost-v2). Each key must be a single meeting video under recordings/.
+const VIDEO_KEY = new RegExp(`^recordings\\/${UUID}\\/${UUID}\\.(?:mp4|webm)$`, 'i');
+export async function deleteR2Keys(keys, { env = process.env, fetcher = fetch } = {}) {
+  for (const key of keys) {
+    if (!VIDEO_KEY.test(key)) throw new Error('invalid_key');
+    await deleteObject(key, { env, fetcher });
+  }
 }
 
 // 404 counts as done: the file never existed (no cover, webm instead of mp4) or an earlier attempt removed it.

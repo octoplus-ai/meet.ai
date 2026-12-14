@@ -59,8 +59,8 @@ test('a copy or adopted primary resolves to the recording bot folder, never to a
   assert.equal(mediaOwner({ id: '../x', user_id: U1 }), null);
   assert.deepEqual(mediaOwner({ id: M1, user_id: U1, stage_info: { orgSource: { userId: '../../', meetingId: M2 } } }), { owner: U1, meetingId: M1 });
   assert.deepEqual(mediaKeys(U1, M1), [`recordings/${U1}/${M1}.mp4`, `recordings/${U1}/${M1}.webm`, `recordings/${U1}/${M1}-cover.jpg`, `recordings/${U1}/${M1}-payload.json`]);
-  assert.deepEqual(meetingPrefixes(U1, M1), [`recordings/${U1}/${M1}`, `private/${U1}/${M1}/`, `recovery/${U1}/${M1}/`]);
-  assert.deepEqual(ownerPrefixes(U1), [`recordings/${U1}/`, `private/${U1}/`, `recovery/${U1}/`]);
+  assert.deepEqual(meetingPrefixes(U1, M1), [`recordings/${U1}/${M1}`, `private/${U1}/${M1}/`, `recovery/${U1}/${M1}/`, `rec-parts/${U1}/${M1}/`]);
+  assert.deepEqual(ownerPrefixes(U1), [`recordings/${U1}/`, `private/${U1}/`, `recovery/${U1}/`, `rec-parts/${U1}/`]);
 });
 
 test('legacy covers are recognised only in our own Supabase Storage, never as an arbitrary path', () => {
@@ -179,7 +179,7 @@ test('an account sweep covers the three folders across pages and spares files co
   const { calls, database } = db({ jobs: [job({ id: 10, meeting_id: null, reason: 'account_deleted' })], used: new Set(['copy:' + M2]) });
   const r2 = storage({ files, pageSize: 2 });
   assert.deepEqual(await drainMediaPurges({ database, fetcher: r2.fetcher, env, now: () => NOW, log: silent }), ['purged']);
-  assert.deepEqual(r2.lists().map((c) => c.query.prefix), [`recordings/${U1}/`, `recordings/${U1}/`, `private/${U1}/`, `recovery/${U1}/`]);
+  assert.deepEqual(r2.lists().map((c) => c.query.prefix), [`recordings/${U1}/`, `recordings/${U1}/`, `private/${U1}/`, `recovery/${U1}/`, `rec-parts/${U1}/`]);
   assert.ok(r2.lists().every((c) => c.path === '/octomeet-recordings' && c.query['list-type'] === '2'));
   assert.equal(r2.lists()[1].query['continuation-token'], 'tok&2');
   assert.deepEqual(r2.deleted(), [`recordings/${U1}/${M1}.mp4`, `recordings/${U1}/${M1}-cover.jpg`, `recordings/${U1}/odd-file.bin`, `private/${U1}/${M3}/recording.mp4`, `recovery/${U1}/${M1}/r1/manifest.json`]);

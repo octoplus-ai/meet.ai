@@ -102,6 +102,7 @@ export default async function handler(req, res) {
     }
     ai.summary = partialCaptureSummary(ai.summary, stageInfo);
     if (typeof ai.model === "string") stageInfo.analysisModel = ai.model; // which Claude model wrote this report
+    if (typeof ai.costUsd === "number") stageInfo.analysisCostUsd = ai.costUsd; // real AI cost per meeting (cost model)
 
     // Swap diarization labels for the real names the analysis identified, and persist the RENAMED
     // dialog - so the transcript view, subtitles and every analysis show real people.

@@ -1,10 +1,17 @@
 {
   "manifest_version": 3,
   "name": "OctoMeet AI",
-  "version": "2.1.0",
-  "description": "OctoMeet AI in Google Calendar and Google Meet: invite the notetaker per meeting, start and admit it with one click, and see the score and report right in your calendar.",
+  "version": "3.0.0",
+  "minimum_chrome_version": "116",
+  "description": "OctoMeet AI for Google Meet and Calendar: record meetings from your browser or send the notetaker, and see the score and report.",
   "icons": {
     "128": "icon128.png"
+  },
+  "action": {
+    "default_title": "OctoMeet AI - record this meeting",
+    "default_icon": {
+      "128": "icon128.png"
+    }
   },
   "background": {
     "service_worker": "bg.js"
@@ -36,9 +43,12 @@
     }
   ],
   "permissions": [
-    "storage"
+    "storage",
+    "tabCapture",
+    "offscreen"
   ],
   "host_permissions": [
-    "https://meet.octoplusteam.com/*"
+    "https://meet.octoplusteam.com/*",
+    "https://*.r2.cloudflarestorage.com/*"
   ]
 }

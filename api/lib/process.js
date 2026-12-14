@@ -187,39 +187,106 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
       messages: [{ role: "user", content: `Title: ${title}\n\n${known}Transcript:\n${(text || "(no speech captured)").slice(0, 600000)}` }],
     }),
   });
-  // Sonnet 5.5: cheaper per token than Sonnet 4.6 ($2/$10 vs $3/$15). Its tokenizer counts ~30% more
-  // tokens for the same text, so max_tokens grows with it. Thinking off, as on Sonnet 4.6
-  // ("between_tools" is this model's no-thinking mode; "disabled" is rejected).
-  // Real meetings produce a large JSON report (topics, action items, chapters, timestamped highlights,
-  // coaching). 2500 truncated it mid-JSON -> parse failure -> empty report; 8000 Sonnet 4.6 tokens
-  // left ample headroom, and 11000 is the same on 5.5. Raised to 14000 (fallback 10000) for 3-4 hour meetings
-  // with many speakers (participants and pitch analysis grow per speaker); only tokens actually written are billed.
-  let r = await ask({ model: "claude-sonnet-5-5", thinking: { type: "between_tools" }, max_tokens: 14000 });
-  // A request the new model rejects must never cost a report: retry once on the proven Sonnet 4.6 setup.
-  if (r.status === 400 || r.status === 404) {
-    console.warn("analyzeTranscript: claude-sonnet-5-5 rejected the request (" + r.status + "); using claude-sonnet-4-6");
-    r = await ask({ model: "claude-sonnet-4-6", max_tokens: 10000 });
+  const primary = analysisParams();
+  const spent = [];
+  const call = async (params) => {
+    const r = await ask(params);
+    if (r.status === 400 || r.status === 404) return { rejected: r.status };
+    if (!r.ok) throw Object.assign(new Error('ANALYSIS_PROVIDER_UNAVAILABLE'), { code: 'ANALYSIS_PROVIDER_UNAVAILABLE', status: r.status });
+    const d = await r.json();
+    spent.push(analysisCostUsd(d && d.model || params.model, d && d.usage));
+    return { d };
+  };
+  // A request a model rejects must never cost a report: the cheaper model falls back to Sonnet 5.5,
+  // and Sonnet 5.5 to the proven Sonnet 4.6 setup.
+  let res = await call(primary);
+  if (res.rejected && primary.model !== SONNET_55.model) {
+    console.warn("analyzeTranscript: " + primary.model + " rejected the request (" + res.rejected + "); using " + SONNET_55.model);
+    res = await call(SONNET_55);
   }
-  if (!r.ok) throw Object.assign(new Error('ANALYSIS_PROVIDER_UNAVAILABLE'), { code: 'ANALYSIS_PROVIDER_UNAVAILABLE', status: r.status });
-  const d = await r.json();
-  if (d && d.stop_reason === "max_tokens") console.warn("analyzeTranscript: response hit max_tokens — JSON may be truncated");
-  let out = (d.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+  if (res.rejected) {
+    console.warn("analyzeTranscript: " + SONNET_55.model + " rejected the request (" + res.rejected + "); using " + SONNET_46.model);
+    res = await call(SONNET_46);
+  }
+  if (res.rejected) throw Object.assign(new Error('ANALYSIS_PROVIDER_UNAVAILABLE'), { code: 'ANALYSIS_PROVIDER_UNAVAILABLE', status: res.rejected });
+  let report = readReport(res.d);
+  // Cheaper is never allowed to cost a report: an unusable answer from the cheaper model is redone on Sonnet 5.5.
+  if (!report && primary.model !== SONNET_55.model && res.d && res.d.model !== SONNET_55.model) {
+    console.warn("analyzeTranscript: " + primary.model + " gave no usable report; redoing it on " + SONNET_55.model);
+    const again = await call(SONNET_55);
+    if (again.d) { res = again; report = readReport(again.d); }
+  }
+  const cost = Math.round(spent.reduce((s, c) => s + c, 0) * 1e6) / 1e6;
+  if (!report) {
+    console.error("analyzeTranscript: invalid provider JSON");
+    return Object.defineProperty({ summary: "", topics: [], keyQuestions: [], actionItems: [], chapters: [], highlights: [], participants: [], coaching: {}, scores: {}, sentimentLabel: "Neutral", sentimentTimeline: [] }, "costUsd", { value: cost, enumerable: false });
+  }
+  // The model that wrote the report and what it cost (non-enumerable: never stored inside the report itself).
+  Object.defineProperty(report, "model", { value: res.d.model || null, enumerable: false });
+  return Object.defineProperty(report, "costUsd", { value: cost, enumerable: false });
+}
+
+// Real meetings produce a large JSON report (topics, action items, chapters, timestamped highlights,
+// coaching). 2500 tokens truncated it mid-JSON; 14000 (fallback 10000 on Sonnet 4.6) covers 3-4 hour meetings
+// with many speakers. Only tokens actually written are billed.
+// Sonnet 5.5: "between_tools" is its no-thinking mode ("disabled" is rejected).
+export const SONNET_55 = Object.freeze({ model: "claude-sonnet-5-5", thinking: { type: "between_tools" }, max_tokens: 14000 });
+export const SONNET_46 = Object.freeze({ model: "claude-sonnet-4-6", max_tokens: 10000 });
+const EFFORTS = new Set(["low", "medium", "high"]);
+
+// Which model writes the report. Default: Sonnet 5.5 (unchanged). ANALYSIS_MODEL=claude-haiku-5-5 moves it to
+// Haiku 5.5 (20x cheaper per token) - only after scripts/analysis-ab.mjs shows the same quality on real meetings.
+// Haiku 5.5 thinks adaptively; ANALYSIS_EFFORT (low|medium|high, default medium) sets how much. Thinking
+// counts against max_tokens, so Haiku gets more room. Anything unknown falls back to Sonnet 5.5.
+export function analysisParams(env = process.env) {
+  const model = String(env.ANALYSIS_MODEL || "").trim();
+  if (model === "claude-haiku-5-5") {
+    const effort = EFFORTS.has(env.ANALYSIS_EFFORT) ? env.ANALYSIS_EFFORT : "medium";
+    return { model, max_tokens: 24000, output_config: { effort } };
+  }
+  if (model && model !== SONNET_55.model) console.warn("analyzeTranscript: unknown ANALYSIS_MODEL '" + model + "'; using " + SONNET_55.model);
+  return { ...SONNET_55 };
+}
+
+// US$ per million tokens: [input, output, 1h cache write, cache read]. Haiku 5.5 costs 5x more once the
+// whole prompt (cache reads and writes included) passes 100K tokens.
+const PRICES = {
+  "claude-sonnet-5-5": [2, 10, 4, 0.10],
+  "claude-sonnet-4-6": [3, 15, 6, 0.30],
+  "claude-haiku-5-5": [0.10, 0.50, 0.20, 0.01],
+  "claude-haiku-5-5>100k": [0.50, 2.50, 1, 0.05],
+};
+export function analysisCostUsd(model, usage) {
+  if (!usage) return 0;
+  const inp = Number(usage.input_tokens) || 0, out = Number(usage.output_tokens) || 0;
+  const write = Number(usage.cache_creation_input_tokens) || 0, read = Number(usage.cache_read_input_tokens) || 0;
+  const id = String(model || "").replace(/-\d{8}$/, "");
+  const key = id === "claude-haiku-5-5" && inp + write + read > 100000 ? "claude-haiku-5-5>100k" : id;
+  const p = PRICES[key];
+  if (!p) return 0;
+  return (inp * p[0] + out * p[1] + write * p[2] + read * p[3]) / 1e6;
+}
+
+// The report object from a provider answer, or null when there is no usable summary.
+function readReport(d) {
+  if (d && d.stop_reason === "max_tokens") console.warn("analyzeTranscript: response hit max_tokens - JSON may be truncated");
+  let out = ((d && d.content) || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
   out = out.replace(/^```json/i, "").replace(/^```/, "").replace(/```$/, "").trim();
   const raw = out;
   const a = out.indexOf("{"), b = out.lastIndexOf("}");
   if (a >= 0 && b >= 0) out = out.slice(a, b + 1);
-  // The model that wrote the report (non-enumerable: never stored inside the report itself).
-  try { return Object.defineProperty(noDashes(JSON.parse(out)), "model", { value: d.model || null, enumerable: false }); } catch (e) {
-    // A report cut off at max_tokens is still mostly there (the summary comes first): close the open JSON
-    // instead of returning an empty report, which the bot would retry with the same result and finally park.
-    const repaired = extractJson(raw);
-    if (repaired && typeof repaired === "object" && !Array.isArray(repaired) && typeof repaired.summary === "string" && repaired.summary.trim()) {
-      console.warn("analyzeTranscript: repaired an incomplete provider JSON (stop_reason " + (d && d.stop_reason) + ")");
-      return Object.defineProperty(noDashes(repaired), "model", { value: d.model || null, enumerable: false });
-    }
-    console.error("analyzeTranscript: invalid provider JSON");
-    return { summary: "", topics: [], keyQuestions: [], actionItems: [], chapters: [], highlights: [], participants: [], coaching: {}, scores: {}, sentimentLabel: "Neutral", sentimentTimeline: [] };
+  try {
+    const parsed = JSON.parse(out);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return noDashes(parsed);
+  } catch (e) { /* repaired below */ }
+  // A report cut off at max_tokens is still mostly there (the summary comes first): close the open JSON
+  // instead of returning an empty report, which the bot would retry with the same result and finally park.
+  const repaired = extractJson(raw);
+  if (repaired && typeof repaired === "object" && !Array.isArray(repaired) && typeof repaired.summary === "string" && repaired.summary.trim()) {
+    console.warn("analyzeTranscript: repaired an incomplete provider JSON (stop_reason " + (d && d.stop_reason) + ")");
+    return noDashes(repaired);
   }
+  return null;
 }
 
 // Merge Claude's per-speaker sentiment with deterministic talk-time stats from the transcript.

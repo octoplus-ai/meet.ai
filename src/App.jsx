@@ -101,6 +101,7 @@ const EXTRA = {
     subtitles: "Subtitles", off: "Off", translatingSubs: "Translating subtitles…", play: "Play", trailer: "Trailer", highlights: "Highlights", recording: "Recording",
     settings: "Settings", playbackSpeed: "Playback speed", showSpeakerNames: "Show speaker name on screen", showMetricsOverlay: "Show metrics on screen", showHighlightsOverlay: "Show highlights on screen", autoplayClick: "Auto-play video on click",
     recordingWillAppear: "Recording will appear here once processed.",
+    videoExpired: "This video was kept for the period set by your plan and is no longer stored. The transcript and the full report are still here.",
     // report tabs
     notes: "Notes", transcript: "Transcript", deepDive: "Deep Dive", coachingTab: "Coaching", highlightsTab: "Highlights", chaptersTopics: "Chapters & Topics", pitchAnalysis: "Pitch Analysis",
     // notes
@@ -255,6 +256,7 @@ const EXTRA = {
     subtitles: "Subtítulos", off: "Desactivado", translatingSubs: "Traduciendo subtítulos…", play: "Reproducir", trailer: "Trailer", highlights: "Destacados", recording: "Grabación",
     settings: "Ajustes", playbackSpeed: "Velocidad de reproducción", showSpeakerNames: "Mostrar nombre del hablante", showMetricsOverlay: "Mostrar métricas en pantalla", showHighlightsOverlay: "Mostrar destacados en pantalla", autoplayClick: "Reproducir al hacer clic",
     recordingWillAppear: "La grabación aparecerá acá cuando se procese.",
+    videoExpired: "Este video se guardó durante el plazo de tu plan y ya no está almacenado. La transcripción y el informe completo siguen acá.",
     notes: "Notas", transcript: "Transcripción", deepDive: "Análisis profundo", coachingTab: "Coaching", highlightsTab: "Destacados", chaptersTopics: "Capítulos y temas", pitchAnalysis: "Análisis de pitch",
     summary: "Resumen", actionItems: "Tareas", nextSteps: "Próximos pasos", keyQuestions: "Preguntas clave", standard: "estándar", short: "corto",
     noSummary: "No hay resumen disponible para esta reunión.", noActionItems: "No se detectaron tareas.", noNextSteps: "No se detectaron próximos pasos.", noKeyQuestions: "No se detectaron preguntas clave.",
@@ -868,6 +870,7 @@ export function adaptReal(m) {
     subtitles: (r.subtitles && typeof r.subtitles === "object") ? r.subtitles : {},
     dubs: (m.dubs && typeof m.dubs === "object") ? m.dubs : {},
     video: recordingPlaybackUrl(m),
+    videoExpired: !!(m.stage_info && m.stage_info.videoExpired),
     captureMode: m.capture_mode || null,
     savedRecording: savedRecordingUrl(m.recording_url),
     // Owner's Link Access choice; legacy rows with a minted token default to public (their
@@ -7076,7 +7079,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
           </div>
         ) : (
           <div className="mb-5 flex aspect-video w-full items-center justify-center rounded-2xl border border-slate-200 bg-gradient-to-br from-violet-50 to-violet-50 text-center text-sm text-slate-500">
-            <div className="px-6">{meeting.status && meeting.status !== "done" ? <span className="inline-flex items-center gap-2"><StatusBadge status={meeting.status} captureMode={meeting.captureMode} /> {statusSummary(meeting.status, meeting.captureMode)}</span> : <><Video size={28} className="mx-auto mb-2 text-violet-300" />{tr("recordingWillAppear")}</>}</div>
+            <div className="px-6">{meeting.status && meeting.status !== "done" ? <span className="inline-flex items-center gap-2"><StatusBadge status={meeting.status} captureMode={meeting.captureMode} /> {statusSummary(meeting.status, meeting.captureMode)}</span> : <><Video size={28} className="mx-auto mb-2 text-violet-300" />{tr(meeting.videoExpired ? "videoExpired" : "recordingWillAppear")}</>}</div>
           </div>
         )}
 

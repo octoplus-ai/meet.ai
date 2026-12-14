@@ -12,6 +12,11 @@ const LEASE_MS = 5 * 60000, RETRY_MS = 15 * 60000, MAX_ATTEMPTS = 3;
 // Cost cap: an ANALYSIS_VERSION bump re-analyzes only the last 30 days of meetings (each re-analysis
 // is a paid AI call); older reports keep the analysis they were made with.
 const RECENT_MS = 30 * 86400000;
+// cost-v2 (2026-12-13): at ~160 meetings per user per month, re-analyzing a whole month on every version bump
+// costs as much as the month's reports again. The background catch-up now covers only the user's most recent
+// meetings; any other report a user opens can still be refreshed on demand by meetingId (same leases/cooldowns).
+// Missing reports (empty summary) are always repaired regardless of the cap.
+export const CATCH_UP_LIMIT = Math.max(0, Number(process.env.REPROCESS_CATCH_UP_LIMIT ?? 10));
 const enc = encodeURIComponent;
 const stageFilter = stage => stage == null ? 'stage_info=is.null' : `stage_info=eq.${enc(JSON.stringify(stage))}`;
 const reportOf = row => Array.isArray(row.reports) ? row.reports[0] : row.reports;
@@ -34,11 +39,18 @@ export function createReprocessHandler({ database = sb, analyze = reanalyzeStore
       if (!process.env.ANTHROPIC_API_KEY) return res.status(200).json({ updated: 0, remaining: 0 });
       const uid = session[0].user_id;
       const rows = await database(`meetings?user_id=eq.${enc(uid)}&status=eq.done&created_at=gte.${enc(new Date(now() - RECENT_MS).toISOString())}&select=id,user_id,title,attendees,status,capture_mode,stage_info,reports(report_version,summary,transcript)&order=created_at.desc`);
+      let body = {};
+      try { body = typeof req.body === 'object' && req.body ? req.body : JSON.parse(req.body || '{}'); } catch { /* no body */ }
+      const target = typeof body.meetingId === 'string' && body.meetingId ? body.meetingId : null;
+      const recentIds = new Set(rows.slice(0, CATCH_UP_LIMIT).map(row => row.id));
       const stale = rows.filter(row => {
         if (isRtmsDeleting(row)) return false;
         const report = reportOf(row);
-        return report && typeof report.transcript === 'string' && report.transcript.trim().length >= 40
-          && ((report.report_version || 0) < ANALYSIS_VERSION || !(typeof report.summary === 'string' && report.summary.trim()));
+        if (!(report && typeof report.transcript === 'string' && report.transcript.trim().length >= 40)) return false;
+        const missing = !(typeof report.summary === 'string' && report.summary.trim());
+        const outdated = (report.report_version || 0) < ANALYSIS_VERSION;
+        if (target) return row.id === target && (missing || outdated);
+        return missing || (outdated && recentIds.has(row.id));
       });
       const candidates = stale.filter(row => eligible(row, now()));
       const exhausted = stale.filter(row => (analysisOf(row).attempts || 0) >= MAX_ATTEMPTS).length;

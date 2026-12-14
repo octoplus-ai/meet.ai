@@ -63,6 +63,72 @@ test('unusable output without a summary still returns the empty report (the bot 
   } finally { console.error = error; }
 });
 
+const okUsage = (body, model, usage) => new Response(JSON.stringify({ model, stop_reason: 'end_turn', usage, content: [{ type: 'text', text: JSON.stringify(body) }] }), { status: 200 });
+
+async function withEnv(vars, fn) {
+  const saved = {};
+  for (const k of Object.keys(vars)) { saved[k] = process.env[k]; if (vars[k] == null) delete process.env[k]; else process.env[k] = vars[k]; }
+  try { return await fn(); } finally { for (const k of Object.keys(saved)) { if (saved[k] == null) delete process.env[k]; else process.env[k] = saved[k]; } }
+}
+
+test('ANALYSIS_MODEL unset or unknown keeps Sonnet 5.5', async () => {
+  const { analysisParams } = await import('../api/lib/process.js');
+  assert.deepEqual(analysisParams({}), { model: 'claude-sonnet-5-5', thinking: { type: 'between_tools' }, max_tokens: 14000 });
+  const warn = console.warn; console.warn = () => {};
+  try { assert.equal(analysisParams({ ANALYSIS_MODEL: 'gpt-x' }).model, 'claude-sonnet-5-5'); } finally { console.warn = warn; }
+});
+
+test('Haiku 5.5 is opt-in, with adaptive thinking set by ANALYSIS_EFFORT', async () => {
+  const { analysisParams } = await import('../api/lib/process.js');
+  assert.deepEqual(analysisParams({ ANALYSIS_MODEL: 'claude-haiku-5-5' }), { model: 'claude-haiku-5-5', max_tokens: 24000, output_config: { effort: 'medium' } });
+  assert.equal(analysisParams({ ANALYSIS_MODEL: 'claude-haiku-5-5', ANALYSIS_EFFORT: 'low' }).output_config.effort, 'low');
+  assert.equal(analysisParams({ ANALYSIS_MODEL: 'claude-haiku-5-5', ANALYSIS_EFFORT: 'max' }).output_config.effort, 'medium');
+  await withEnv({ ANALYSIS_MODEL: 'claude-haiku-5-5' }, async () => {
+    const usage = { input_tokens: 20000, output_tokens: 8000, cache_creation_input_tokens: 0, cache_read_input_tokens: 4000 };
+    const { result, calls } = await withFetch([okUsage(report, 'claude-haiku-5-5', usage)], () => analyzeTranscript('[0:01] Ana: hola', 'Weekly', []));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].model, 'claude-haiku-5-5');
+    assert.equal(calls[0].thinking, undefined);
+    assert.equal(result.model, 'claude-haiku-5-5');
+    assert.ok(Math.abs(result.costUsd - (20000 * 0.10 + 8000 * 0.50 + 4000 * 0.01) / 1e6) < 1e-9);
+    assert.equal(Object.keys(result).includes('costUsd'), false);
+  });
+});
+
+test('a cheaper model that gives no usable report is redone on Sonnet 5.5', async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    await withEnv({ ANALYSIS_MODEL: 'claude-haiku-5-5' }, async () => {
+      const bad = new Response(JSON.stringify({ model: 'claude-haiku-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: 'sorry' }] }), { status: 200 });
+      const { result, calls } = await withFetch([bad, ok(report)], () => analyzeTranscript('[0:01] Ana: hola', 'Weekly', []));
+      assert.deepEqual(calls.map((c) => c.model), ['claude-haiku-5-5', 'claude-sonnet-5-5']);
+      assert.equal(result.summary, 'Acordamos el plan.');
+      assert.equal(result.model, 'claude-sonnet-5-5');
+    });
+  } finally { console.warn = warn; }
+});
+
+test('a request the cheaper model rejects goes to Sonnet 5.5, then Sonnet 4.6', async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    await withEnv({ ANALYSIS_MODEL: 'claude-haiku-5-5' }, async () => {
+      const { result, calls } = await withFetch([new Response('{}', { status: 400 }), new Response('{}', { status: 400 }), ok(report, 'claude-sonnet-4-6')], () => analyzeTranscript('[0:01] Ana: hola', 'Weekly', []));
+      assert.deepEqual(calls.map((c) => c.model), ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-sonnet-4-6']);
+      assert.equal(result.summary, 'Acordamos el plan.');
+    });
+  } finally { console.warn = warn; }
+});
+
+test('analysis cost follows the published prices, including the Haiku long-prompt tier', async () => {
+  const { analysisCostUsd } = await import('../api/lib/process.js');
+  assert.equal(analysisCostUsd('claude-sonnet-5-5', { input_tokens: 1e6, output_tokens: 1e6 }), 12);
+  assert.equal(analysisCostUsd('claude-sonnet-5-5', { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 1e6, cache_read_input_tokens: 1e6 }), 4.1);
+  assert.equal(analysisCostUsd('claude-haiku-5-5', { input_tokens: 50000, output_tokens: 10000 }), (50000 * 0.10 + 10000 * 0.50) / 1e6);
+  assert.equal(analysisCostUsd('claude-haiku-5-5', { input_tokens: 90000, output_tokens: 10000, cache_read_input_tokens: 20000 }), (90000 * 0.50 + 10000 * 2.50 + 20000 * 0.05) / 1e6);
+  assert.equal(analysisCostUsd('unknown', { input_tokens: 1 }), 0);
+  assert.equal(analysisCostUsd('claude-sonnet-5-5', null), 0);
+});
+
 test('the bot ingest waits longer for long transcripts but leaves time inside its 300 s limit', async () => {
   const { MAX_ANALYSIS_MS, INGEST_ANALYSIS_MS } = await import('../api/lib/process.js');
   const { config } = await import('../api/bot/ingest.js');
