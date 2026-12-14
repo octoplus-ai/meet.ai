@@ -5,7 +5,6 @@
 // bounded. Everything is best-effort: a failure here never touches the recording or the final report.
 import Anthropic from "@anthropic-ai/sdk";
 import { timingSafeEqual } from "node:crypto";
-import { isInternalAccount } from "./internal-plan.js";
 
 export const LIVE_ADDON = "live_coach";
 export const LIVE_MODELS = { tick: "claude-haiku-5-5", deep: "claude-sonnet-5-5" };
@@ -18,11 +17,12 @@ const PRICES = { "claude-haiku-5-5": [0.10, 0.50], "claude-sonnet-5-5": [2, 10] 
 export const INSIGHT_KINDS = ["coaching", "agenda", "objection", "question", "next_step", "risk"];
 
 // ---------- entitlement + auth ----------------------------------------------------------------
-// Premium add-on: NOT part of any plan. Granted per account via app_users.addons, plus our own
-// internal accounts (so we can use and test it). Call with a stored user row only.
+// Premium add-on: NOT part of any plan. Granted per account via app_users.addons, our internal accounts
+// included: it costs about US$0.54 per meeting hour (live ASR US$0.30 + Haiku/Sonnet ~US$0.24, measured
+// 12/2026), so running it on every internal meeting has to be a choice, not a silent default.
+// Call with a stored user row only.
 export function hasLiveCoach(user) {
   if (!user || typeof user !== "object") return false;
-  if (isInternalAccount(user)) return true;
   return Array.isArray(user.addons) && user.addons.includes(LIVE_ADDON);
 }
 

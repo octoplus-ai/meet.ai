@@ -7,13 +7,16 @@ import {
 
 const MID = "11111111-2222-3333-4444-555555555555";
 
-test("live coach is a premium add-on: no plan includes it, only the add-on or internal accounts", () => {
+test("live coach is a premium add-on: no plan includes it, only the add-on (internal accounts too)", () => {
   for (const plan of ["free", "starter", "pro", "business", "enterprise"]) assert.equal(hasLiveCoach({ id: "u", email: "a@b.c", plan, addons: [] }), false);
   assert.equal(hasLiveCoach({ id: "u", email: "a@b.c", plan: "pro", addons: ["live_coach"] }), true);
   assert.equal(hasLiveCoach(null), false);
   assert.equal(hasLiveCoach({ id: "u", email: "a@b.c", addons: "live_coach" }), false);
   const prev = process.env.APP_INTERNAL_EMAILS; process.env.APP_INTERNAL_EMAILS = "boss@octo.test";
-  try { assert.equal(hasLiveCoach({ id: "u", email: "Boss@octo.test", plan: "free" }), true); }
+  try {
+    assert.equal(hasLiveCoach({ id: "u", email: "Boss@octo.test", plan: "free" }), false, "internal accounts are not entitled by default (cost)");
+    assert.equal(hasLiveCoach({ id: "u", email: "Boss@octo.test", plan: "free", addons: ["live_coach"] }), true);
+  }
   finally { if (prev == null) delete process.env.APP_INTERNAL_EMAILS; else process.env.APP_INTERNAL_EMAILS = prev; }
 });
 
