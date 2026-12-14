@@ -20,7 +20,7 @@ import { supabaseOrigin } from './service-url.js';
 const enc = encodeURIComponent;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const ID = new RegExp(`^${UUID}$`, 'i');
-const SUFFIXES = ['.mp4', '.webm', '-cover.jpg', '-payload.json'];
+const SUFFIXES = ['.mp4', '.webm', '-audio.m4a', '-cover.jpg', '-payload.json'];
 const ROOTS = ['recordings', 'private', 'recovery', 'rec-parts'];
 // Only a user's folder or one meeting's files: an empty or loose prefix would cover other people's files.
 const SAFE_PREFIX = new RegExp(`^(?:recordings|private|recovery|rec-parts)\\/${UUID}\\/(?:${UUID}\\/?)?$`, 'i');
@@ -82,8 +82,8 @@ async function r2(method, key, { extra, env, fetcher }) {
   return fetcher(presignLegacyR2({ method, key, extra, env }), { method, redirect: 'error', signal: AbortSignal.timeout(15000) });
 }
 
-// Delete exact keys (video retention, cost-v2). Each key must be a single meeting video under recordings/.
-const VIDEO_KEY = new RegExp(`^recordings\\/${UUID}\\/${UUID}\\.(?:mp4|webm)$`, 'i');
+// Delete exact keys (video retention, cost-v2). Each key must be a single meeting video or its audio copy under recordings/.
+const VIDEO_KEY = new RegExp(`^recordings\\/${UUID}\\/${UUID}(?:\\.mp4|\\.webm|-audio\\.m4a)$`, 'i');
 export async function deleteR2Keys(keys, { env = process.env, fetcher = fetch } = {}) {
   for (const key of keys) {
     if (!VIDEO_KEY.test(key)) throw new Error('invalid_key');

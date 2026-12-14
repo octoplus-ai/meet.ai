@@ -1,7 +1,11 @@
 // cost-v2 (2026-12-13): video retention. Storage is billed every month for as long as a video exists, so a
-// video kept forever keeps costing forever. With VIDEO_RETENTION_DAYS set (>= 7), the video file of a finished
-// meeting older than that is deleted; the transcript, the report, the cover and every AI artifact stay forever.
-// OFF unless the env is set. Runs from the auto-join cron in small, time-boxed batches.
+// video kept forever keeps costing forever. With VIDEO_RETENTION_DAYS set (>= 7), the recording files of a finished
+// meeting older than that are deleted; the transcript, the report, the cover and every AI artifact stay forever.
+// v3 (2026-12-14): recorders from v3 on also store an audio copy (stage_info.audioArchive, ~0.03 GB/h, about 1/40 of
+// the 1080p video). With VIDEO_FULL_DAYS set (>= 7), such a meeting loses its full video after that many days and
+// keeps playing the audio (stage_info.videoTrimmed) until VIDEO_RETENTION_DAYS removes it too. Meetings without an
+// audio copy (recorded before v3) only follow VIDEO_RETENTION_DAYS, as before.
+// OFF unless the env is set. Runs from the auto-join cron (every few minutes) in small, time-boxed batches.
 // A company notetaker video is shared by colleagues' copies (stage_info.orgSource): it expires with its primary
 // and every copy is marked the same way, so nobody is left with a broken player.
 import { sb } from './supa.js';
@@ -10,37 +14,74 @@ import { deleteR2Keys } from './media-purge.js';
 const enc = encodeURIComponent;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function retentionDays(env = process.env) {
-  const n = Math.floor(Number(env.VIDEO_RETENTION_DAYS));
+const days = (v) => {
+  const n = Math.floor(Number(v));
   return Number.isFinite(n) && n >= 7 ? n : 0;
+};
+export const retentionDays = (env = process.env) => days(env.VIDEO_RETENTION_DAYS);
+// Only meaningful when shorter than the full retention.
+export function fullVideoDays(env = process.env) {
+  const full = days(env.VIDEO_FULL_DAYS), all = retentionDays(env);
+  return full && (!all || full < all) ? full : 0;
 }
 
 export const videoKeys = (owner, meetingId) => [`recordings/${owner}/${meetingId}.mp4`, `recordings/${owner}/${meetingId}.webm`];
+export const audioKey = (owner, meetingId) => `recordings/${owner}/${meetingId}-audio.m4a`;
+
+const BASE = 'meetings?capture_mode=eq.inhouse_bot&status=eq.done&recording_url=not.is.null';
 
 export async function expireOldVideos({ database = sb, deleteKeys = deleteR2Keys, env = process.env, now = Date.now, limit = 10, budgetMs = 8000 } = {}) {
-  const days = retentionDays(env);
-  if (!days) return { enabled: false, expired: 0 };
+  const all = retentionDays(env), full = fullVideoDays(env);
+  if (!all && !full) return { enabled: false, expired: 0 };
   const started = now();
-  const cutoff = new Date(started - days * 86400000).toISOString();
-  const rows = (await database(`meetings?capture_mode=eq.inhouse_bot&status=eq.done&recording_url=not.is.null&start_time=lt.${enc(cutoff)}` +
-    `&select=id,user_id,stage_info,recording_url&order=start_time.asc&limit=${Math.max(1, Math.min(limit, 50))}`)) || [];
-  let expired = 0;
-  for (const row of rows) {
-    if (now() - started >= budgetMs) break;
-    if (row.stage_info?.videoExpired || row.stage_info?.orgSource) continue; // copies expire with their primary
-    if (!UUID.test(row.user_id || '') || !UUID.test(row.id || '')) continue;
-    try {
-      await deleteKeys(videoKeys(row.user_id, row.id), { env });
-      const mark = (stage) => ({ ...(stage || {}), videoExpired: { at: new Date(now()).toISOString(), days } });
-      await database(`meetings?id=eq.${enc(row.id)}&user_id=eq.${enc(row.user_id)}`, { method: 'PATCH', body: { recording_url: null, stage_info: mark(row.stage_info) } });
-      const copies = (await database(`meetings?stage_info->orgSource->>meetingId=eq.${enc(row.id)}&select=id,user_id,stage_info`)) || [];
-      for (const copy of copies) {
-        await database(`meetings?id=eq.${enc(copy.id)}&user_id=eq.${enc(copy.user_id)}`, { method: 'PATCH', body: { recording_url: null, stage_info: mark(copy.stage_info) } });
+  const cap = Math.max(1, Math.min(limit, 50));
+  const cutoff = (d) => enc(new Date(started - d * 86400000).toISOString());
+  const select = `&select=id,user_id,stage_info,recording_url&order=start_time.asc&limit=${cap}`;
+
+  // One meeting and its colleague copies get the same patch.
+  const apply = async (row, patch) => {
+    await database(`meetings?id=eq.${enc(row.id)}&user_id=eq.${enc(row.user_id)}`, { method: 'PATCH', body: patch(row) });
+    const copies = (await database(`meetings?stage_info->orgSource->>meetingId=eq.${enc(row.id)}&select=id,user_id,stage_info`)) || [];
+    for (const copy of copies) {
+      await database(`meetings?id=eq.${enc(copy.id)}&user_id=eq.${enc(copy.user_id)}`, { method: 'PATCH', body: patch(copy) });
+    }
+  };
+  const eligible = (row) => !row.stage_info?.videoExpired && !row.stage_info?.orgSource // copies expire with their primary
+    && UUID.test(row.user_id || '') && UUID.test(row.id || '');
+
+  let expired = 0, trimmed = 0;
+  // 1) Past the full retention: every recording file goes (video and audio copy).
+  if (all) {
+    const rows = (await database(`${BASE}&start_time=lt.${cutoff(all)}${select}`)) || [];
+    for (const row of rows) {
+      if (now() - started >= budgetMs) break;
+      if (!eligible(row)) continue;
+      try {
+        await deleteKeys([...videoKeys(row.user_id, row.id), audioKey(row.user_id, row.id)], { env });
+        const at = new Date(now()).toISOString();
+        await apply(row, (r) => ({ recording_url: null, stage_info: { ...(r.stage_info || {}), videoExpired: { at, days: all } } }));
+        expired++;
+      } catch (e) {
+        console.error('[retention] video expiry failed:', e?.message || 'error'); // retried on the next cron run
       }
-      expired++;
-    } catch (e) {
-      console.error('[retention] video expiry failed:', e?.message || 'error'); // retried on the next cron run
     }
   }
-  return { enabled: true, days, expired };
+  // 2) Past the full-video period, with an audio copy: the video goes, the meeting plays the audio.
+  if (full) {
+    const rows = (await database(`${BASE}&stage_info->>audioArchive=not.is.null&stage_info->videoTrimmed=is.null&start_time=lt.${cutoff(full)}${select}`)) || [];
+    for (const row of rows) {
+      if (now() - started >= budgetMs) break;
+      const audio = row.stage_info?.audioArchive;
+      if (!eligible(row) || row.stage_info?.videoTrimmed || typeof audio !== 'string' || !audio.startsWith('https://')) continue;
+      try {
+        await deleteKeys(videoKeys(row.user_id, row.id), { env });
+        const at = new Date(now()).toISOString();
+        await apply(row, (r) => ({ recording_url: audio, stage_info: { ...(r.stage_info || {}), videoTrimmed: { at, days: full } } }));
+        trimmed++;
+      } catch (e) {
+        console.error('[retention] video trim failed:', e?.message || 'error'); // retried on the next cron run
+      }
+    }
+  }
+  return { enabled: true, days: all, fullDays: full, expired, trimmed };
 }

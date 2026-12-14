@@ -47,6 +47,10 @@ test('legacy resolution rejects arbitrary URLs, cross-tenant paths and deleted m
   }
   const webm = meeting({ recording_url: expired.replace('.mp4?', '.webm?') });
   assert.equal(legacyMediaKey(webm, 'recording', { env }), `${prefix}.webm`);
+  // v3: after VIDEO_FULL_DAYS the meeting plays its audio copy
+  const audio = meeting({ recording_url: expired.replace('.mp4?', '-audio.m4a?') });
+  assert.equal(legacyMediaKey(audio, 'recording', { env }), `${prefix}-audio.m4a`);
+  assert.equal(legacyMediaKey(meeting({ recording_url: expired.replace('.mp4?', '-audio.mp3?') }), 'recording', { env }), null);
 });
 
 test('new signatures use only the dedicated legacy credentials and current time, never the expired query', () => {

@@ -22,7 +22,7 @@ export function legacyMediaKey(meeting, kind, { env = process.env } = {}) {
   const src = meeting.stage_info?.orgSource;
   const owners = [[meeting.user_id, meeting.id], ...(ID.test(src?.userId || '') && ID.test(src?.meetingId || '') ? [[src.userId, src.meetingId]] : [])];
   const expected = owners.flatMap(([user, id]) => kind === 'recording'
-    ? [`recordings/${user}/${id}.mp4`, `recordings/${user}/${id}.webm`]
+    ? [`recordings/${user}/${id}.mp4`, `recordings/${user}/${id}.webm`, `recordings/${user}/${id}-audio.m4a`] // audio copy once the full video expired
     : [`recordings/${user}/${id}-cover.jpg`]);
   let url;
   try { url = new URL(ref); } catch { return null; }

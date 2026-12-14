@@ -102,6 +102,7 @@ const EXTRA = {
     settings: "Settings", playbackSpeed: "Playback speed", showSpeakerNames: "Show speaker name on screen", showMetricsOverlay: "Show metrics on screen", showHighlightsOverlay: "Show highlights on screen", autoplayClick: "Auto-play video on click",
     recordingWillAppear: "Recording will appear here once processed.",
     videoExpired: "This video was kept for the period set by your plan and is no longer stored. The transcript and the full report are still here.",
+    audioOnly: "The full video was kept for the period set by your plan. The audio, the transcript and the full report are still here.",
     // report tabs
     notes: "Notes", transcript: "Transcript", deepDive: "Deep Dive", coachingTab: "Coaching", highlightsTab: "Highlights", chaptersTopics: "Chapters & Topics", pitchAnalysis: "Pitch Analysis",
     // notes
@@ -257,6 +258,7 @@ const EXTRA = {
     settings: "Ajustes", playbackSpeed: "Velocidad de reproducción", showSpeakerNames: "Mostrar nombre del hablante", showMetricsOverlay: "Mostrar métricas en pantalla", showHighlightsOverlay: "Mostrar destacados en pantalla", autoplayClick: "Reproducir al hacer clic",
     recordingWillAppear: "La grabación aparecerá acá cuando se procese.",
     videoExpired: "Este video se guardó durante el plazo de tu plan y ya no está almacenado. La transcripción y el informe completo siguen acá.",
+    audioOnly: "El video completo se guardó durante el plazo de tu plan. El audio, la transcripción y el informe completo siguen acá.",
     notes: "Notas", transcript: "Transcripción", deepDive: "Análisis profundo", coachingTab: "Coaching", highlightsTab: "Destacados", chaptersTopics: "Capítulos y temas", pitchAnalysis: "Análisis de pitch",
     summary: "Resumen", actionItems: "Tareas", nextSteps: "Próximos pasos", keyQuestions: "Preguntas clave", standard: "estándar", short: "corto",
     noSummary: "No hay resumen disponible para esta reunión.", noActionItems: "No se detectaron tareas.", noNextSteps: "No se detectaron próximos pasos.", noKeyQuestions: "No se detectaron preguntas clave.",
@@ -871,6 +873,7 @@ export function adaptReal(m) {
     dubs: (m.dubs && typeof m.dubs === "object") ? m.dubs : {},
     video: recordingPlaybackUrl(m),
     videoExpired: !!(m.stage_info && m.stage_info.videoExpired),
+    audioOnly: !!(m.stage_info && m.stage_info.videoTrimmed), // full video expired, the audio copy plays (cost-v2 v3)
     captureMode: m.capture_mode || null,
     savedRecording: savedRecordingUrl(m.recording_url),
     // Owner's Link Access choice; legacy rows with a minted token default to public (their
@@ -5380,7 +5383,7 @@ function splitPhrases(text) {
   return out.map((s) => s.charAt(0).toUpperCase() + s.slice(1));
 }
 
-export function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meetingId, shareTok, coverDone, coverUrl, durationMin, dubs = {}, nameMap = {}, speakerTimeline = [] }) {
+export function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles, meetingId, shareTok, coverDone, coverUrl, durationMin, dubs = {}, nameMap = {}, speakerTimeline = [], audioOnly = false }) {
   const [dur, setDur] = useState(0);
   const [cur, setCur] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -5834,7 +5837,7 @@ export function MeetingVideo({ videoRef, src, coverAt, markers, turns, subtitles
         )}
         {/* Seek-bar hover preview: a mini video of the exact moment under the cursor. Always mounted (kept
             warm) but invisible until hovering; positioned to follow the cursor, clamped away from the edges. */}
-        {!collapsed && src && dur > 0 && (
+        {!collapsed && src && dur > 0 && !audioOnly && (
           <div aria-hidden={!scrub || !!hover} className={"pointer-events-none absolute bottom-12 z-50 -translate-x-1/2 overflow-hidden rounded-lg border border-white/20 bg-black shadow-2xl transition-opacity duration-100 " + (scrub && !hover ? "opacity-100" : "opacity-0")}
             style={{ visibility: scrub && !hover ? "visible" : "hidden", left: `clamp(90px, ${(scrub ? scrub.frac : 0) * 100}%, calc(100% - 90px))` }}>
             <video ref={scrubRef} src={src} muted playsInline preload="metadata" className="block h-[96px] w-[168px] bg-black object-cover" />
@@ -7075,7 +7078,8 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
         {!shared && <LiveCoachPanel meeting={meeting} user={user} />}
         {meeting.video ? (
           <div className="mb-5">
-            <MeetingVideo videoRef={videoRef} src={meeting.video} coverAt={meeting.coverAt} markers={markers} turns={meeting.transcript} subtitles={meeting.subtitles} meetingId={meeting.id} shareTok={shared ? shareTok : null} coverDone={!!meeting.cover_url} coverUrl={meeting.cover_url || null} durationMin={meeting.durationMin} dubs={meeting.dubs} nameMap={fullNameMap} speakerTimeline={(meeting.coaching && meeting.coaching.speakerTimeline) || []} />
+            {meeting.audioOnly && <p className="mb-2 text-[12px] text-slate-500">{tr("audioOnly")}</p>}
+            <MeetingVideo audioOnly={meeting.audioOnly} videoRef={videoRef} src={meeting.video} coverAt={meeting.coverAt} markers={markers} turns={meeting.transcript} subtitles={meeting.subtitles} meetingId={meeting.id} shareTok={shared ? shareTok : null} coverDone={!!meeting.cover_url} coverUrl={meeting.cover_url || null} durationMin={meeting.durationMin} dubs={meeting.dubs} nameMap={fullNameMap} speakerTimeline={(meeting.coaching && meeting.coaching.speakerTimeline) || []} />
           </div>
         ) : (
           <div className="mb-5 flex aspect-video w-full items-center justify-center rounded-2xl border border-slate-200 bg-gradient-to-br from-violet-50 to-violet-50 text-center text-sm text-slate-500">

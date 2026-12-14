@@ -58,7 +58,7 @@ test('a copy or adopted primary resolves to the recording bot folder, never to a
   assert.deepEqual(mediaOwner({ id: M2, user_id: U2, stage_info: { orgSource: { userId: U1, meetingId: M1 } } }), { owner: U1, meetingId: M1 });
   assert.equal(mediaOwner({ id: '../x', user_id: U1 }), null);
   assert.deepEqual(mediaOwner({ id: M1, user_id: U1, stage_info: { orgSource: { userId: '../../', meetingId: M2 } } }), { owner: U1, meetingId: M1 });
-  assert.deepEqual(mediaKeys(U1, M1), [`recordings/${U1}/${M1}.mp4`, `recordings/${U1}/${M1}.webm`, `recordings/${U1}/${M1}-cover.jpg`, `recordings/${U1}/${M1}-payload.json`]);
+  assert.deepEqual(mediaKeys(U1, M1), [`recordings/${U1}/${M1}.mp4`, `recordings/${U1}/${M1}.webm`, `recordings/${U1}/${M1}-audio.m4a`, `recordings/${U1}/${M1}-cover.jpg`, `recordings/${U1}/${M1}-payload.json`]);
   assert.deepEqual(meetingPrefixes(U1, M1), [`recordings/${U1}/${M1}`, `private/${U1}/${M1}/`, `recovery/${U1}/${M1}/`, `rec-parts/${U1}/${M1}/`]);
   assert.deepEqual(ownerPrefixes(U1), [`recordings/${U1}/`, `private/${U1}/`, `recovery/${U1}/`, `rec-parts/${U1}/`]);
 });
@@ -258,7 +258,7 @@ test('deleting a meeting queues its files before the rows go, then purges them i
     assert.deepEqual(posts, [[{ owner_user_id: U1, meeting_id: M1, reason: 'meeting_deleted', storage_paths: [] }]]);
     assert.deepEqual(order, ['GET sessions', 'GET meetings', 'POST media_purges', 'DELETE reports', 'DELETE meetings',
       'GET media_purges', 'GET meetings', 'GET meetings', ...meetingPrefixes(U1, M1).map((p) => 'r2 GET ' + p),
-      'r2 DELETE', 'r2 DELETE', 'r2 DELETE', 'r2 DELETE', 'DELETE media_purges']);
+      'r2 DELETE', 'r2 DELETE', 'r2 DELETE', 'r2 DELETE', 'r2 DELETE', 'DELETE media_purges']); // mp4, webm, audio copy, cover, payload
   });
 });
 
