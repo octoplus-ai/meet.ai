@@ -42,15 +42,41 @@ async function deeplTranslate(texts, lang) {
   } catch (e) { return null; }
   return out.length === texts.length ? out : null;
 }
-async function haikuTranslate(texts, lang) {
+// Claude fallback, in numbered batches so a merged or dropped line can never shift every subtitle after it
+// (one big array used to drift out of sync and was padded with blanks; long meetings also overflowed max_tokens).
+// A batch that comes back with the wrong count is split and retried; only a single unrecoverable line stays blank.
+export const SUB_BATCH = 100;
+export async function haikuTranslate(texts, lang, { call = haikuBatch, concurrency = 6 } = {}) {
+  const batches = [];
+  for (let i = 0; i < texts.length; i += SUB_BATCH) batches.push(texts.slice(i, i + SUB_BATCH));
+  const out = new Array(batches.length);
+  // Wrong count (lines merged or dropped): split until the bad line is isolated. Error or unreadable answer:
+  // one retry of the same batch, then blanks (an outage must not multiply calls).
+  const solve = async (chunk, retried = false) => {
+    const got = await call(chunk, lang).catch(() => null);
+    if (Array.isArray(got) && got.length === chunk.length) return got;
+    if (!Array.isArray(got)) return retried ? chunk.map(() => "") : solve(chunk, true);
+    if (chunk.length === 1) return [got.map((x) => String(x == null ? "" : x)).join(" ").trim()];
+    const mid = Math.ceil(chunk.length / 2);
+    return [...await solve(chunk.slice(0, mid)), ...await solve(chunk.slice(mid))];
+  };
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(concurrency, batches.length) }, async () => {
+    while (next < batches.length) { const i = next++; out[i] = await solve(batches[i]); }
+  }));
+  const lines = out.flat().map((x) => String(x == null ? "" : x).replace(/[—–]/g, "-"));
+  return lines.some((x) => x.trim()) ? lines : null;
+}
+
+async function haikuBatch(texts, lang) {
   const sys = `You are a professional subtitle (closed-caption) translator. Translate each string in the input JSON array into ${lang}. Keep the SAME number of items and the SAME order. Make it sound NATURAL, like movie subtitles a person reads - concise, spoken-style, well punctuated. NEVER use em dashes or en dashes (— –); use commas or periods instead. Keep each line short. Return ONLY a JSON array of strings, no commentary.`;
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: "claude-haiku-4-5-20251001", max_tokens: 8000, system: sys, messages: [{ role: "user", content: JSON.stringify(texts).slice(0, 120000) }] }),
+    body: JSON.stringify({ model: "claude-haiku-4-5-20251001", max_tokens: 8000, system: sys, messages: [{ role: "user", content: JSON.stringify(texts) }] }),
   }).then((x) => x.json());
-  const outT = (r && r.content && r.content[0] && r.content[0].text) || "";
-  try { const lines = JSON.parse(outT.slice(outT.indexOf("["), outT.lastIndexOf("]") + 1)); return Array.isArray(lines) && lines.length ? lines.map((x) => String(x == null ? "" : x).replace(/[—–]/g, "-")) : null; } catch (e) { return null; }
+  const outT = ((r && r.content) || []).filter((c) => c && c.type === "text").map((c) => c.text).join("");
+  try { const lines = JSON.parse(outT.slice(outT.indexOf("["), outT.lastIndexOf("]") + 1)); return Array.isArray(lines) ? lines : null; } catch (e) { return null; }
 }
 
 async function accessibleMeeting(req, meetingId, shareToken) {
