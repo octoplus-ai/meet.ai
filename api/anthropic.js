@@ -7,9 +7,9 @@ import { sb } from "./lib/supa.js";
 
 const enc = encodeURIComponent;
 
-// Only the (cheaper) models the app uses client-side. A caller can't proxy a pricey model through us;
-// an unknown model is coerced to the default rather than rejected, so a future UI change can't break.
-const ALLOWED_MODELS = new Set(["claude-sonnet-4-6", "claude-sonnet-5", "claude-haiku-4-5", "claude-haiku-4-5-20251001"]);
+// One model, pinned here: a caller can't proxy a pricier model, tools or anything else through us, and a
+// future UI change can't break it (whatever model the client names is ignored).
+const PROXY_MODEL = "claude-sonnet-5-5";
 const MAX_TOKENS_CEIL = 8000;
 
 // Best-effort in-memory sliding-window rate limit (per warm lambda instance). The session requirement
@@ -45,10 +45,14 @@ export default async function handler(req, res) {
   // Sanitize the passthrough: pin the model to the allowlist and clamp max_tokens so a caller can't
   // request an arbitrarily large / pricey generation.
   const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+  // cost-v2: only the fields the app sends (no tools, no sampling params, no streaming) and the model pinned
+  // server-side to Sonnet 5.5 (a third cheaper than 4.6; it rejects temperature) whatever the client asks for.
   const safe = {
-    ...body,
-    model: ALLOWED_MODELS.has(body.model) ? body.model : "claude-sonnet-4-6",
+    model: PROXY_MODEL,
+    thinking: { type: "between_tools" },
     max_tokens: Math.min(Number(body.max_tokens) || 3000, MAX_TOKENS_CEIL),
+    messages: Array.isArray(body.messages) ? body.messages : [],
+    ...(body.system !== undefined ? { system: body.system } : {}),
   };
 
   try {

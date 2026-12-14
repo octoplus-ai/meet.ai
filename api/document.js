@@ -12,7 +12,8 @@ import { CLASSIFY_INTRO, DOC_GUIDANCE } from "./lib/meetingType.js";
 // platform's short default timeout and the generation would fail mid-flight.
 export const config = { maxDuration: 60 };
 
-const MODEL = "claude-sonnet-4-6";
+const MODEL = "claude-sonnet-5-5"; // cost-v2: same price tier as the report, a third cheaper than Sonnet 4.6
+const THINKING = { type: "between_tools" }; // Sonnet 5.5: no reasoning tokens on a single-shot call
 const enc = encodeURIComponent;
 
 async function sessionUser(req) {
@@ -146,7 +147,7 @@ NEVER use em dashes or en dashes (the "—" or "–" characters) anywhere in any
       // 8000 (was 3000): a rich meeting's JSON doc was being truncated mid-object at 3000, which
       // then failed to parse and returned a 500. The robust extractJson below is the safety net;
       // the higher ceiling stops truncation from happening in the first place.
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, system: sys, messages: [{ role: "user", content: ctx }] }),
+      body: JSON.stringify({ model: MODEL, thinking: THINKING, max_tokens: 8000, system: sys, messages: [{ role: "user", content: ctx }] }),
     });
     if (!up.ok) { const tx = await up.text().catch(() => ""); return res.status(502).json({ error: "claude_failed", detail: tx.slice(0, 300) }); }
     const data = await up.json();

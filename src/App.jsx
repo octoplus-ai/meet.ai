@@ -447,7 +447,7 @@ async function callClaude(messages, system) {
   const res = await fetch("/api/anthropic", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 3000, system, messages }),
+    body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 3000, system, messages }),
   });
   if (!res.ok) throw new Error("API request failed (" + res.status + ")");
   const data = await res.json();

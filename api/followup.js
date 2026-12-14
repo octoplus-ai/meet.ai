@@ -9,7 +9,8 @@ import { isRtmsDeleting } from "./lib/share.js";
 
 export const config = { maxDuration: 60 }; // Claude draft call needs headroom past the default timeout
 
-const MODEL = "claude-sonnet-4-6";
+const MODEL = "claude-sonnet-5-5"; // cost-v2: same price tier as the report, a third cheaper than Sonnet 4.6
+const THINKING = { type: "between_tools" }; // Sonnet 5.5: no reasoning tokens on a single-shot call
 const enc = encodeURIComponent;
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -96,7 +97,7 @@ Return ONLY JSON: {"subject":"...","body":"..."} where body is plain text with l
     const up = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 900, system: sys, messages: [{ role: "user", content: ctx }] }),
+      body: JSON.stringify({ model: MODEL, thinking: THINKING, max_tokens: 900, system: sys, messages: [{ role: "user", content: ctx }] }),
     });
     if (!up.ok) { const tx = await up.text().catch(() => ""); return res.status(502).json({ error: "claude_failed", detail: tx.slice(0, 200) }); }
     const data = await up.json();

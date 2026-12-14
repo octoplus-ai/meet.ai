@@ -18,7 +18,8 @@ async function sessionUser(req) {
   return s.length ? s[0].user_id : null;
 } // AI image generation needs headroom
 
-const MODEL = "claude-sonnet-4-6";
+const MODEL = "claude-sonnet-5-5"; // cost-v2: same price tier as the report, a third cheaper than Sonnet 4.6
+const THINKING = { type: "between_tools" }; // Sonnet 5.5: no reasoning tokens on a single-shot call
 const enc = encodeURIComponent;
 const VALID_LAYOUTS = ["cover", "agenda", "bullets", "twoColumn", "bigStat", "quote", "imageText", "timeline", "closing"];
 
@@ -186,7 +187,7 @@ NEVER use em dashes or en dashes (the "—" or "–" characters) in any slide te
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       // 8000 (was 4000): stop a rich deck's JSON from being truncated mid-slide (which parsed to a
       // 500). extractJson is the truncation-proof safety net.
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, system: sys, messages: [{ role: "user", content: userContent }] }),
+      body: JSON.stringify({ model: MODEL, thinking: THINKING, max_tokens: 8000, system: sys, messages: [{ role: "user", content: userContent }] }),
     });
     if (!up.ok) { const tx = await up.text().catch(() => ""); return res.status(502).json({ error: "claude_failed", detail: tx.slice(0, 300) }); }
     const data = await up.json();

@@ -8,7 +8,8 @@ import { isRtmsDeleting } from "./lib/share.js";
 
 export const config = { maxDuration: 60 }; // streamed answer over the whole corpus can run long
 
-const MODEL = "claude-sonnet-4-6";
+const MODEL = "claude-sonnet-5-5"; // cost-v2: same price tier as the report, a third cheaper than Sonnet 4.6
+const THINKING = { type: "between_tools" }; // Sonnet 5.5: no reasoning tokens on a single-shot call
 const enc = encodeURIComponent;
 
 async function userId(req) {
@@ -88,7 +89,7 @@ export default async function handler(req, res) {
     const up = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 1500, system: sys, messages: apiMsgs, stream: true }),
+      body: JSON.stringify({ model: MODEL, thinking: THINKING, max_tokens: 1500, system: sys, messages: apiMsgs, stream: true }),
     });
     if (!up.ok || !up.body) { const t = await up.text().catch(() => ""); return res.status(502).json({ error: "claude_failed", detail: t.slice(0, 300) }); }
 
