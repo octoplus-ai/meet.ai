@@ -70,7 +70,8 @@ function checks(r) {
   };
 }
 
-const SCORE = { type: "integer", minimum: 1, maximum: 10 };
+// Structured outputs reject minimum/maximum on integers: the range goes in the description and is clamped below.
+const SCORE = { type: "integer", description: "score from 1 (bad) to 10 (excellent)" };
 const SIDE = { type: "object", additionalProperties: false, required: ["accuracy", "completeness", "summary", "actionItems", "speakers", "coaching", "overall", "errors"],
   properties: { accuracy: SCORE, completeness: SCORE, summary: SCORE, actionItems: SCORE, speakers: SCORE, coaching: SCORE, overall: SCORE, errors: { type: "array", items: { type: "string" } } } };
 const VERDICT = { type: "object", additionalProperties: false, required: ["A", "B", "winner", "reason"],
@@ -93,7 +94,16 @@ async function judge(client, m, a, b) {
     output_config: { effort: "medium", format: { type: "json_schema", schema: VERDICT } },
   });
   const text = (resp.content || []).filter((x) => x.type === "text").map((x) => x.text).join("");
-  return { verdict: JSON.parse(text), costUsd: analysisCostUsd(JUDGE, resp.usage) };
+  const verdict = JSON.parse(text);
+  const clamp = (side) => { for (const k of Object.keys(side)) if (typeof side[k] === "number") side[k] = Math.max(1, Math.min(10, Math.round(side[k]))); };
+  clamp(verdict.A); clamp(verdict.B);
+  return { verdict, costUsd: analysisCostUsd(JUDGE, resp.usage) };
+}
+
+function cached(name, m, make) {
+  const file = path.join(OUT, "cache", `${m.id}-${name}.json`);
+  if (fs.existsSync(file)) return Promise.resolve(JSON.parse(fs.readFileSync(file, "utf8")));
+  return make().then((x) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(x)); return x; });
 }
 
 async function runModel(model, m) {
@@ -125,8 +135,8 @@ async function main() {
   const results = [];
   for (const [i, m] of list.entries()) {
     try {
-      const sonnet = await runModel(null, m);
-      const haiku = await runModel("claude-haiku-5-5", m);
+      const sonnet = await cached("sonnet", m, () => runModel(null, m));
+      const haiku = await cached(`haiku-${EFFORT}`, m, () => runModel("claude-haiku-5-5", m));
       const haikuIsA = Math.random() < 0.5;
       const { verdict, costUsd } = await judge(client, m, haikuIsA ? haiku.report : sonnet.report, haikuIsA ? sonnet.report : haiku.report);
       const h = haikuIsA ? verdict.A : verdict.B, s = haikuIsA ? verdict.B : verdict.A;
@@ -136,6 +146,8 @@ async function main() {
     } catch (e) {
       console.log(`${i + 1}/${list.length} failed: ${e.message}`);
       results.push({ id: m.id, error: String(e.message || e) });
+      // A rejected request (400) fails the same way on every meeting: stop instead of paying for the rest.
+      if (e && (e.status === 400 || /400/.test(String(e.message)))) { console.log("Stopping: the request itself is invalid."); break; }
     }
     fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));
   }
@@ -148,6 +160,8 @@ async function main() {
     wins: { haiku: ok.filter((r) => r.winner === "haiku").length, sonnet: ok.filter((r) => r.winner === "sonnet").length, tie: ok.filter((r) => r.winner === "tie").length },
     sonnet: Object.fromEntries(dims.map((d) => [d, +avg((r) => r.sonnet.grade[d]).toFixed(2)])),
     haiku: Object.fromEntries(dims.map((d) => [d, +avg((r) => r.haiku.grade[d]).toFixed(2)])),
+    // Haiku runs that had to be redone on Sonnet (unusable answer): they cost both models.
+    haikuFallbacks: ok.filter((r) => r.haiku.model !== "claude-haiku-5-5").length,
     worstHaikuAccuracy: ok.length ? Math.min(...ok.map((r) => r.haiku.grade.accuracy)) : null,
     costPerMeeting: { sonnet: +avg((r) => r.sonnet.costUsd).toFixed(4), haiku: +avg((r) => r.haiku.costUsd).toFixed(4) },
     secondsPerMeeting: { sonnet: Math.round(avg((r) => r.sonnet.ms) / 1000), haiku: Math.round(avg((r) => r.haiku.ms) / 1000) },
@@ -156,7 +170,7 @@ async function main() {
   // Go/no-go rule (conservative; the judge is a Sonnet model, so any bias favours today's reports):
   summary.pass = ok.length >= Math.min(8, list.length) && summary.haiku.overall >= summary.sonnet.overall - 0.3 &&
     summary.haiku.accuracy >= summary.sonnet.accuracy - 0.3 && summary.worstHaikuAccuracy >= 7 &&
-    summary.wins.haiku + summary.wins.tie >= summary.wins.sonnet;
+    summary.wins.haiku + summary.wins.tie >= summary.wins.sonnet && summary.haikuFallbacks <= Math.floor(ok.length / 10);
   fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify({ summary, results }, null, 2));
   const html = `<!doctype html><meta charset="utf-8"><title>A/B informe</title><style>body{font:14px system-ui;margin:24px}td{vertical-align:top;width:50%;padding:8px;border-top:1px solid #ccc}</style>` +
     `<h2>Sonnet 5.5 vs Haiku 5.5</h2><pre>${esc(JSON.stringify(summary, null, 2))}</pre>` +

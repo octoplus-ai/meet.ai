@@ -212,7 +212,8 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
   let report = readReport(res.d);
   // Cheaper is never allowed to cost a report: an unusable answer from the cheaper model is redone on Sonnet 5.5.
   if (!report && primary.model !== SONNET_55.model && res.d && res.d.model !== SONNET_55.model) {
-    console.warn("analyzeTranscript: " + primary.model + " gave no usable report; redoing it on " + SONNET_55.model);
+    const blocks = (res.d.content || []).map((b) => b.type + ":" + String(b.text || b.thinking || "").length).join(",");
+    console.warn("analyzeTranscript: " + primary.model + " gave no usable report (stop_reason " + res.d.stop_reason + ", output_tokens " + ((res.d.usage || {}).output_tokens || 0) + ", blocks " + blocks + "); redoing it on " + SONNET_55.model);
     const again = await call(SONNET_55);
     if (again.d) { res = again; report = readReport(again.d); }
   }
