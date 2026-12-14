@@ -136,9 +136,9 @@ function noDashes(v) {
 export const MAX_ANALYSIS_MS = 240000;
 export const INGEST_ANALYSIS_MS = 230000;
 
-// Rich analysis prompt — mirrors Read.ai's report surface.
-export async function analyzeTranscript(text, title, participantNames, { timeoutMs = 180000 } = {}) {
-  const sys =
+// Rich analysis prompt — mirrors Read.ai's report surface. Module level so the real-time call and the
+// Batch API call (cost-v2) send exactly the same prompt.
+const ANALYSIS_SYS =
     "You are a meeting-intelligence analyst (like Read.ai). Read the transcript and return ONLY a JSON object (no markdown, no prose) with EXACTLY this shape:\n" +
     "GLOBAL RULE: refer to every person by their NAME only. NEVER output an email address in ANY field (summary, chapters, highlights, participants, action items, anywhere). If the only identifier you have for someone is an email, use the part before the @ as their name (e.g. 'delfinaamelgarejo@gmail.com' -> 'Delfina') or just say 'a participant' - never print the raw email.\n" +
     `{
@@ -165,10 +165,18 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
     "TRANSCRIPTION ERRORS: the speech-to-text may mis-hear well-known proper nouns, product names, brands and technical terms (e.g. it may write \"CLOCOD\" for \"Claude Code\", \"Versel\" for \"Vercel\", \"Superbase\" for \"Supabase\", \"chat gpt\" for \"ChatGPT\", \"get hub\" for \"GitHub\"). When the surrounding context makes the intended well-known term obvious, use the CORRECT term in your analysis. Be conservative: only fix clear mishearings of widely-known terms where context strongly supports it; if you are unsure, keep the original. Do NOT alter legitimate but uncommon names, company names, or people's names just because they are unfamiliar.\n\n" +
     "PITCH ANALYSIS - expert rubric: evaluate each speaker's pitch/delivery like a world-class pitch coach and communication expert, grounded in proven best practices: (1) a clear hook and value proposition in the first moments; (2) problem -> solution -> concrete benefit structure; (3) specificity and quantified proof over vague claims; (4) credibility and social proof (ethos), logical reasoning (logos) AND emotional resonance/storytelling (pathos); (5) proactively addressing objections; (6) confident, concise delivery - minimal filler words ('um', 'like', 'you know'), no hedging ('I think maybe', 'sort of'); (7) good pacing (~130-160 wpm), pauses for emphasis, clear signposting; (8) tailoring the message to the audience's priorities; (9) a strong, specific close / call to action. 'worked' = what they already do well (cite brief evidence from the transcript). 'improve' = the highest-leverage, SPECIFIC fixes (not generic advice). 'sayNextTime' = rewrite one of their actual weak lines into a sharper, more persuasive version. Be honest and useful, never flattering filler. Write it in the meeting's language.\n\n" +
     "STYLE: NEVER use em dashes (—) or en dashes (–) anywhere in the output. Use a normal hyphen (-) or rewrite the sentence instead.";
+
+// The user turn of the report request (title, known participants, transcript).
+function analysisUserContent(text, title, participantNames) {
   // Strip any raw emails to a display name (local part, title-cased) so the model never even SEES an
   // email to echo into the summary; the transcript's real names still win via speakerMap.
   const cleanNames = (participantNames || []).map((n) => { const s = String(n || "").trim(); if (!s) return ""; return s.includes("@") ? s.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : s; }).filter(Boolean);
   const known = cleanNames.length ? `Known participants: ${cleanNames.join(", ")}.\n\n` : "";
+  return `Title: ${title}\n\n${known}Transcript:\n${(text || "(no speech captured)").slice(0, 600000)}`;
+}
+
+export async function analyzeTranscript(text, title, participantNames, { timeoutMs = 180000 } = {}) {
+  const sys = ANALYSIS_SYS;
   const signal = AbortSignal.timeout(Math.max(1, Math.min(MAX_ANALYSIS_MS, Number(timeoutMs) || 180000)));
   const ask = (modelParams) => fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -184,7 +192,7 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
       // hitting the cache. Write is ~2x (vs 1.25x) but reads stay ~0.1x - net win under any
       // real volume, which this workload always has.
       system: [{ type: "text", text: sys, cache_control: { type: "ephemeral", ttl: "1h" } }],
-      messages: [{ role: "user", content: `Title: ${title}\n\n${known}Transcript:\n${(text || "(no speech captured)").slice(0, 600000)}` }],
+      messages: [{ role: "user", content: analysisUserContent(text, title, participantNames) }],
     }),
   });
   const primary = analysisParams();
@@ -288,6 +296,60 @@ function readReport(d) {
     return noDashes(repaired);
   }
   return null;
+}
+
+// cost-v2: the same report through the Message Batches API - same model, prompt and output, half the price,
+// about 1.5-3 minutes later. Only the bot ingest uses it, and only when the recorder says it can wait
+// (acceptsPending) and ANALYSIS_BATCH=1. Anything unusable falls back to the real-time call.
+const BATCHES = "https://api.anthropic.com/v1/messages/batches";
+const anthropicHeaders = () => ({ "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" });
+export function analysisBatchEnabled(env = process.env) {
+  return String(env.ANALYSIS_BATCH || "").trim() === "1" && analysisParams(env).model === SONNET_55.model;
+}
+// How long the ingest keeps answering "pending" before it cancels the batch and writes the report in real time.
+export function analysisBatchWaitMs(env = process.env) {
+  const s = Number(env.ANALYSIS_BATCH_WAIT_SEC);
+  return (Number.isFinite(s) && s >= 60 && s <= 900 ? s : 480) * 1000;
+}
+// Returns the batch id, or null (the caller then writes the report in real time).
+export async function submitAnalysisBatch(text, title, participantNames, { fetchImpl = fetch } = {}) {
+  const params = {
+    ...SONNET_55,
+    system: [{ type: "text", text: ANALYSIS_SYS, cache_control: { type: "ephemeral", ttl: "1h" } }],
+    messages: [{ role: "user", content: analysisUserContent(text, title, participantNames) }],
+  };
+  try {
+    const r = await fetchImpl(BATCHES, { method: "POST", headers: anthropicHeaders(), body: JSON.stringify({ requests: [{ custom_id: "report", params }] }), signal: AbortSignal.timeout(30000) });
+    if (!r.ok) { console.warn("analysis batch: submit failed", r.status); return null; }
+    const d = await r.json();
+    return d && typeof d.id === "string" && /^[\w-]{1,128}$/.test(d.id) ? d.id : null;
+  } catch (e) { console.warn("analysis batch: submit failed", e && e.name); return null; }
+}
+// { state: "pending" } while it runs (or on a transient error), { state: "done", report } when it ended;
+// report null = unusable (errored, expired, canceled or bad JSON): write it in real time instead.
+export async function collectAnalysisBatch(id, { fetchImpl = fetch } = {}) {
+  try {
+    const r = await fetchImpl(`${BATCHES}/${encodeURIComponent(id)}`, { headers: anthropicHeaders(), signal: AbortSignal.timeout(20000) });
+    if (r.status === 404) return { state: "done", report: null };
+    if (!r.ok) return { state: "pending" };
+    const st = await r.json();
+    if (!st || st.processing_status !== "ended") return { state: "pending" };
+    // The API key only ever goes to api.anthropic.com.
+    const url = String(st.results_url || "");
+    if (!url.startsWith("https://api.anthropic.com/")) return { state: "done", report: null };
+    const rr = await fetchImpl(url, { headers: anthropicHeaders(), signal: AbortSignal.timeout(30000) });
+    if (!rr.ok) return { state: "pending" };
+    const line = (await rr.text()).split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((x) => x && x.custom_id === "report");
+    const d = line && line.result && line.result.type === "succeeded" ? line.result.message : null;
+    const report = d ? readReport(d) : null;
+    if (!report || !(typeof report.summary === "string" && report.summary.trim())) return { state: "done", report: null };
+    Object.defineProperty(report, "model", { value: d.model || null, enumerable: false });
+    Object.defineProperty(report, "costUsd", { value: Math.round(analysisCostUsd(d.model || SONNET_55.model, d.usage) * 0.5 * 1e6) / 1e6, enumerable: false });
+    return { state: "done", report };
+  } catch (e) { return { state: "pending" }; }
+}
+export async function cancelAnalysisBatch(id, { fetchImpl = fetch } = {}) {
+  try { await fetchImpl(`${BATCHES}/${encodeURIComponent(id)}/cancel`, { method: "POST", headers: anthropicHeaders(), signal: AbortSignal.timeout(15000) }); } catch { /* best-effort */ }
 }
 
 // Merge Claude's per-speaker sentiment with deterministic talk-time stats from the transcript.

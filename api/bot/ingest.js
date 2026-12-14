@@ -3,7 +3,7 @@
 // the Recall path uses and write a full report - so the whole app works identically, at ~$0.20/h.
 // POST { secret, meetingId?|botId?, title?, meetingUrl?, durationMin?, recordingUrl?, turns:[{speaker,text,t}] }
 import { sb } from "../lib/supa.js";
-import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants, annotateReportReady, INGEST_ANALYSIS_MS } from "../lib/process.js";
+import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants, annotateReportReady, INGEST_ANALYSIS_MS, analysisBatchEnabled, analysisBatchWaitMs, submitAnalysisBatch, collectAnalysisBatch, cancelAnalysisBatch } from "../lib/process.js";
 import { deliverToFollowers, mirrorFollowers } from "../lib/org-meetings.js";
 import { checkOrgUsageAlerts } from "../lib/org-usage.js";
 import { cameraMetadata, preserveCameraMetadata } from "../lib/speaker-media.js";
@@ -95,7 +95,29 @@ export default async function handler(req, res) {
       ...(Array.isArray(meeting.participants) ? meeting.participants.filter((x) => typeof x === "string") : []),
     ])];
 
-    const ai = await analyzeTranscript(text, title, hintNames, { timeoutMs: INGEST_ANALYSIS_MS });
+    // cost-v2: half-price report through the Batch API when the recorder can wait for it. Everything above is
+    // safe to repeat, so the recorder simply re-posts the same payload until the report is ready.
+    let ai = null;
+    if (body.acceptsPending === true && analysisBatchEnabled()) {
+      const pending = async (batch) => {
+        stageInfo.analysisBatch = batch;
+        await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: { stage_info: stageInfo, status: "processing", status_synced_at: new Date().toISOString() } });
+        return res.status(200).json({ ok: false, pending: "analysis", retryAfterSec: 20 });
+      };
+      const batch = stageInfo.analysisBatch;
+      if (batch && typeof batch.id === "string") {
+        const age = Date.now() - Date.parse(batch.at);
+        const got = await collectAnalysisBatch(batch.id);
+        if (got.state === "pending" && age < analysisBatchWaitMs()) return pending(batch);
+        if (got.state === "done" && got.report) { ai = got.report; stageInfo.analysisBatchSec = Math.round(age / 1000); }
+        else { await cancelAnalysisBatch(batch.id); stageInfo.analysisBatchFallback = got.state; } // too slow or unusable
+        delete stageInfo.analysisBatch;
+      } else {
+        const id = await submitAnalysisBatch(text, title, hintNames);
+        if (id) return pending({ id, at: new Date().toISOString() });
+      }
+    }
+    if (!ai) ai = await analyzeTranscript(text, title, hintNames, { timeoutMs: INGEST_ANALYSIS_MS });
     if (!(ai.summary && ai.summary.trim())) {
       await sb(`meetings?id=eq.${enc(meeting.id)}`, { method: "PATCH", body: { status: "processing", status_synced_at: new Date().toISOString() } });
       return res.status(200).json({ ok: false, skipped: "analysis empty - retry" });
