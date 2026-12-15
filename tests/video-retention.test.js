@@ -80,11 +80,13 @@ test('past the full-video period a meeting with an audio copy keeps the audio; c
   };
   const r = await expireOldVideos({ env: { VIDEO_RETENTION_DAYS: '365', VIDEO_FULL_HOURS: '24' }, database, now: () => NOW, deleteKeys: async (keys) => { deleted.push(...keys); } });
   assert.deepEqual(r, { enabled: true, days: 365, fullHours: 24, expired: 0, trimmed: 1 });
-  const trimQuery = queries.find((q) => q.includes('audioArchive'));
+  const trimQuery = queries.find((q) => q.includes('audioArchive') && q.includes('end_time=lt.'));
+  const noEndQuery = queries.find((q) => q.includes('audioArchive') && q.includes('end_time=is.null'));
   assert.match(trimQuery, /stage_info->>audioArchive=not\.is\.null/);
   assert.match(trimQuery, /stage_info->videoTrimmed=is\.null/);
-  // counted from the end of the meeting (its start when the end is unknown), values quoted inside or=()
-  assert.ok(trimQuery.includes('or=(end_time.lt.%222026-12-12T12%3A00%3A00.000Z%22,and(end_time.is.null,start_time.lt.%222026-12-12T12%3A00%3A00.000Z%22))'), trimQuery);
+  // counted from the end of the meeting (its start when the end is unknown)
+  assert.match(trimQuery, /end_time=lt\.2026-12-12T12%3A00%3A00\.000Z/);
+  assert.match(noEndQuery, /end_time=is\.null&start_time=lt\.2026-12-12T12%3A00%3A00\.000Z/);
   assert.deepEqual(deleted, videoKeys(U, M)); // only the video, never the audio
   assert.equal(rows[M].recording_url, AUDIO);
   assert.deepEqual(rows[M].stage_info, { a: 1, audioArchive: AUDIO, videoTrimmed: { at: new Date(NOW).toISOString(), hours: 24 } });

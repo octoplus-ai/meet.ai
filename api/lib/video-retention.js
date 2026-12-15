@@ -68,9 +68,13 @@ export async function expireOldVideos({ database = sb, deleteKeys = deleteR2Keys
   // 2) Past the full-video period (counted from the end of the meeting), with an audio copy: the video goes, the
   //    meeting plays the audio.
   if (full) {
-    // values inside or=() are quoted: PostgREST reserves "." and ":" there
-    const cut = `%22${cutoffHours(full)}%22`, ended = `or=(end_time.lt.${cut},and(end_time.is.null,start_time.lt.${cut}))`;
-    const rows = (await database(`${BASE}&stage_info->>audioArchive=not.is.null&stage_info->videoTrimmed=is.null&${ended}${select}`)) || [];
+    // two plain filters (same shape as the ones above) instead of an or=() tree: ended before the cutoff, or no end
+    // known and started before it
+    const cut = cutoffHours(full), q = `${BASE}&stage_info->>audioArchive=not.is.null&stage_info->videoTrimmed=is.null`;
+    const rows = [
+      ...((await database(`${q}&end_time=lt.${cut}${select}`)) || []),
+      ...((await database(`${q}&end_time=is.null&start_time=lt.${cut}${select}`)) || []),
+    ];
     for (const row of rows) {
       if (now() - started >= budgetMs) break;
       const audio = row.stage_info?.audioArchive;
