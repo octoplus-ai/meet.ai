@@ -7,6 +7,7 @@ import { sb } from './supa.js';
 import { parseCookies } from './session.js';
 import { authorizedShare, resolveShareToken } from './share.js';
 import { MEDIA_CHUNK, rtmsMediaRange } from './rtms-media.js';
+import { videoExpiresAt } from './video-window.js';
 
 const enc = encodeURIComponent;
 const ID = /^[a-f0-9-]{36}$/i;
@@ -46,7 +47,8 @@ export function serializeLegacyMedia(meeting, share, options) {
   const local = kind => legacyMediaKey(meeting, kind, options)
     ? `/api/media/access?meetingId=${enc(meeting.id)}&kind=${kind}${share ? `&share=${enc(share)}` : ''}`
     : kind === 'recording' ? meeting.recording_url : meeting.cover_url;
-  return { ...meeting, recording_url: local('recording'), cover_url: local('cover') };
+  // video_expires_at: when the full video goes and only the audio copy stays (video-window.js), for the player notice.
+  return { ...meeting, recording_url: local('recording'), cover_url: local('cover'), video_expires_at: videoExpiresAt(meeting, options?.env) };
 }
 
 export async function authorizedLegacyMedia(req, meetingId, share, { database = sb, resolveShare = resolveShareToken } = {}) {
@@ -63,11 +65,20 @@ export async function authorizedLegacyMedia(req, meetingId, share, { database = 
   return available(meeting) ? meeting : null;
 }
 
-export function signedLegacyMediaUrl(meeting, kind, { env = process.env, method = 'GET', ttl = 60, now = new Date() } = {}) {
+export function signedLegacyMediaUrl(meeting, kind, { env = process.env, method = 'GET', ttl = 60, now = new Date(), download = false } = {}) {
   const key = legacyMediaKey(meeting, kind, { env });
   if (!key) throw failure(404, 'media_not_found');
   if (!['GET', 'HEAD'].includes(method)) throw failure(400, 'invalid_method');
-  return presignLegacyR2({ method, key, env, ttl, now });
+  const extra = download ? { 'response-content-disposition': downloadDisposition(meeting, key) } : {};
+  return presignLegacyR2({ method, key, extra, env, ttl, now });
+}
+
+// "Save as" for the recording: R2 answers with this Content-Disposition (signed into the URL, so it cannot be
+// changed). ASCII name from the meeting title, extension from the stored file (.mp4 video, .m4a audio copy).
+export function downloadDisposition(meeting, key) {
+  const ext = /\.(mp4|webm|m4a)$/.exec(key)?.[1] || 'mp4';
+  const base = String(meeting?.title || '').normalize('NFKD').replace(/[^\w\s-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'OctoMeet recording';
+  return `attachment; filename="${base}.${ext}"`;
 }
 
 // SigV4 query-signed URL for the legacy recordings bucket. key '' addresses the bucket itself
@@ -86,8 +97,12 @@ export function presignLegacyR2({ method, key, extra = {}, env = process.env, tt
   return `https://${host}${path}?${query}&X-Amz-Signature=${createHmac('sha256', signing).update(toSign).digest('hex')}`;
 }
 
-export async function streamLegacyMedia(req, res, meeting, kind, { fetcher = fetch, env = process.env } = {}) {
+export async function streamLegacyMedia(req, res, meeting, kind, { fetcher = fetch, env = process.env, download = false } = {}) {
   if (!['recording', 'cover'].includes(kind)) throw failure(400, 'invalid_media');
+  // A download is a plain redirect to R2: no bytes pass through the function, and R2 egress is free.
+  if (download && kind === 'recording' && req.method === 'GET' && !req.headers?.range) {
+    res.status(302); res.setHeader('Location', signedLegacyMediaUrl(meeting, kind, { env, download: true, ttl: 300 })); return res.end();
+  }
   const range = req.method === 'GET' ? rtmsMediaRange(req.headers.range) : null;
   const url = signedLegacyMediaUrl(meeting, kind, { method: req.method, env });
   if (req.method === 'GET' && !range && kind === 'recording') { res.status(302); res.setHeader('Location', url); return res.end(); }
@@ -104,7 +119,7 @@ export async function streamLegacyMedia(req, res, meeting, kind, { fetcher = fet
     const length = Number(rawLength);
     if (!Number.isSafeInteger(length) || length < 0 || (req.method === 'GET' && length > MEDIA_CHUNK)) throw failure(502, 'invalid_media_response');
     const type = upstream.headers.get('content-type') || '';
-    if (!(kind === 'recording' ? /^(video\/(mp4|webm)|application\/octet-stream)(;|$)/i : /^image\/jpeg(;|$)/i).test(type)) throw failure(502, 'invalid_media_response');
+    if (!(kind === 'recording' ? /^(video\/(mp4|webm)|audio\/(mp4|x-m4a)|application\/octet-stream)(;|$)/i : /^image\/jpeg(;|$)/i).test(type)) throw failure(502, 'invalid_media_response');
     if (upstream.status === 206) {
       const parts = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(upstream.headers.get('content-range') || '');
       if (!range || !parts) throw failure(502, 'invalid_media_response');

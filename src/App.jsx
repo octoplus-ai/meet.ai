@@ -103,6 +103,7 @@ const EXTRA = {
     recordingWillAppear: "Recording will appear here once processed.",
     videoExpired: "This video was kept for the period set by your plan and is no longer stored. The transcript and the full report are still here.",
     audioOnly: "The full video was kept for the period set by your plan. The audio, the transcript and the full report are still here.",
+    videoExpires: "The full video stays here until {when}. Download it to keep it; the audio, transcript and report stay.", downloadVideo: "Download video (MP4)",
     // report tabs
     notes: "Notes", transcript: "Transcript", deepDive: "Deep Dive", coachingTab: "Coaching", highlightsTab: "Highlights", chaptersTopics: "Chapters & Topics", pitchAnalysis: "Pitch Analysis",
     // notes
@@ -259,6 +260,7 @@ const EXTRA = {
     recordingWillAppear: "La grabación aparecerá acá cuando se procese.",
     videoExpired: "Este video se guardó durante el plazo de tu plan y ya no está almacenado. La transcripción y el informe completo siguen acá.",
     audioOnly: "El video completo se guardó durante el plazo de tu plan. El audio, la transcripción y el informe completo siguen acá.",
+    videoExpires: "El video completo queda acá hasta el {when}. Descargalo para guardarlo; el audio, la transcripción y el informe quedan.", downloadVideo: "Descargar video (MP4)",
     notes: "Notas", transcript: "Transcripción", deepDive: "Análisis profundo", coachingTab: "Coaching", highlightsTab: "Destacados", chaptersTopics: "Capítulos y temas", pitchAnalysis: "Análisis de pitch",
     summary: "Resumen", actionItems: "Tareas", nextSteps: "Próximos pasos", keyQuestions: "Preguntas clave", standard: "estándar", short: "corto",
     noSummary: "No hay resumen disponible para esta reunión.", noActionItems: "No se detectaron tareas.", noNextSteps: "No se detectaron próximos pasos.", noKeyQuestions: "No se detectaron preguntas clave.",
@@ -874,6 +876,7 @@ export function adaptReal(m) {
     video: recordingPlaybackUrl(m),
     videoExpired: !!(m.stage_info && m.stage_info.videoExpired),
     audioOnly: !!(m.stage_info && m.stage_info.videoTrimmed), // full video expired, the audio copy plays (cost-v2 v3)
+    videoExpiresAt: m.video_expires_at || null, // when the full video goes (VIDEO_FULL_HOURS); download before that
     captureMode: m.capture_mode || null,
     savedRecording: savedRecordingUrl(m.recording_url),
     // Owner's Link Access choice; legacy rows with a minted token default to public (their
@@ -1794,6 +1797,9 @@ function OrgOnboarding({ org, onDone }) {
 }
 // Company admins: this month's recording hours against the company pool (none when no pool).
 const fmtHours = (h) => (Number(h) || 0).toLocaleString(LOC(), { maximumFractionDigits: 1 });
+// Recording download through the app's media route: download=1 makes R2 answer "Save as" (signed file name).
+const videoDownloadUrl = (src) => (typeof src === "string" && src.startsWith("/api/media/access?") ? src + "&download=1" : src);
+const fmtExpiry = (iso) => { try { return new Date(iso).toLocaleString(LOC(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); } catch (e) { return iso; } };
 function OrgUsageMeter({ usage }) {
   if (!usage) return null;
   const pct = Math.min(100, Math.max(0, usage.pct || 0));
@@ -6797,7 +6803,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
     else if (kind === "txt") dl(base + ".txt", reportLines(), "text/plain");
     else if (kind === "doc") dl(base + ".doc", reportHtml(), "application/msword");
     else if (kind === "transcript") dl(base + "_transcript.txt", meeting.transcript.map((tt) => `[${tt.t}] ${tt.speaker}: ${tt.text}`).join("\n"), "text/plain");
-    else if (kind === "video") { if (meeting.video) { const a = document.createElement("a"); a.href = meeting.video; a.download = base + ".mp4"; a.target = "_blank"; a.click(); } else toast("No recording to download"); return; }
+    else if (kind === "video") { if (meeting.video) { const a = document.createElement("a"); a.href = videoDownloadUrl(meeting.video); a.download = base + (meeting.audioOnly ? ".m4a" : ".mp4"); a.target = "_blank"; a.click(); } else toast("No recording to download"); return; }
     else if (kind.startsWith("dubvid:")) { const lang = kind.slice(7); const a = document.createElement("a"); a.href = `/api/dub?meetingId=${encodeURIComponent(meeting.id)}&lang=${encodeURIComponent(lang)}${shared && shareTok ? "&share=" + encodeURIComponent(shareTok) : ""}`; a.download = base + "_" + lang + ".mp4"; a.target = "_blank"; a.click(); return; }
     else if (kind === "pdf") { const w = window.open("", "_blank"); if (w) { w.document.write(reportHtml()); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350); } toast("Opening printable report - choose 'Save as PDF'"); return; }
     toast(tr("downloaded"));
@@ -7079,6 +7085,12 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
         {meeting.video ? (
           <div className="mb-5">
             {meeting.audioOnly && <p className="mb-2 text-[12px] text-slate-500">{tr("audioOnly")}</p>}
+            {!meeting.audioOnly && meeting.videoExpiresAt && (
+              <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
+                <span>{tr("videoExpires").replace("{when}", fmtExpiry(meeting.videoExpiresAt))}</span>
+                <a href={videoDownloadUrl(meeting.video)} className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"><Download size={13} /> {tr("downloadVideo")}</a>
+              </p>
+            )}
             <MeetingVideo audioOnly={meeting.audioOnly} videoRef={videoRef} src={meeting.video} coverAt={meeting.coverAt} markers={markers} turns={meeting.transcript} subtitles={meeting.subtitles} meetingId={meeting.id} shareTok={shared ? shareTok : null} coverDone={!!meeting.cover_url} coverUrl={meeting.cover_url || null} durationMin={meeting.durationMin} dubs={meeting.dubs} nameMap={fullNameMap} speakerTimeline={(meeting.coaching && meeting.coaching.speakerTimeline) || []} />
           </div>
         ) : (

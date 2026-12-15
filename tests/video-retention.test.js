@@ -2,7 +2,7 @@
 // report and cover stay), shared company videos expire together with every colleague copy.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retentionDays, fullVideoDays, expireOldVideos, videoKeys, audioKey } from '../api/lib/video-retention.js';
+import { retentionDays, fullVideoHours, expireOldVideos, videoKeys, audioKey } from '../api/lib/video-retention.js';
 import { deleteR2Keys } from '../api/lib/media-purge.js';
 
 const U = '11111111-1111-4111-8111-111111111111', M = '22222222-2222-4222-8222-222222222222', C = '33333333-3333-4333-8333-333333333333', U2 = '44444444-4444-4444-8444-444444444444';
@@ -28,7 +28,7 @@ test('old videos are deleted and marked; copies follow their primary; already ex
     return [rows[M], rows[C], { id: 'bad', user_id: U, stage_info: {} }, { id: M, user_id: U, stage_info: { videoExpired: { at: 'x' } } }];
   };
   const r = await expireOldVideos({ env: { VIDEO_RETENTION_DAYS: '60' }, database, now: () => NOW, deleteKeys: async (keys) => { deleted.push(...keys); } });
-  assert.deepEqual(r, { enabled: true, days: 60, fullDays: 0, expired: 1, trimmed: 0 });
+  assert.deepEqual(r, { enabled: true, days: 60, fullHours: 0, expired: 1, trimmed: 0 });
   assert.match(queries[0], /start_time=lt\.2026-10-14T12%3A00%3A00\.000Z/);
   assert.match(queries[0], /recording_url=not\.is\.null/);
   assert.deepEqual(deleted, [...videoKeys(U, M), audioKey(U, M)]); // the audio copy goes too
@@ -53,16 +53,18 @@ test('exact-key delete only accepts single meeting videos', async () => {
   await assert.rejects(deleteR2Keys([`recordings/${U}/`], { fetcher: async () => ({ status: 204 }) }), /invalid_key/);
 });
 
-// v3: with an audio copy the full video goes first (VIDEO_FULL_DAYS) and the meeting keeps playing the audio.
-test('VIDEO_FULL_DAYS: on only when >= 7 and shorter than VIDEO_RETENTION_DAYS', () => {
-  assert.equal(fullVideoDays({}), 0);
-  assert.equal(fullVideoDays({ VIDEO_FULL_DAYS: '30' }), 30);
-  assert.equal(fullVideoDays({ VIDEO_FULL_DAYS: '30', VIDEO_RETENTION_DAYS: '365' }), 30);
-  assert.equal(fullVideoDays({ VIDEO_FULL_DAYS: '400', VIDEO_RETENTION_DAYS: '365' }), 0);
-  assert.equal(fullVideoDays({ VIDEO_FULL_DAYS: '5' }), 0);
+// v3: with an audio copy the full video goes first (VIDEO_FULL_HOURS, or VIDEO_FULL_DAYS) and the meeting keeps playing the audio.
+test('full-video period: hours win over days, only when shorter than VIDEO_RETENTION_DAYS', () => {
+  assert.equal(fullVideoHours({}), 0);
+  assert.equal(fullVideoHours({ VIDEO_FULL_HOURS: '24' }), 24);
+  assert.equal(fullVideoHours({ VIDEO_FULL_HOURS: '24', VIDEO_FULL_DAYS: '30', VIDEO_RETENTION_DAYS: '365' }), 24);
+  assert.equal(fullVideoHours({ VIDEO_FULL_DAYS: '30', VIDEO_RETENTION_DAYS: '365' }), 720);
+  assert.equal(fullVideoHours({ VIDEO_FULL_DAYS: '400', VIDEO_RETENTION_DAYS: '365' }), 0);
+  assert.equal(fullVideoHours({ VIDEO_FULL_HOURS: '0' }), 0);
+  assert.equal(fullVideoHours({ VIDEO_FULL_HOURS: 'x' }), 0);
 });
 
-test('past VIDEO_FULL_DAYS a meeting with an audio copy keeps the audio; copies follow; meetings without one are untouched', async () => {
+test('past the full-video period a meeting with an audio copy keeps the audio; copies follow; meetings without one are untouched', async () => {
   const AUDIO = `https://acc.r2.cloudflarestorage.com/bucket/recordings/${U}/${M}-audio.m4a`;
   const rows = {
     [M]: { id: M, user_id: U, stage_info: { a: 1, audioArchive: AUDIO }, recording_url: 'video' },
@@ -76,17 +78,18 @@ test('past VIDEO_FULL_DAYS a meeting with an audio copy keeps the audio; copies 
     if (path.includes('audioArchive')) return [rows[M], rows[C], { id: M, user_id: U, stage_info: { audioArchive: 'javascript:x' } }];
     return []; // nothing past 365 days
   };
-  const r = await expireOldVideos({ env: { VIDEO_RETENTION_DAYS: '365', VIDEO_FULL_DAYS: '30' }, database, now: () => NOW, deleteKeys: async (keys) => { deleted.push(...keys); } });
-  assert.deepEqual(r, { enabled: true, days: 365, fullDays: 30, expired: 0, trimmed: 1 });
+  const r = await expireOldVideos({ env: { VIDEO_RETENTION_DAYS: '365', VIDEO_FULL_HOURS: '24' }, database, now: () => NOW, deleteKeys: async (keys) => { deleted.push(...keys); } });
+  assert.deepEqual(r, { enabled: true, days: 365, fullHours: 24, expired: 0, trimmed: 1 });
   const trimQuery = queries.find((q) => q.includes('audioArchive'));
   assert.match(trimQuery, /stage_info->>audioArchive=not\.is\.null/);
   assert.match(trimQuery, /stage_info->videoTrimmed=is\.null/);
-  assert.match(trimQuery, /start_time=lt\.2026-11-13T12%3A00%3A00\.000Z/);
+  // counted from the end of the meeting (its start when the end is unknown), values quoted inside or=()
+  assert.ok(trimQuery.includes('or=(end_time.lt.%222026-12-12T12%3A00%3A00.000Z%22,and(end_time.is.null,start_time.lt.%222026-12-12T12%3A00%3A00.000Z%22))'), trimQuery);
   assert.deepEqual(deleted, videoKeys(U, M)); // only the video, never the audio
   assert.equal(rows[M].recording_url, AUDIO);
-  assert.deepEqual(rows[M].stage_info, { a: 1, audioArchive: AUDIO, videoTrimmed: { at: new Date(NOW).toISOString(), days: 30 } });
+  assert.deepEqual(rows[M].stage_info, { a: 1, audioArchive: AUDIO, videoTrimmed: { at: new Date(NOW).toISOString(), hours: 24 } });
   assert.equal(rows[C].recording_url, AUDIO);
-  assert.equal(rows[C].stage_info.videoTrimmed.days, 30);
+  assert.equal(rows[C].stage_info.videoTrimmed.hours, 24);
 });
 
 test('a failed video delete keeps the full video and its link for the next run', async () => {

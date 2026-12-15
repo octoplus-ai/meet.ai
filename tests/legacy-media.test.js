@@ -134,6 +134,37 @@ test('cover and HEAD work without buffering a complete recording; downloads get 
   assert.equal(download.code, 302); assert.equal(new URL(download.headers.location).searchParams.get('X-Amz-Expires'), '60');
 });
 
+test('cost-v2: the audio copy streams by ranges, "Download MP4" redirects with a signed file name, the player learns when the video goes', async () => {
+  // after the full video expires, recording_url points at the audio copy (audio/mp4): range playback must accept it
+  const audio = meeting({ recording_url: `https://${env.R2_BUCKET}.${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${prefix}-audio.m4a` });
+  const ranged = new ResponseSink();
+  await streamLegacyMedia(request({ headers: { range: 'bytes=0-3' } }), ranged, audio, 'recording', { env, fetcher: async () =>
+    new Response('abcd', { status: 206, headers: { 'content-type': 'audio/mp4', 'content-length': '4', 'content-range': 'bytes 0-3/20' } }) });
+  assert.equal(ranged.code, 206);
+  // download: a redirect (no bytes through the function) whose signature covers the Content-Disposition
+  const dl = new ResponseSink();
+  await streamLegacyMedia(request(), dl, meeting({ title: 'Weekly: Plan Q1 / Ventas' }), 'recording', { env, download: true, fetcher: async () => assert.fail('no proxying') });
+  assert.equal(dl.code, 302);
+  const signed = new URL(dl.headers.location);
+  assert.equal(signed.searchParams.get('response-content-disposition'), 'attachment; filename="Weekly Plan Q1 Ventas.mp4"');
+  assert.equal(signed.searchParams.get('X-Amz-Expires'), '300');
+  const dlAudio = new ResponseSink();
+  await streamLegacyMedia(request(), dlAudio, audio, 'recording', { env, download: true });
+  assert.equal(new URL(dlAudio.headers.location).searchParams.get('response-content-disposition'), 'attachment; filename="OctoMeet recording.m4a"');
+  // a range request with download=1 (a player) still streams normally
+  const player = new ResponseSink();
+  await streamLegacyMedia(request({ headers: { range: 'bytes=0-3' } }), player, meeting(), 'recording', { env, download: true, fetcher: async () =>
+    new Response('abcd', { status: 206, headers: { 'content-type': 'video/mp4', 'content-length': '4', 'content-range': 'bytes 0-3/20' } }) });
+  assert.equal(player.code, 206);
+  // expiry: VIDEO_FULL_HOURS counted from the meeting end, only for meetings with an audio copy still showing the video
+  const env24 = { ...env, VIDEO_FULL_HOURS: '24', VIDEO_RETENTION_DAYS: '365' };
+  const withAudio = meeting({ end_time: '2026-12-15T15:00:00Z', start_time: '2026-12-15T14:00:00Z', stage_info: { audioArchive: 'https://x/a.m4a' } });
+  assert.equal(serializeLegacyMedia(withAudio, null, { env: env24 }).video_expires_at, '2026-12-16T15:00:00.000Z');
+  assert.equal(serializeLegacyMedia(meeting(), null, { env: env24 }).video_expires_at, null, 'no audio copy: the video is kept');
+  assert.equal(serializeLegacyMedia(meeting({ stage_info: { audioArchive: 'https://x/a.m4a', videoTrimmed: { at: 'x' } } }), null, { env: env24 }).video_expires_at, null);
+  assert.equal(serializeLegacyMedia(withAudio, null, { env }).video_expires_at, null, 'rule off');
+});
+
 test('unauthenticated and unsupported endpoint requests never expose storage URLs', async () => {
   for (const [req, code] of [[request(), 401], [request({ method: 'POST' }), 405]]) {
     const res = new ResponseSink(); await mediaHandler(req, res);

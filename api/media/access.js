@@ -9,7 +9,7 @@ export default async function handler(req, res) {
     const query = new URL(req.url, 'https://local').searchParams;
     const meeting = await authorizedLegacyMedia(req, query.get('meetingId'), query.get('share'));
     if (!meeting) return res.status(401).end();
-    await streamLegacyMedia(req, res, meeting, query.get('kind') || 'recording');
+    await streamLegacyMedia(req, res, meeting, query.get('kind') || 'recording', { download: query.get('download') === '1' });
   } catch (error) {
     if (res.headersSent) return res.destroy();
     return res.status([400, 404, 416, 502, 503].includes(error.status) ? error.status : 500).end();
