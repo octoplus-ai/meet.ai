@@ -7,7 +7,7 @@ import { generateKeyPairSync, createVerify } from 'node:crypto';
 import { Readable } from 'node:stream';
 import * as workerSign from '../cloudflare/drive-export/src/sign.js';
 import { googleToken, resetTokenCache, parseServiceAccount, DRIVE_SCOPE } from '../cloudflare/drive-export/src/google-auth.js';
-import { validateParams, nextOffset, chunkRange, runExport, startOrStatus, uploadChunk, qs } from '../cloudflare/drive-export/src/export.js';
+import { validateParams, nextOffset, chunkRange, runExport, startOrStatus, uploadChunk, qs, findOne, createSession } from '../cloudflare/drive-export/src/export.js';
 import { signBody, verifyBody, parseDriveId, driveSettings, exportFileName, queueDriveExports, recordDriveExport, exportHoldsVideo, driveExportMembers, DRIVE_GRACE_HOURS, SIGNATURE_HEADER } from '../api/lib/drive-export.js';
 import { createCallbackHandler } from '../api/drive-export/callback.js';
 import { expireOldVideos } from '../api/lib/video-retention.js';
@@ -195,8 +195,9 @@ test('company setting: drive id or pasted link; off without an id; file names le
   assert.equal(parseDriveId(`https://drive.google.com/drive/folders/${DRIVE_ID}?usp=sharing`), DRIVE_ID);
   assert.equal(parseDriveId(DRIVE_ID), DRIVE_ID);
   assert.equal(parseDriveId('nope'), null);
-  assert.deepEqual(driveSettings({ usage_alerts: { '2026-12': 80, driveExport: { enabled: true, sharedDriveId: DRIVE_ID } } }), { enabled: true, sharedDriveId: DRIVE_ID, shareAttendees: false });
-  assert.equal(driveSettings({ usage_alerts: { driveExport: { enabled: true } } }).enabled, false);
+  assert.deepEqual(driveSettings({ settings: { folderMode: 'ai', driveExport: { enabled: true, sharedDriveId: DRIVE_ID } } }), { enabled: true, sharedDriveId: DRIVE_ID, shareAttendees: false });
+  assert.equal(driveSettings({ settings: { driveExport: { enabled: true } } }).enabled, false);
+  assert.equal(driveSettings({ usage_alerts: { driveExport: { enabled: true, sharedDriveId: DRIVE_ID } } }).enabled, false, 'the old unshipped location is ignored');
   assert.equal(driveSettings({}).enabled, false);
   assert.equal(exportFileName({ start_time: '2026-12-15T23:00:00+00:00', title: 'Liliana / Demetrio: plan' }), '2026-12-15 Liliana Demetrio plan.mp4');
   assert.equal(exportFileName({ title: '' }, 'webm'), 'OctoMeet recording.webm');
@@ -210,7 +211,7 @@ function appDb({ rows = [], copies = [] } = {}) {
   const database = async (path, opts = {}) => {
     queries.push(path);
     if (opts.method === 'PATCH') { patches.push({ path: decodeURIComponent(path), body: opts.body }); return []; }
-    if (path.startsWith('organizations?')) return [{ id: ORG, name: 'Acme', domains: ['acme.test'], usage_alerts: { driveExport: { enabled: true, sharedDriveId: DRIVE_ID, shareAttendees: true } } }];
+    if (path.startsWith('organizations?')) return [{ id: ORG, name: 'Acme', domains: ['acme.test'], settings: { driveExport: { enabled: true, sharedDriveId: DRIVE_ID, shareAttendees: true } } }];
     if (path.startsWith('app_users?org_id=in.')) return [{ id: U, email: 'ana@acme.test', name: 'Ana', org_id: ORG }, { id: U2, email: 'beto@acme.test', name: 'Beto', org_id: ORG }];
     if (path.startsWith('app_users?id=in.')) return [{ email: 'beto@acme.test' }];
     if (path.includes('orgSource->>meetingId')) return copies;
@@ -293,7 +294,7 @@ test('retention: a pending company export keeps the full video for the grace per
 
 test('members: only companies with the export on and a valid drive', async () => {
   const database = async (path) => path.startsWith('organizations?')
-    ? [{ id: ORG, domains: [], usage_alerts: { driveExport: { enabled: true, sharedDriveId: DRIVE_ID } } }, { id: C, usage_alerts: { driveExport: { enabled: true } } }]
+    ? [{ id: ORG, domains: [], settings: { driveExport: { enabled: true, sharedDriveId: DRIVE_ID } } }, { id: C, settings: { driveExport: { enabled: true } } }]
     : [{ id: U, email: 'ana@acme.test', org_id: ORG }, { id: U2, email: 'bad', org_id: ORG }];
   const m = await driveExportMembers({ database });
   assert.deepEqual([...m.keys()], [U]);
@@ -308,3 +309,17 @@ test('the Drive link reaches the meeting owner only; share-link viewers get neit
   const evil = serializeLegacyMedia({ ...meeting, stage_info: { driveExport: { link: 'javascript:alert(1)' } } }, null, { env: R2 });
   assert.equal(evil.drive_link, null);
 });
+
+test('Drive 403: rate limits retry the step, missing access fails for good', async () => {
+  const reply = (status, body) => async () => ({ status, ok: false, headers: new Headers(), json: async () => body });
+  const ctx = (fetch) => ({ fetch, token: async () => 'tok', fail: (message) => Object.assign(new Error(message), { nonRetryable: true }) });
+  const limited = { error: { code: 403, errors: [{ reason: 'userRateLimitExceeded' }] } };
+  const denied = { error: { code: 403, errors: [{ reason: 'insufficientFilePermissions' }] } };
+  await assert.rejects(findOne(ctx(reply(403, limited)), DRIVE_ID, 'q'), (e) => e.message === 'drive_403' && !e.nonRetryable);
+  await assert.rejects(findOne(ctx(reply(403, denied)), DRIVE_ID, 'q'), (e) => e.message === 'drive_403' && e.nonRetryable === true);
+  await assert.rejects(findOne(ctx(reply(403, null)), DRIVE_ID, 'q'), (e) => e.nonRetryable === true, 'no reason: treated as no access');
+  const p = { fileName: 'a.mp4', meetingId: M, contentType: 'video/mp4' };
+  await assert.rejects(createSession(ctx(reply(403, { error: { errors: [{ reason: 'rateLimitExceeded' }] } })), p, 'folder-1', 10), (e) => e.message === 'session_403' && !e.nonRetryable);
+  await assert.rejects(createSession(ctx(reply(403, denied)), p, 'folder-1', 10), (e) => e.nonRetryable === true);
+});
+

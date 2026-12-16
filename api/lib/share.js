@@ -3,6 +3,7 @@
 import { sb } from "./supa.js";
 import { parseCookies, randomToken } from "./session.js";
 import { validShareProof } from "./share-proof.js";
+import { ownerSharePolicy } from "./org-access.js";
 
 export const isRtmsDeleting = meeting => meeting?.capture_mode === 'zoom_rtms' && !!meeting.stage_info?.deletion;
 
@@ -37,11 +38,17 @@ export async function authorizedShare(req, token, { meetingId, botId, minRole = 
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{24,128}$/.test(token)) return null;
   const scoped = meeting => meeting && (!meetingId || meeting.id === meetingId) && (!botId || meeting.bot_id === botId)
     && !meeting.stage_info?.deletion && meeting.status !== 'skipped';
+  // A company that turned off sharing outside the company (Administración > Políticas) also closes the grants
+  // and public links that already exist for people outside it.
+  const companyAllows = async (meeting, email) => {
+    const policy = await ownerSharePolicy(meeting.user_id, { database });
+    return email ? !policy.outside([email]).length : policy.externalAllowed;
+  };
   const grant = await resolveShare(token);
   if (grant) {
     if (!scoped(grant.meeting) || !grant.email || (minRole === 'Editor' && grant.role !== 'Editor')) return null;
     if (!validShareProof(parseCookies(req)[`om_v_${token}`], token, grant.email)) return null;
-    return grant;
+    return (await companyAllows(grant.meeting, grant.email)) ? grant : null;
   }
   if (!allowPublic || minRole === 'Editor') return null;
   const enc = encodeURIComponent;
@@ -50,5 +57,5 @@ export async function authorizedShare(req, token, { meetingId, botId, minRole = 
   // Never turn a revoked personal grant into a public grant if historical data
   // happened to reuse a token in both places.
   if (Array.isArray(meeting?.shares) && meeting.shares.some(entry => entry?.token === token)) return null;
-  return scoped(meeting) && meeting.link_access === 'public' ? { meeting, role: 'Viewer', email: null } : null;
+  return scoped(meeting) && meeting.link_access === 'public' && (await companyAllows(meeting, null)) ? { meeting, role: 'Viewer', email: null } : null;
 }

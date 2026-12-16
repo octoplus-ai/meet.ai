@@ -281,7 +281,7 @@ test('usage alerts go out once at 80% and once at 100%, to company admins and Oc
   assert.ok(w.mail.every((m) => !/[–—]/.test(m.subject + m.html + m.text)), 'no long dashes in customer email');
 });
 
-test('usage alerts prune old months but keep the company Drive setting stored next to them', async () => {
+test('usage alerts prune old months but keep any non-month key stored next to them', async () => {
   const w = await world({ pool: 10 });
   const drive = { enabled: true, sharedDriveId: '0AFixtureSharedDrive9', shareAttendees: false };
   const old = { '2026-01': 80, '2026-02': 80, '2026-03': 80, '2026-04': 80, '2026-05': 80, '2026-06': 100 };

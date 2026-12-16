@@ -39,8 +39,10 @@ export async function accessForEmail(rawEmail, { database = sb, env = process.en
   const hit = (rows || []).find((r) => r.entry === email) || (rows || []).find((r) => r.entry === "@" + domain);
   if (hit) return { allowed: true, source: hit.entry === email ? "email" : "domain", plan: ACCESS_PLANS.includes(hit.plan) ? hit.plan : "free" };
   if (!PUBLIC_DOMAINS.has(domain)) {
-    const orgs = await database(`organizations?domains=cs.${enc("{" + domain + "}")}&select=id&limit=1`);
-    if (orgs?.length) return { allowed: true, source: "company", plan: null };
+    // A person a company admin removed (Administración > Usuarios) no longer gets in through the company domain.
+    const orgs = await database(`organizations?domains=cs.${enc("{" + domain + "}")}&select=id,settings&order=created_at.asc&limit=1`);
+    const removed = Array.isArray(orgs?.[0]?.settings?.removed) && orgs[0].settings.removed.map((e) => String(e).toLowerCase()).includes(email);
+    if (orgs?.length && !removed) return { allowed: true, source: "company", plan: null };
   }
   return { allowed: false, source: null, plan: null };
 }

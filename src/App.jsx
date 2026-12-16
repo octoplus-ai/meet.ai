@@ -12,6 +12,7 @@ import {
   HelpCircle, LogOut, ChevronRight, X, ThumbsUp, SlidersHorizontal, Filter, KeyRound,
   ChevronsDownUp, ChevronsUpDown, Eye, ChevronUp, MinusCircle, MoreVertical,
   Captions, AudioLines, ImagePlus, Paperclip, Languages,
+  Building2, UserPlus, UsersRound, FolderLock, Info,
 } from "lucide-react";
 import { THEME_LIST, getTheme, customTheme, coerceDeck, deckHTML } from "./slides/deck.js";
 import { exportPptx } from "./slides/pptx.js";
@@ -119,7 +120,7 @@ const EXTRA = {
     pitchOverall: "Overall pitch", pitchWhatWorked: "What worked", pitchImprove: "How to improve", pitchNextTime: "Say this next time", pitchNoData: "Not enough spoken content to analyze the pitch.", pitchIntro: "AI pitch coaching per speaker, based on proven presentation & persuasion best practices.",
     // reports list
     searchMCP: "Search meeting, company or person…", analytics: "Analytics", aiDoc: "AI Doc", presentation: "Presentation", refresh: "Refresh",
-    autoShareParticipants: "Auto-share with participants", autoShareOnMsg: "Reports will now be shared with their participants automatically", autoShareOffMsg: "Auto-share with participants turned off",
+    autoShareParticipants: "Auto-share with participants from my organization", autoShareOnMsg: "Reports will now go to participants from your organization automatically", autoShareOffMsg: "Auto-share with participants turned off",
     selMeetingsAnalytics: "Select one or more meetings to see analytics.", selMeetingsDoc: "Select one or more meetings to generate a document.", selMeetingsPres: "Select one or more meetings to generate a presentation.",
     participants: "Participants", copyEmails: "Copy emails", copyGuestEmails: "Copy guest emails", emailGuests: "Email guests", noParticipantData: "No participant data.", noEmailOnFile: "no email on file", invitedDidntJoin: "Invited - didn't join",
     dateCustom: "Custom", dateApply: "Apply", dateClear: "Clear", dateStart: "Start date", dateEnd: "End date",
@@ -256,6 +257,46 @@ const EXTRA = {
     orgDrive: "Video copy in Google Drive", orgDriveDesc: "Each recording's MP4 is uploaded to the company's shared drive, in a private folder per person.",
     orgDriveEnabled: "Upload every recording", orgDriveId: "Shared drive (ID or link)", orgDriveAttendees: "Also share each video with the company's attendees",
     orgDriveSave: "Save Drive", orgDriveSaved: "Drive saved", orgDriveInvalid: "Paste the shared drive's ID or link",
+    // company admin console (Administración) + share levels
+    orgAdmin: "Administration", oaSubtitle: "People, teams, folders and policies of {org}.",
+    oaTabUsers: "Users", oaTabTeams: "Teams", oaTabFolders: "Folders", oaTabMeetings: "Meetings", oaTabPolicies: "Policies",
+    oaAddUser: "Add a user", oaAddHint: "Only {domains} addresses. They join {org} with their first Google sign-in.", oaAdd: "Add",
+    oaRole: "Role", oaRoleAdmin: "Admin", oaRoleMember: "Member", oaPerson: "Person", oaPending: "Invited, not signed in yet",
+    oaDownloadCol: "Download", oaAlways: "Always", oaRemove: "Remove", oaRemoveTitle: "Remove {email}?",
+    oaRemoveBody: "They lose access to {org} and its meetings and are signed out. Their own meetings stay in their account.",
+    oaYou: "You", oaNoTeam: "No team", oaEditTeams: "Teams of {name}", oaSaved: "Saved", oaUserAdded: "User added",
+    oaNewTeam: "New team", oaTeamName: "Team name", oaAddMemberPh: "Add a member by email", oaDeleteTeam: "Delete team",
+    oaNoTeamsYet: "No teams yet. Create one to group people by area, then give it access to folders.",
+    oaSaveChanges: "Save changes", oaUnsaved: "Unsaved changes", oaNoMembersYet: "No members yet",
+    oaFolderMode: "How meetings get their folder", oaModeAi: "Automatic (AI)",
+    oaModeAiDesc: "OctoMeet files each meeting by topic. Each person sees only their own meetings; admins see everyone's.",
+    oaModeManual: "Manual, defined by the company",
+    oaModeManualDesc: "The company defines the folders. Each owner files their meetings, and the teams of a folder can open the meetings filed there.",
+    oaNewFolder: "New folder", oaFolderName: "Folder name", oaFolderTeams: "Teams with access", oaDeleteFolder: "Delete folder",
+    oaNoFoldersYet: "No folders yet.", oaNeedTeams: "Create teams first (Teams tab) to give them access to folders.",
+    oaAllPeople: "Everyone", oaColMeeting: "Meeting", oaColOwner: "Owner", oaColFolder: "Folder", oaColDate: "Date",
+    oaUnfiled: "No folder", oaNoMeetings: "No meetings match these filters.", oaFolderChanged: "Folder updated",
+    oaDownloads: "Members can download", oaDownloadsDesc: "Video, transcript and documents. Admins can always download. You can change it per person in Users.",
+    oaExternal: "Allow sharing outside the company",
+    oaExternalDesc: "When off, nobody can send reports or links to people outside {domains}, and reports already shared outside stop opening.",
+    oaReadOnly: "Read only - meeting of {name}", oaMeetingUnavailable: "This meeting is not available.", oaBack: "Back",
+    oaAdminsSee: "The admins of {org} can see your meetings. When the company uses its own folders, the teams of each folder can also see the meetings filed there.",
+    oaErrOutside: "That email is not from the company domain", oaErrOtherCompany: "That person belongs to another company",
+    oaErrLastAdmin: "The company needs at least one admin", oaErrSelf: "You cannot remove yourself", oaErrEmail: "Enter a valid email",
+    oaErrDrive: "Paste the shared drive's ID or link", oaErrBusy: "Someone else is editing. Try again.", oaErrGeneric: "Could not save. Try again.",
+    oaErrForbidden: "Only company admins can open this page",
+    shareWho: "Who gets the report after each meeting", shareMe: "Only me", shareDefaultBadge: "Default",
+    shareMeDesc: "Only you get it. You can still share any report by hand.",
+    shareOrg: "Participants from my organization", shareOrgDesc: "Attendees from {domain} also get the recap and access to the report.",
+    shareExt: "Participants outside my organization",
+    shareExtDesc: "Also clients, candidates and anyone outside {domain}. They get the full report by email.",
+    shareExtOff: "Your company turned off sharing outside the organization.",
+    extConfirmTitle: "Share outside your organization?",
+    extConfirmLevel: "From now on, people outside {domain} who attend your meetings will get the full report by email, with the summary and the transcript.",
+    extConfirmPeople: "These people are outside your organization: {emails}. They will see the full report.",
+    extConfirmLink: "Anyone with the link, inside or outside your organization, will see the full report.",
+    extConfirmCta: "Yes, share outside", extBlocked: "Your company does not allow sharing outside the organization: {emails}",
+    externalTag: "External", companyFoldersNote: "Your company defines these folders.", orgFolderEmpty: "No meetings in this folder yet.",
   },
   es: {
     audioTranslation: "Traducción de audio", translatingAudio: "Traduciendo el audio a", dubKeepsVoices: "Voces con IA, mantiene cada orador", original: "Original",
@@ -274,7 +315,7 @@ const EXTRA = {
     strengths: "Fortalezas", areasToImprove: "A mejorar", tips: "Consejos", talkingPace: "Ritmo al hablar", impact: "Impacto", perSpeaker: "Desglose por orador",
     pitchOverall: "Pitch general", pitchWhatWorked: "Qué funcionó", pitchImprove: "Cómo mejorarlo", pitchNextTime: "Decí esto la próxima", pitchNoData: "No hay suficiente contenido hablado para analizar el pitch.", pitchIntro: "Coaching de pitch con IA por orador, basado en mejores prácticas de presentación y persuasión.",
     searchMCP: "Buscar reunión, empresa o persona…", analytics: "Analytics", aiDoc: "AI Doc", presentation: "Presentación", refresh: "Actualizar",
-    autoShareParticipants: "Compartir automáticamente con participantes", autoShareOnMsg: "Los reportes se compartirán automáticamente con sus participantes", autoShareOffMsg: "Se desactivó el compartir automático con participantes",
+    autoShareParticipants: "Compartir automáticamente con participantes de mi organización", autoShareOnMsg: "Los reportes se enviarán automáticamente a los participantes de tu organización", autoShareOffMsg: "Se desactivó el compartir automático con participantes",
     selMeetingsAnalytics: "Seleccioná una o más reuniones para ver analytics.", selMeetingsDoc: "Seleccioná una o más reuniones para generar un documento.", selMeetingsPres: "Seleccioná una o más reuniones para generar una presentación.",
     participants: "Participantes", copyEmails: "Copiar emails", copyGuestEmails: "Copiar emails de invitados", emailGuests: "Enviar email a invitados", noParticipantData: "Sin datos de participantes.", noEmailOnFile: "sin email registrado", invitedDidntJoin: "Invitado - no se unió",
     dateCustom: "Personalizado", dateApply: "Aplicar", dateClear: "Limpiar", dateStart: "Fecha inicial", dateEnd: "Fecha final",
@@ -410,6 +451,46 @@ const EXTRA = {
     orgDrive: "Copia del video en Google Drive", orgDriveDesc: "El MP4 de cada grabación se sube a la unidad compartida de la empresa, en una carpeta privada por persona.",
     orgDriveEnabled: "Subir todas las grabaciones", orgDriveId: "Unidad compartida (ID o link)", orgDriveAttendees: "Compartir también cada video con los participantes de la empresa",
     orgDriveSave: "Guardar Drive", orgDriveSaved: "Drive guardado", orgDriveInvalid: "Pegá el ID o el link de la unidad compartida",
+    // consola de administración de la empresa + niveles para compartir
+    orgAdmin: "Administración", oaSubtitle: "Personas, equipos, carpetas y políticas de {org}.",
+    oaTabUsers: "Usuarios", oaTabTeams: "Equipos", oaTabFolders: "Carpetas", oaTabMeetings: "Reuniones", oaTabPolicies: "Políticas",
+    oaAddUser: "Agregar usuario", oaAddHint: "Solo direcciones de {domains}. Entran a {org} con su primer inicio de sesión con Google.", oaAdd: "Agregar",
+    oaRole: "Rol", oaRoleAdmin: "Administrador", oaRoleMember: "Miembro", oaPerson: "Persona", oaPending: "Invitado, todavía no inició sesión",
+    oaDownloadCol: "Descarga", oaAlways: "Siempre", oaRemove: "Quitar", oaRemoveTitle: "¿Quitar a {email}?",
+    oaRemoveBody: "Pierde el acceso a {org} y a sus reuniones, y se cierra su sesión. Sus propias reuniones quedan en su cuenta.",
+    oaYou: "Vos", oaNoTeam: "Sin equipo", oaEditTeams: "Equipos de {name}", oaSaved: "Guardado", oaUserAdded: "Usuario agregado",
+    oaNewTeam: "Nuevo equipo", oaTeamName: "Nombre del equipo", oaAddMemberPh: "Agregar miembro por email", oaDeleteTeam: "Eliminar equipo",
+    oaNoTeamsYet: "Todavía no hay equipos. Creá uno para agrupar personas por área y después dale acceso a carpetas.",
+    oaSaveChanges: "Guardar cambios", oaUnsaved: "Cambios sin guardar", oaNoMembersYet: "Todavía sin miembros",
+    oaFolderMode: "Cómo se asigna la carpeta de cada reunión", oaModeAi: "Automática (IA)",
+    oaModeAiDesc: "OctoMeet archiva cada reunión según su tema. Cada persona ve solo sus reuniones; los administradores ven las de todos.",
+    oaModeManual: "Manual, definida por la empresa",
+    oaModeManualDesc: "La empresa define las carpetas. Cada dueño archiva sus reuniones, y los equipos de una carpeta pueden abrir las reuniones archivadas ahí.",
+    oaNewFolder: "Nueva carpeta", oaFolderName: "Nombre de la carpeta", oaFolderTeams: "Equipos con acceso", oaDeleteFolder: "Eliminar carpeta",
+    oaNoFoldersYet: "Todavía no hay carpetas.", oaNeedTeams: "Primero creá equipos (pestaña Equipos) para darles acceso a las carpetas.",
+    oaAllPeople: "Todas las personas", oaColMeeting: "Reunión", oaColOwner: "Dueño", oaColFolder: "Carpeta", oaColDate: "Fecha",
+    oaUnfiled: "Sin carpeta", oaNoMeetings: "No hay reuniones con estos filtros.", oaFolderChanged: "Carpeta actualizada",
+    oaDownloads: "Los miembros pueden descargar", oaDownloadsDesc: "Video, transcripción y documentos. Los administradores siempre pueden descargar. Se puede cambiar por persona en Usuarios.",
+    oaExternal: "Permitir compartir fuera de la empresa",
+    oaExternalDesc: "Si está apagado, nadie puede enviar reportes ni links a personas fuera de {domains}, y los reportes ya compartidos afuera dejan de abrirse.",
+    oaReadOnly: "Solo lectura - reunión de {name}", oaMeetingUnavailable: "Esta reunión no está disponible.", oaBack: "Volver",
+    oaAdminsSee: "Los administradores de {org} pueden ver tus reuniones. Cuando la empresa usa sus propias carpetas, los equipos de cada carpeta también ven las reuniones archivadas ahí.",
+    oaErrOutside: "Ese email no es del dominio de la empresa", oaErrOtherCompany: "Esa persona pertenece a otra empresa",
+    oaErrLastAdmin: "La empresa necesita al menos un administrador", oaErrSelf: "No podés quitarte a vos mismo", oaErrEmail: "Ingresá un email válido",
+    oaErrDrive: "Pegá el ID o el link de la unidad compartida", oaErrBusy: "Otra persona está editando. Probá de nuevo.", oaErrGeneric: "No se pudo guardar. Probá de nuevo.",
+    oaErrForbidden: "Solo los administradores de la empresa pueden abrir esta página",
+    shareWho: "Quién recibe el reporte después de cada reunión", shareMe: "Solo conmigo", shareDefaultBadge: "Predeterminado",
+    shareMeDesc: "Solo lo recibís vos. Igual podés compartir cualquier reporte a mano.",
+    shareOrg: "Participantes de mi organización", shareOrgDesc: "Los participantes de {domain} también reciben el resumen y acceso al reporte.",
+    shareExt: "Participantes fuera de mi organización",
+    shareExtDesc: "También clientes, candidatos y cualquier persona fuera de {domain}. Reciben el reporte completo por email.",
+    shareExtOff: "Tu empresa desactivó compartir fuera de la organización.",
+    extConfirmTitle: "¿Compartir fuera de tu organización?",
+    extConfirmLevel: "Desde ahora, las personas fuera de {domain} que participen en tus reuniones van a recibir el reporte completo por email, con el resumen y la transcripción.",
+    extConfirmPeople: "Estas personas están fuera de tu organización: {emails}. Van a ver el reporte completo.",
+    extConfirmLink: "Cualquier persona con el link, dentro o fuera de tu organización, va a ver el reporte completo.",
+    extConfirmCta: "Sí, compartir afuera", extBlocked: "Tu empresa no permite compartir fuera de la organización: {emails}",
+    externalTag: "Externo", companyFoldersNote: "Estas carpetas las define tu empresa.", orgFolderEmpty: "Todavía no hay reuniones en esta carpeta.",
   },
 };
 // Merge order: base table, machine-generated languages (i18n-extra.js), then the
@@ -861,6 +942,7 @@ export function adaptReal(m) {
     syncedAt: m.status_synced_at ? Date.parse(m.status_synced_at) : (start ? new Date(start).getTime() : 0), // last status heartbeat -> staleness
     timeStart: hhmm(start), timeEnd: hhmm(m.end_time), durationMin: m.duration_min || 0,
     folder: mFolders[0], folders: mFolders, folderLocked: false, owner: "NB", participantsCount: richParts.length,
+    filedFolders: (Array.isArray(m.folders) && m.folders.length) ? m.folders : (m.folder ? [m.folder] : []), // without the AI category
     scores: { overall, engagement, sentiment, balance, clarity, charisma: sc.charisma || 0 },
     sentimentLabel: r.sentiment_label || "Neutral",
     sentimentTimeline: (Array.isArray(r.sentiment_timeline) && r.sentiment_timeline.length) ? r.sentiment_timeline : [],
@@ -1298,6 +1380,7 @@ export function SharedReportView({ token, lang, setLang }) {
   const [translationBusy, setTranslationBusy] = useState(false);
   const [translationError, setTranslationError] = useState(false);
   const [role, setRole] = useState("Viewer");
+  const [canDl, setCanDl] = useState(true); // the owner's company download permission (shared-report can_download)
   const [err, setErr] = useState(false);
   const [otp, setOtp] = useState(null); // { emailHint } when a code is required
   const loadReport = () => {
@@ -1312,6 +1395,7 @@ export function SharedReportView({ token, lang, setLang }) {
           // R2 presigned URL corrupts the SigV4 signature and breaks video playback entirely.
           if (m.video && m.video.startsWith("/api/")) m.video += (m.video.includes("?") ? "&" : "?") + "share=" + encodeURIComponent(token);
           setRole(d.role === "Editor" ? "Editor" : "Viewer");
+          setCanDl(d.can_download !== false);
           setRawMeeting(d.meeting);
           setMeeting(m);
           return;
@@ -1403,7 +1487,7 @@ export function SharedReportView({ token, lang, setLang }) {
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Real updater: Editor mutations (action-item toggles, speaker rename) must reflect in
             this view too - a no-op left the UI stale and made unchecking items impossible. */}
-        <MeetingDetail key={translation ? "translated" : "original"} meeting={shownMeeting} meetings={[shownMeeting]} shared role={translation ? "Viewer" : role} shareTok={token} onBack={null} onUpdate={(list) => { if (translation) return; const next = Array.isArray(list) && list.find((x) => x && x.id === meeting.id); if (next) setMeeting(next); }} />
+        <MeetingDetail key={translation ? "translated" : "original"} meeting={shownMeeting} meetings={[shownMeeting]} shared role={translation ? "Viewer" : role} shareTok={token} canDownload={canDl} onBack={null} onUpdate={(list) => { if (translation) return; const next = Array.isArray(list) && list.find((x) => x && x.id === meeting.id); if (next) setMeeting(next); }} />
       </div>
       <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-1.5"><LegalLinks className="text-slate-400" /></footer>
     </div>
@@ -1423,6 +1507,8 @@ export default function App() {
   const [pendingDeletions, setPendingDeletions] = useState([]);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [folderFilter, setFolderFilter] = useState(null);
+  const [orgMeeting, setOrgMeeting] = useState(null); // { id, back } company meeting opened read-only
+  const [orgFolder, setOrgFolder] = useState(null);   // company folder (manual folder mode)
 
   const loadReal = useCallback(async () => {
     try {
@@ -1537,7 +1623,13 @@ export default function App() {
   // The demo/email login still sees seeded meetings so the app isn't empty for previews.
   // Locally-created uploads (m.uploaded) must stay visible for signed-in users too, or the
   // upload flow ends on a blank screen (active id points at a filtered-out meeting).
-  const allMeetings = useMemo(() => (user ? [...realMeetings, ...(meetings || []).filter((m) => m.uploaded)] : [...realMeetings, ...(meetings || [])]), [realMeetings, meetings, user]);
+  // Company in manual folder mode: a meeting is only in the company folder its owner (or an admin) filed it in;
+  // the AI category is not used as a folder.
+  const manualFolders = user?.org?.folderMode === "manual";
+  const allMeetings = useMemo(() => {
+    const list = user ? [...realMeetings, ...(meetings || []).filter((m) => m.uploaded)] : [...realMeetings, ...(meetings || [])];
+    return manualFolders ? list.map((m) => (m.real && Array.isArray(m.filedFolders) ? { ...m, folders: m.filedFolders, folder: m.filedFolders[0] || null } : m)) : list;
+  }, [realMeetings, meetings, user, manualFolders]);
   const active = useMemo(() => allMeetings.find((m) => m.id === activeId), [allMeetings, activeId]);
   const [shareIntent, setShareIntent] = useState(false);
   const [gmailNudge, setGmailNudge] = useState(true);
@@ -1556,6 +1648,11 @@ export default function App() {
     try { const u = new URL(window.location.href); u.searchParams.delete("meeting"); window.history.replaceState(null, "", u.toString()); } catch (e) { /* ignore */ }
   }, [realMeetings, authed]);
   const openMeeting = (id, opts) => { setActiveId(id); setShareIntent(!!(opts && opts.share)); setView("meeting"); };
+  // A meeting from the company lists: your own opens as usual, a colleague's opens read-only.
+  const openCompanyMeeting = (m) => {
+    if (m.mine && allMeetings.some((x) => x.id === m.id)) { openMeeting(m.id); return; }
+    setOrgMeeting({ id: m.id, back: view }); setView("org-meeting");
+  };
   const renameMeeting = async (m, title) => {
     persist(allMeetings.map((x) => (x.id === m.id ? { ...x, title } : x)));
     if (m.real) { try { await fetch("/api/meeting-rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: m.id, title }) }); } catch (e) { /* ignore */ } }
@@ -1639,10 +1736,13 @@ export default function App() {
         {view === "add-people" && <CreateWorkspace onCancel={() => setView("reports")} onDone={() => setView("reports")} />}
         {view === "plans" && <PlansView onBack={() => setView("plan-billing")} plan={user?.plan} />}
         {view === "plan-billing" && <PlanBillingView onBack={() => setView("reports")} onComparePlans={() => setView("plans")} user={user} />}
-        {view === "account" && <AccountSettings onBack={() => setView("reports")} lang={lang} setLang={setLang} user={user} onOrgUpdated={(org) => setUser((u) => (u ? { ...u, org } : u))} />}
+        {view === "account" && <AccountSettings onBack={() => setView("reports")} lang={lang} setLang={setLang} user={user} onOrgUpdated={(org) => setUser((u) => (u ? { ...u, org: { ...(u.org || {}), ...org } } : u))} />}
         {view === "support" && <SupportView onBack={() => setView("reports")} />}
         {view === "logout" && <LogoutView onCancel={() => setView("reports")} onLogout={logout} />}
-        {view === "folders" && <FoldersView onAsk={goAsk} meetings={allMeetings} onOpenFolder={(name) => { setFolderFilter(name); setView("reports"); }} user={user} />}
+        {view === "folders" && <FoldersView onAsk={goAsk} meetings={allMeetings} onOpenFolder={(name) => { setFolderFilter(name); setView("reports"); }} onOpenCompanyFolder={(name) => { setOrgFolder(name); setView("org-folder"); }} onManageFolders={() => setView("org-admin")} user={user} />}
+        {view === "org-folder" && orgFolder && <OrgFolderView name={orgFolder} onBack={() => setView("folders")} onOpen={openCompanyMeeting} />}
+        {view === "org-admin" && (user?.org?.isAdmin || user?.org?.role === "admin") && <OrgAdminConsole user={user} onOpenMeeting={openCompanyMeeting} />}
+        {view === "org-meeting" && orgMeeting && <OrgMeetingView id={orgMeeting.id} user={user} onBack={() => setView(orgMeeting.back || "reports")} />}
         {view === "calendar" && <CalendarView onAsk={goAsk} initialTab={calTab} meetings={allMeetings} onOpen={openMeeting} user={user} />}
         {view === "for-you" && <ForYouView meetings={allMeetings} onOpen={openMeeting} onAsk={goAsk} user={user} />}
         {view === "coaching" && <CoachingView meetings={allMeetings} onOpen={openMeeting} onAsk={goAsk} user={user} />}
@@ -1651,7 +1751,497 @@ export default function App() {
         {view === "meeting-policy" && <MeetingPolicyView onAsk={goAsk} user={user} />}
       </main>
       {uploadOpen && <UploadModal onClose={() => setUploadOpen(false)} onSave={handleUploadSave} onUploaded={handleMediaUploaded} />}
-      {user && user.org && user.org.role === "admin" && !user.org.setupDone && <OrgOnboarding org={user.org} onDone={(org) => setUser((u) => (u ? { ...u, org } : u))} />}
+      {user && user.org && user.org.role === "admin" && !user.org.setupDone && <OrgOnboarding org={user.org} onDone={(org) => setUser((u) => (u ? { ...u, org: { ...(u.org || {}), ...org } } : u))} />}
+    </div>
+  );
+}
+
+/* ===================== COMPANY ADMIN CONSOLE (Administración) ===================== */
+// Company admins (organizations.admin_emails / org_role admin) manage their own company here: people, teams,
+// folders (AI or manual), every member's meetings (read-only) and policies. Server: api/org-admin.js,
+// api/org-meetings.js; the read rule lives in api/lib/org-access.js.
+const OA_ERRORS = {
+  email_outside_company: "oaErrOutside", member_of_another_company: "oaErrOtherCompany", last_admin: "oaErrLastAdmin",
+  cannot_remove_yourself: "oaErrSelf", invalid_email: "oaErrEmail", invalid_drive: "oaErrDrive", busy_try_again: "oaErrBusy",
+  "org admin only": "oaErrForbidden",
+};
+const oaError = (code) => tr(OA_ERRORS[code] || "oaErrGeneric");
+async function orgAdminCall(body) {
+  const r = await fetch("/api/org-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "unavailable");
+  return d;
+}
+const oaDay = (iso) => (iso ? new Date(iso).toLocaleDateString(LOC(), { day: "2-digit", month: "short", year: "numeric" }) : "");
+const emailDomainOf = (e) => String(e || "").trim().toLowerCase().split("@")[1] || "";
+const PUBLIC_MAIL_RE = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|pm|gmx|zoho|yandex|mail|fastmail|hey|qq|163|126)\./i;
+// Domains that count as "my organization" for share friction: the company's domains, else my own work domain.
+function myCompanyDomains(user) {
+  if (user?.org?.domains?.length) return user.org.domains.map((d) => String(d).toLowerCase());
+  const own = emailDomainOf(user?.email);
+  return own && !PUBLIC_MAIL_RE.test(own) ? [own] : [];
+}
+
+// Small confirmation dialog. Cancel is focused first: the risky choice always takes a deliberate click.
+function ConfirmDialog({ title, body, confirmLabel, tone = "warn", onConfirm, onCancel }) {
+  const id = useId();
+  useEffect(() => { const k = (e) => { if (e.key === "Escape") onCancel(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onCancel]);
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/40 p-4" onClick={onCancel}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby={id} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start gap-3">
+          <div className={"flex h-9 w-9 shrink-0 items-center justify-center rounded-full " + (tone === "danger" ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-600")}><AlertTriangle size={18} /></div>
+          <div className="min-w-0">
+            <h3 id={id} className="text-base font-bold text-slate-900">{title}</h3>
+            <p className="mt-1 break-words text-[13px] leading-relaxed text-slate-600">{body}</p>
+          </div>
+        </div>
+        <div className="mt-5 flex justify-end gap-2">
+          <button autoFocus onClick={onCancel} className="rounded-lg px-3.5 py-2 text-[13px] font-semibold text-slate-600 transition hover:bg-slate-100">{tr("cancel")}</button>
+          <button onClick={onConfirm} className={"rounded-lg px-3.5 py-2 text-[13px] font-semibold text-white transition " + (tone === "danger" ? "bg-rose-600 hover:bg-rose-500" : "bg-amber-600 hover:bg-amber-500")}>{confirmLabel}</button>
+        </div>
+      </div>
+    </div>, document.body);
+}
+
+// Who gets the report after each meeting: one choice, "Only me" by default. Sharing outside the organization
+// is the last option, looks different and needs a confirmation (api/lib/recap-prefs.js).
+function ShareLevelPicker({ value, onChange, externalAllowed = true, domain }) {
+  const [confirm, setConfirm] = useState(false);
+  const opts = [
+    { k: "me", icon: Lock, title: tr("shareMe"), desc: tr("shareMeDesc"), badge: tr("shareDefaultBadge") },
+    { k: "org", icon: Users, title: tr("shareOrg"), desc: tf("shareOrgDesc", { domain }) },
+    { k: "external", icon: Globe, title: tr("shareExt"), desc: externalAllowed ? tf("shareExtDesc", { domain }) : tr("shareExtOff"), warn: true, disabled: !externalAllowed },
+  ];
+  const pick = (k) => { if (k === value) return; if (k === "external") setConfirm(true); else onChange(k); };
+  return (
+    <div role="radiogroup" aria-label={tr("shareWho")} className="space-y-2">
+      {opts.map((o) => {
+        const on = value === o.k;
+        return (
+          <button key={o.k} type="button" role="radio" aria-checked={on} disabled={o.disabled} onClick={() => pick(o.k)}
+            className={"flex w-full items-start gap-3 rounded-xl border p-4 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 " +
+              (on ? (o.warn ? "border-amber-400 bg-amber-50/60" : "border-violet-400 bg-violet-50/60") : "border-slate-200 bg-white hover:border-slate-300") +
+              (o.disabled ? " cursor-not-allowed opacity-60" : "") + (o.warn ? " mt-4" : "")}>
+            <span className={"mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 " + (on ? (o.warn ? "border-amber-500" : "border-violet-600") : "border-slate-300")}>
+              {on && <span className={"h-2 w-2 rounded-full " + (o.warn ? "bg-amber-500" : "bg-violet-600")} />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-800">
+                <o.icon size={14} className={o.warn ? "text-amber-600" : "text-slate-400"} />{o.title}
+                {o.badge && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-500">{o.badge}</span>}
+              </span>
+              <span className="mt-0.5 block text-[13px] leading-relaxed text-slate-500">{o.desc}</span>
+            </span>
+          </button>
+        );
+      })}
+      {confirm && <ConfirmDialog title={tr("extConfirmTitle")} body={tf("extConfirmLevel", { domain })} confirmLabel={tr("extConfirmCta")}
+        onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); onChange("external"); }} />}
+    </div>
+  );
+}
+
+// Read-only list of company meetings (Administración > Reuniones, company folders).
+function OrgMeetingsTable({ rows, onOpen, showOwner = true, folderOptions = null, onFolderChange }) {
+  if (!rows.length) return null;
+  return (
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className={"grid items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400 " + (showOwner ? "grid-cols-[1fr_180px_170px_110px]" : "grid-cols-[1fr_170px_110px]")}>
+        <div>{tr("oaColMeeting")}</div>{showOwner && <div>{tr("oaColOwner")}</div>}<div>{tr("oaColFolder")}</div><div>{tr("oaColDate")}</div>
+      </div>
+      {rows.map((m) => {
+        const folder = (Array.isArray(m.folders) && m.folders[0]) || m.folder || "";
+        return (
+          <div key={m.id} className={"grid items-center gap-3 border-b border-slate-100 px-4 py-2.5 last:border-0 " + (showOwner ? "grid-cols-[1fr_180px_170px_110px]" : "grid-cols-[1fr_170px_110px]")}>
+            <button onClick={() => onOpen(m)} className="min-w-0 truncate text-left text-[13.5px] font-medium text-slate-800 hover:text-violet-700 hover:underline">{m.title || "Meeting"}</button>
+            {showOwner && <div className="flex min-w-0 items-center gap-2"><Avatar name={m.owner?.name || m.owner?.email} email={m.owner?.email} size={22} /><span className="truncate text-[12.5px] text-slate-600">{m.mine ? tr("oaYou") : (m.owner?.name || m.owner?.email)}</span></div>}
+            <div className="min-w-0">
+              {folderOptions && onFolderChange ? (
+                <select value={folder} onChange={(e) => onFolderChange(m, e.target.value)} aria-label={tr("oaColFolder")} className="w-full truncate rounded-lg border border-slate-200 bg-white px-2 py-1 text-[12.5px] text-slate-600 outline-none focus:border-violet-400">
+                  <option value="">{tr("oaUnfiled")}</option>
+                  {folder && !folderOptions.includes(folder) && <option value={folder}>{folder}</option>}
+                  {folderOptions.map((f) => <option key={f} value={f}>{f}</option>)}
+                </select>
+              ) : <span className="truncate text-[12.5px] text-slate-500">{folder || m.category || tr("oaUnfiled")}</span>}
+            </div>
+            <div className="text-[12.5px] text-slate-500">{oaDay(m.start_time)}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function OrgAdminConsole({ user, onOpenMeeting }) {
+  const [state, setState] = useState(null);
+  const [err, setErr] = useState("");
+  const [tab, setTab] = useState("users");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    fetch("/api/org-admin", { cache: "no-store" })
+      .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "unavailable"); setState(d); setErr(""); })
+      .catch((e) => setErr(oaError(e.message)));
+  }, []);
+  useEffect(load, [load]);
+  const act = async (body, okMsg) => {
+    setBusy(true);
+    try { setState(await orgAdminCall(body)); toast(okMsg || tr("oaSaved")); return true; }
+    catch (e) { toast(oaError(e.message)); return false; }
+    finally { setBusy(false); }
+  };
+  const TABS = [["users", tr("oaTabUsers"), Users], ["teams", tr("oaTabTeams"), UsersRound], ["folders", tr("oaTabFolders"), Folder], ["meetings", tr("oaTabMeetings"), ClipboardList], ["policies", tr("oaTabPolicies"), ShieldCheck]];
+  return (
+    <div className="flex-1 overflow-y-auto">
+      <div className="border-b border-slate-200 bg-white px-6 pt-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600"><Building2 size={20} /></div>
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-slate-900">{tr("orgAdmin")}</h1>
+            <p className="truncate text-[13px] text-slate-500">{tf("oaSubtitle", { org: state?.org?.name || user?.org?.name || "" })}</p>
+          </div>
+        </div>
+        <div role="tablist" aria-label={tr("orgAdmin")} className="mt-4 flex gap-1 overflow-x-auto">
+          {TABS.map(([k, label, Icon]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+              className={"flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] font-semibold transition " + (tab === k ? "border-violet-600 text-violet-700" : "border-transparent text-slate-500 hover:text-slate-800")}>
+              <Icon size={14} /> {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mx-auto max-w-5xl px-6 py-6">
+        {err && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-800">{err}</div>}
+        {!state && !err && <div className="flex justify-center py-16"><Loader2 size={22} className="animate-spin text-violet-500" /></div>}
+        {state && tab === "users" && <OaUsers state={state} act={act} busy={busy} />}
+        {state && tab === "teams" && <OaTeams state={state} act={act} busy={busy} />}
+        {state && tab === "folders" && <OaFolders state={state} act={act} busy={busy} />}
+        {state && tab === "meetings" && <OaMeetings state={state} onOpen={onOpenMeeting} />}
+        {state && tab === "policies" && <OaPolicies state={state} act={act} busy={busy} />}
+      </div>
+    </div>
+  );
+}
+
+function OaUsers({ state, act, busy }) {
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("member");
+  const [removing, setRemoving] = useState(null);
+  const [teamsFor, setTeamsFor] = useState(null); // email whose teams are being edited
+  const domains = state.org.domains || [];
+  const teams = state.settings.teams || [];
+  const teamName = (id) => teams.find((t) => t.id === id)?.name;
+  const add = async (e) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    if (await act({ action: "addMember", email: email.trim(), role }, tr("oaUserAdded"))) { setEmail(""); setRole("member"); }
+  };
+  const toggleTeam = (m, id) => {
+    const next = m.teams.includes(id) ? m.teams.filter((x) => x !== id) : [...m.teams, id];
+    act({ action: "updateMember", email: m.email, teams: next });
+  };
+  return (
+    <div className="space-y-4">
+      <form onSubmit={add} className="rounded-xl border border-slate-200 bg-white p-4">
+        <label htmlFor="oa-add-email" className="text-sm font-semibold text-slate-800">{tr("oaAddUser")}</label>
+        <p className="mt-0.5 text-[12.5px] text-slate-500">{tf("oaAddHint", { domains: domains.map((d) => "@" + d).join(", "), org: state.org.name })}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input id="oa-add-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={"name@" + (domains[0] || "company.com")}
+            className="min-w-[220px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-[13px] outline-none focus:border-violet-400" />
+          <select value={role} onChange={(e) => setRole(e.target.value)} aria-label={tr("oaRole")} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-700 outline-none focus:border-violet-400">
+            <option value="member">{tr("oaRoleMember")}</option><option value="admin">{tr("oaRoleAdmin")}</option>
+          </select>
+          <button type="submit" disabled={busy || !email.trim()} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">
+            {busy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} {tr("oaAdd")}
+          </button>
+        </div>
+      </form>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <div className="grid min-w-[720px] grid-cols-[1fr_140px_200px_100px_44px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
+          <div>{tr("oaPerson")}</div><div>{tr("oaRole")}</div><div>{tr("oaTabTeams")}</div><div>{tr("oaDownloadCol")}</div><div />
+        </div>
+        {state.members.map((m) => (
+          <div key={m.email} className="grid min-w-[720px] grid-cols-[1fr_140px_200px_100px_44px] items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Avatar name={m.name || m.email} email={m.email} picture={m.picture} size={30} />
+              <div className="min-w-0">
+                <div className="truncate text-[13.5px] font-medium text-slate-800">{m.name || m.email}{m.me && <span className="ml-1.5 text-[11px] font-normal text-slate-400">({tr("oaYou")})</span>}</div>
+                <div className="truncate text-[12px] text-slate-500">{m.pending ? <span className="text-amber-700">{tr("oaPending")}</span> : m.email}</div>
+              </div>
+            </div>
+            <select value={m.role} disabled={busy} onChange={(e) => act({ action: "updateMember", email: m.email, role: e.target.value })} aria-label={tr("oaRole") + " " + m.email}
+              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] text-slate-700 outline-none focus:border-violet-400 disabled:opacity-60">
+              <option value="member">{tr("oaRoleMember")}</option><option value="admin">{tr("oaRoleAdmin")}</option>
+            </select>
+            <div className="relative min-w-0">
+              <button onClick={() => setTeamsFor(teamsFor === m.email ? null : m.email)} disabled={!teams.length} aria-expanded={teamsFor === m.email} aria-label={tf("oaEditTeams", { name: m.name || m.email })}
+                className="flex w-full items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-left text-[12.5px] text-slate-600 transition hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-white">
+                <span className="flex-1 truncate">{m.teams.length ? m.teams.map(teamName).filter(Boolean).join(", ") : tr("oaNoTeam")}</span>
+                {teams.length > 0 && <ChevronDown size={13} className="shrink-0 text-slate-400" />}
+              </button>
+              {teamsFor === m.email && (<>
+                <div className="fixed inset-0 z-40" onClick={() => setTeamsFor(null)} />
+                <div className="absolute left-0 z-50 mt-1 max-h-60 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl">
+                  {teams.map((t) => (
+                    <button key={t.id} onClick={() => toggleTeam(m, t.id)} disabled={busy} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-slate-700 hover:bg-slate-50">
+                      <span className={"flex h-4 w-4 shrink-0 items-center justify-center rounded border " + (m.teams.includes(t.id) ? "border-violet-600 bg-violet-600" : "border-slate-300")}>{m.teams.includes(t.id) && <Check size={11} className="text-white" />}</span>
+                      <span className="truncate">{t.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </>)}
+            </div>
+            <div>
+              {m.role === "admin" ? <span className="text-[12px] text-slate-400">{tr("oaAlways")}</span>
+                : <Toggle on={!!m.download} onChange={(v) => act({ action: "updateMember", email: m.email, download: v })} />}
+            </div>
+            <div className="flex justify-end">
+              {!m.me && <button onClick={() => setRemoving(m)} title={tr("oaRemove")} aria-label={tr("oaRemove") + " " + m.email} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {removing && <ConfirmDialog tone="danger" title={tf("oaRemoveTitle", { email: removing.email })} body={tf("oaRemoveBody", { org: state.org.name })} confirmLabel={tr("oaRemove")}
+        onCancel={() => setRemoving(null)} onConfirm={() => { const e = removing.email; setRemoving(null); act({ action: "removeMember", email: e }); }} />}
+    </div>
+  );
+}
+
+function OaTeams({ state, act, busy }) {
+  const [teams, setTeams] = useState(() => state.settings.teams.map((t) => ({ ...t })));
+  const [drafts, setDrafts] = useState({});
+  useEffect(() => { setTeams(state.settings.teams.map((t) => ({ ...t }))); }, [state.settings.teams]);
+  const dirty = JSON.stringify(teams) !== JSON.stringify(state.settings.teams);
+  const listId = useId();
+  const update = (i, patch) => setTeams((ts) => ts.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  const addMember = (i) => {
+    const e = String(drafts[i] || "").trim().toLowerCase();
+    if (!e) return;
+    update(i, { members: [...new Set([...teams[i].members, e])] });
+    setDrafts((d) => ({ ...d, [i]: "" }));
+  };
+  const save = () => act({ action: "saveTeams", teams: teams.filter((t) => t.name.trim()).map((t) => ({ id: t.id, name: t.name.trim(), members: t.members })) });
+  return (
+    <div className="space-y-3">
+      <datalist id={listId}>{state.members.map((m) => <option key={m.email} value={m.email}>{m.name}</option>)}</datalist>
+      {!teams.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-[13px] text-slate-500">{tr("oaNoTeamsYet")}</p>}
+      {teams.map((t, i) => (
+        <div key={t.id || "new" + i} className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center gap-2">
+            <input value={t.name} onChange={(e) => update(i, { name: e.target.value })} placeholder={tr("oaTeamName")} aria-label={tr("oaTeamName")} maxLength={60}
+              className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-[13.5px] font-semibold text-slate-800 outline-none focus:border-violet-400" />
+            <button onClick={() => setTeams((ts) => ts.filter((_, j) => j !== i))} title={tr("oaDeleteTeam")} aria-label={tr("oaDeleteTeam")} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {!t.members.length && <span className="text-[12.5px] text-slate-400">{tr("oaNoMembersYet")}</span>}
+            {t.members.map((e) => (
+              <span key={e} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[12px] font-medium text-slate-700">{e}
+                <button onClick={() => update(i, { members: t.members.filter((x) => x !== e) })} aria-label={tr("oaRemove") + " " + e} className="text-slate-400 hover:text-slate-700"><X size={12} /></button>
+              </span>
+            ))}
+          </div>
+          <form onSubmit={(e) => { e.preventDefault(); addMember(i); }} className="mt-2 flex gap-2">
+            <input list={listId} type="email" value={drafts[i] || ""} onChange={(e) => setDrafts((d) => ({ ...d, [i]: e.target.value }))} placeholder={tr("oaAddMemberPh")} aria-label={tr("oaAddMemberPh")}
+              className="flex-1 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] outline-none focus:border-violet-400" />
+            <button type="submit" className="rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-semibold text-slate-600 transition hover:bg-slate-50"><Plus size={14} /></button>
+          </form>
+        </div>
+      ))}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <button onClick={() => setTeams((ts) => [...ts, { name: "", members: [] }])} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50"><Plus size={14} /> {tr("oaNewTeam")}</button>
+        <div className="flex items-center gap-3">
+          {dirty && <span className="text-[12px] text-amber-700">{tr("oaUnsaved")}</span>}
+          <button onClick={save} disabled={busy || !dirty} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{tr("oaSaveChanges")}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OaFolders({ state, act, busy }) {
+  const [mode, setMode] = useState(state.settings.folderMode);
+  const [folders, setFolders] = useState(() => state.settings.folders.map((f) => ({ ...f })));
+  useEffect(() => { setMode(state.settings.folderMode); setFolders(state.settings.folders.map((f) => ({ ...f }))); }, [state.settings.folderMode, state.settings.folders]);
+  const teams = state.settings.teams;
+  const dirty = mode !== state.settings.folderMode || JSON.stringify(folders) !== JSON.stringify(state.settings.folders);
+  const update = (i, patch) => setFolders((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  const save = () => act({ action: "saveFolders", folderMode: mode, folders: folders.filter((f) => f.name.trim()).map((f) => ({ id: f.id, name: f.name.trim(), teams: f.teams })) });
+  const MODES = [["ai", tr("oaModeAi"), tr("oaModeAiDesc"), Sparkles], ["manual", tr("oaModeManual"), tr("oaModeManualDesc"), FolderLock]];
+  return (
+    <div className="space-y-4">
+      <div>
+        <div className="mb-2 text-sm font-bold text-slate-800">{tr("oaFolderMode")}</div>
+        <div role="radiogroup" aria-label={tr("oaFolderMode")} className="grid gap-2 sm:grid-cols-2">
+          {MODES.map(([k, title, desc, Icon]) => (
+            <button key={k} role="radio" aria-checked={mode === k} onClick={() => setMode(k)}
+              className={"flex items-start gap-3 rounded-xl border p-4 text-left transition " + (mode === k ? "border-violet-400 bg-violet-50/60" : "border-slate-200 bg-white hover:border-slate-300")}>
+              <Icon size={18} className={"mt-0.5 shrink-0 " + (mode === k ? "text-violet-600" : "text-slate-400")} />
+              <span><span className="block text-sm font-semibold text-slate-800">{title}</span><span className="mt-0.5 block text-[12.5px] leading-relaxed text-slate-500">{desc}</span></span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {mode === "manual" && (
+        <div className="space-y-2">
+          {!teams.length && <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12.5px] text-amber-800">{tr("oaNeedTeams")}</p>}
+          {!folders.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-[13px] text-slate-500">{tr("oaNoFoldersYet")}</p>}
+          {folders.map((f, i) => (
+            <div key={f.id || "new" + i} className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="flex items-center gap-2">
+                <Folder size={16} className="shrink-0 text-violet-500" />
+                <input value={f.name} onChange={(e) => update(i, { name: e.target.value })} placeholder={tr("oaFolderName")} aria-label={tr("oaFolderName")} maxLength={60}
+                  className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-[13.5px] font-semibold text-slate-800 outline-none focus:border-violet-400" />
+                <button onClick={() => setFolders((fs) => fs.filter((_, j) => j !== i))} title={tr("oaDeleteFolder")} aria-label={tr("oaDeleteFolder")} className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button>
+              </div>
+              {teams.length > 0 && (
+                <div className="mt-3">
+                  <div className="mb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">{tr("oaFolderTeams")}</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {teams.map((t) => {
+                      const on = (f.teams || []).includes(t.id);
+                      return (
+                        <button key={t.id} aria-pressed={on} onClick={() => update(i, { teams: on ? f.teams.filter((x) => x !== t.id) : [...(f.teams || []), t.id] })}
+                          className={"flex items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] font-medium transition " + (on ? "border-violet-300 bg-violet-50 text-violet-700" : "border-slate-200 text-slate-600 hover:bg-slate-50")}>
+                          {on && <Check size={11} />}{t.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          <button onClick={() => setFolders((fs) => [...fs, { name: "", teams: [] }])} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50"><FolderPlus size={14} /> {tr("oaNewFolder")}</button>
+        </div>
+      )}
+      <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-4">
+        {dirty && <span className="text-[12px] text-amber-700">{tr("oaUnsaved")}</span>}
+        <button onClick={save} disabled={busy || !dirty} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{tr("oaSaveChanges")}</button>
+      </div>
+    </div>
+  );
+}
+
+function OaMeetings({ state, onOpen }) {
+  const [person, setPerson] = useState("");
+  const [folder, setFolder] = useState("");
+  const [data, setData] = useState(null);
+  const [tick, setTick] = useState(0);
+  const manual = state.settings.folderMode === "manual";
+  const folderNames = state.settings.folders.map((f) => f.name);
+  useEffect(() => {
+    let ok = true;
+    setData(null);
+    const q = new URLSearchParams();
+    if (person) q.set("user", person);
+    if (folder) q.set("folder", folder);
+    fetch("/api/org-meetings?" + q, { cache: "no-store" }).then((r) => (r.ok ? r.json() : { meetings: [] })).then((d) => ok && setData(d)).catch(() => ok && setData({ meetings: [] }));
+    return () => { ok = false; };
+  }, [person, folder, tick]);
+  const changeFolder = async (m, name) => {
+    try {
+      const r = await fetch("/api/meeting-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: m.id, folders: name ? [name] : [] }) });
+      toast(r.ok ? tr("oaFolderChanged") : tr("oaErrGeneric"));
+    } catch (e) { toast(tr("oaErrGeneric")); }
+    setTick((t) => t + 1);
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <select value={person} onChange={(e) => setPerson(e.target.value)} aria-label={tr("oaColOwner")} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 outline-none focus:border-violet-400">
+          <option value="">{tr("oaAllPeople")}</option>
+          {state.members.filter((m) => m.id).map((m) => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
+        </select>
+        {manual && (
+          <select value={folder} onChange={(e) => setFolder(e.target.value)} aria-label={tr("oaColFolder")} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 outline-none focus:border-violet-400">
+            <option value="">{tr("allFoldersOpt")}</option>
+            {folderNames.map((f) => <option key={f} value={f}>{f}</option>)}
+          </select>
+        )}
+      </div>
+      {!data && <div className="flex justify-center py-10"><Loader2 size={20} className="animate-spin text-violet-500" /></div>}
+      {data && !data.meetings.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-[13px] text-slate-500">{tr("oaNoMeetings")}</p>}
+      {data && <OrgMeetingsTable rows={data.meetings} onOpen={onOpen} folderOptions={manual ? folderNames : null} onFolderChange={manual ? changeFolder : null} />}
+    </div>
+  );
+}
+
+function OaPolicies({ state, act, busy }) {
+  const s = state.settings;
+  const domains = (state.org.domains || []).map((d) => "@" + d).join(", ");
+  const [drive, setDrive] = useState(() => ({ ...s.driveExport }));
+  useEffect(() => { setDrive({ ...s.driveExport }); }, [s.driveExport]);
+  const driveDirty = JSON.stringify(drive) !== JSON.stringify(s.driveExport);
+  return (
+    <div className="space-y-3">
+      <ToggleRow title={tr("oaDownloads")} desc={tr("oaDownloadsDesc")} on={!!s.downloadsDefault} onChange={(v) => act({ action: "savePolicies", downloadsDefault: v })} />
+      <ToggleRow title={tr("oaExternal")} desc={tf("oaExternalDesc", { domains })} on={!!s.externalSharing} onChange={(v) => act({ action: "savePolicies", externalSharing: v })} />
+      {state.driveAvailable && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="text-sm font-semibold text-slate-800">{tr("orgDrive")}</div>
+          <p className="mt-0.5 text-[13px] leading-relaxed text-slate-500">{tr("orgDriveDesc")}</p>
+          <div className="mt-3 space-y-3">
+            <label className="flex items-center justify-between gap-4 text-[13px] text-slate-700">{tr("orgDriveEnabled")}<Toggle on={!!drive.enabled} onChange={(v) => setDrive((d) => ({ ...d, enabled: v }))} /></label>
+            <div>
+              <label htmlFor="oa-drive-id" className="mb-1 block text-[12.5px] font-medium text-slate-600">{tr("orgDriveId")}</label>
+              <input id="oa-drive-id" value={drive.sharedDriveId || ""} onChange={(e) => setDrive((d) => ({ ...d, sharedDriveId: e.target.value }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-[13px] outline-none focus:border-violet-400" />
+            </div>
+            <label className="flex items-center justify-between gap-4 text-[13px] text-slate-700">{tr("orgDriveAttendees")}<Toggle on={!!drive.shareAttendees} onChange={(v) => setDrive((d) => ({ ...d, shareAttendees: v }))} /></label>
+            <div className="flex justify-end">
+              <button onClick={() => act({ action: "savePolicies", driveExport: drive }, tr("orgDriveSaved"))} disabled={busy || !driveDirty} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{tr("orgDriveSave")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A company meeting opened from Administración or a company folder: read-only for anyone but its owner.
+function OrgMeetingView({ id, user, onBack }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let ok = true;
+    setData(null); setErr(false);
+    fetch("/api/org-meetings?id=" + encodeURIComponent(id), { cache: "no-store" })
+      .then(async (r) => { if (!r.ok) throw new Error("unavailable"); const d = await r.json(); if (ok) setData(d); })
+      .catch(() => ok && setErr(true));
+    return () => { ok = false; };
+  }, [id]);
+  if (err) return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 text-[13px] text-slate-500">
+      <p>{tr("oaMeetingUnavailable")}</p>
+      <button onClick={onBack} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"><ArrowLeft size={14} /> {tr("oaBack")}</button>
+    </div>
+  );
+  if (!data) return <div className="flex flex-1 items-center justify-center"><Loader2 size={22} className="animate-spin text-violet-500" /></div>;
+  const m = adaptReal(data.meeting);
+  return <MeetingDetail meeting={m} meetings={[m]} shared role="Viewer" shareTok={null} onBack={onBack} onUpdate={() => {}} user={user}
+    canDownload={!!data.canDownload} companyView={{ ownerName: data.owner?.name || data.owner?.email || "", access: data.access }} />;
+}
+
+// Company folders (manual folder mode): every meeting filed in the folder that this person may read.
+function OrgFolderView({ name, onBack, onOpen }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    let ok = true;
+    setData(null);
+    fetch("/api/org-meetings?folder=" + encodeURIComponent(name), { cache: "no-store" }).then((r) => (r.ok ? r.json() : { meetings: [] })).then((d) => ok && setData(d)).catch(() => ok && setData({ meetings: [] }));
+    return () => { ok = false; };
+  }, [name]);
+  return (
+    <div className="flex-1 overflow-y-auto">
+      <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-6 py-3.5">
+        <button onClick={onBack} className="flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800"><ArrowLeft size={16} /> {tr("folders")}</button>
+        <span className="text-slate-300">/</span>
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800"><Folder size={15} className="text-violet-500" /> {name}</span>
+      </div>
+      <div className="mx-auto max-w-5xl px-6 py-6">
+        {!data && <div className="flex justify-center py-10"><Loader2 size={20} className="animate-spin text-violet-500" /></div>}
+        {data && !data.meetings.length && <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-[13px] text-slate-500">{tr("orgFolderEmpty")}</p>}
+        {data && <OrgMeetingsTable rows={data.meetings} onOpen={onOpen} />}
+      </div>
     </div>
   );
 }
@@ -2116,7 +2706,7 @@ function Sidebar({ view, setView, t, lang, setLang, openScheduling, user, pinned
       </div>
 
       <nav className="flex-1 overflow-y-auto px-2">
-        {NAV.map((n) => (
+        {(user?.org?.isAdmin || user?.org?.role === "admin" ? [...NAV, { k: "org-admin", label: tr("orgAdmin"), icon: Building2 }] : NAV).map((n) => (
           <React.Fragment key={n.k}>
             {n.gap && <div className="my-2 border-t border-white/5" />}
             <button onClick={() => setView(n.k)} title={n.label || t(n.tkey)}
@@ -2373,7 +2963,8 @@ function SmartFolderIcon({ size = 16 }) {
 // Per-row folder picker: MULTI-select (a meeting can live in several folders, like Read.ai).
 // Checkboxes + Save/Cancel; search; create a new folder; positioned FIXED so the scrolling
 // list never clips it. Selection persists via onSave (manual override of AI auto-foldering).
-function FolderPicker({ meeting, folders, onSave, onCreate }) {
+// manual: the company defines the folders (manual folder mode): one folder per meeting, none created here.
+function FolderPicker({ meeting, folders, onSave, onCreate, manual = false }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [pos, setPos] = useState(null);
@@ -2381,14 +2972,14 @@ function FolderPicker({ meeting, folders, onSave, onCreate }) {
   const btnRef = useRef(null);
   const current = (meeting.folders && meeting.folders.length) ? meeting.folders : (meeting.folder ? [meeting.folder] : []);
   const list = folders.filter((f) => !q || f.toLowerCase().includes(q.toLowerCase()));
-  const canCreate = q.trim() && !folders.some((f) => f.toLowerCase() === q.trim().toLowerCase());
+  const canCreate = !manual && q.trim() && !folders.some((f) => f.toLowerCase() === q.trim().toLowerCase());
   const dirty = JSON.stringify([...sel].sort()) !== JSON.stringify([...current].sort());
   const openMenu = () => {
     const r = btnRef.current && btnRef.current.getBoundingClientRect();
     if (r) { const W = 288, below = window.innerHeight - r.bottom; setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - W - 8)), top: below > 380 ? r.bottom + 4 : null, bottom: below > 380 ? null : window.innerHeight - r.top + 4 }); }
     setSel(current); setQ(""); setOpen(true);
   };
-  const toggle = (f) => setSel((s) => (s.includes(f) ? s.filter((x) => x !== f) : [...s, f]));
+  const toggle = (f) => setSel((s) => (s.includes(f) ? s.filter((x) => x !== f) : manual ? [f] : [...s, f]));
   const createAndCheck = () => { const name = q.trim(); if (!name) return; onCreate(name); setSel((s) => (s.includes(name) ? s : [...s, name])); setQ(""); };
   const save = () => { onSave(meeting.id, sel); setOpen(false); };
   return (
@@ -2414,7 +3005,7 @@ function FolderPicker({ meeting, folders, onSave, onCreate }) {
                 <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-violet-400" />
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("searchFoldersPh")} autoFocus className="w-full rounded-lg border border-violet-200 py-2 pl-8 pr-2 text-[13px] outline-none focus:border-violet-400" />
               </div>
-              <button onClick={createAndCheck} title={tr("createFolderTitle")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-50"><FolderPlus size={16} /></button>
+              {!manual && <button onClick={createAndCheck} title={tr("createFolderTitle")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-50"><FolderPlus size={16} /></button>}
             </div>
             <div className="max-h-60 overflow-y-auto px-1.5">
               {list.map((f) => (
@@ -2460,7 +3051,7 @@ function RowMenu({ onShare, onDownload, onRename, onDelete }) {
           <div className="fixed inset-0 z-[55]" onClick={(e) => { e.stopPropagation(); setOpen(false); }} />
           <div className="fixed z-[56] w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl" style={{ left: pos.left, top: pos.top != null ? pos.top : undefined, bottom: pos.bottom != null ? pos.bottom : undefined }}>
             <button onClick={act(onShare)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Share2 size={15} className="text-slate-400" /> {tr("share")}</button>
-            <button onClick={act(onDownload)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Download size={15} className="text-slate-400" /> {tr("download")}</button>
+            {onDownload && <button onClick={act(onDownload)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Download size={15} className="text-slate-400" /> {tr("download")}</button>}
             <button onClick={act(onRename)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Pencil size={15} className="text-slate-400" /> {tr("renameReport2")}</button>
             <button onClick={act(onDelete)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-rose-600 hover:bg-rose-50"><Trash2 size={15} /> {tr("deleteReport2")}</button>
           </div>
@@ -2723,11 +3314,11 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
   const [bulkDoc, setBulkDoc] = useState(null);     // { doc, meta }
   const [bulkDeck, setBulkDeck] = useState(null);   // { deck, theme, imgUrls, meta }
   const toggleSel = (id) => setSel((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  // Auto-share reports with their meeting participants (backed by the same `autoRecap` sharing pref
-  // as Settings > Report Sharing, so this toggle and that switch stay in sync). Default ON.
-  const [autoShare, setAutoShare] = useState(true);
-  useEffect(() => { fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { const p = d && d.sharing_prefs; if (p) setAutoShare(p.autoRecap !== false); }).catch(() => {}); }, []);
-  const toggleAutoShare = () => { const v = !autoShare; setAutoShare(v); fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sharing_prefs: { autoRecap: v } }) }).then(() => toast(v ? t("autoShareOnMsg") : t("autoShareOffMsg"))).catch(() => {}); };
+  // Auto-share reports with meeting participants: the same share level as Settings > Report Sharing
+  // (api/lib/recap-prefs.js). Default OFF ("Only me"); this quick switch never shares outside the organization.
+  const [autoShare, setAutoShare] = useState(false);
+  useEffect(() => { fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) setAutoShare((d.share_level || "me") !== "me"); }).catch(() => {}); }, []);
+  const toggleAutoShare = () => { const v = !autoShare; setAutoShare(v); fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sharing_prefs: { shareLevel: v ? "org" : "me" } }) }).then(() => toast(v ? t("autoShareOnMsg") : t("autoShareOffMsg"))).catch(() => {}); };
   const genBulkDoc = async (regenerate) => {
     if (bulkBusy) return; setBulkBusy("doc");
     try {
@@ -2759,6 +3350,9 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
     try { await fetch("/api/meeting-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId, folders }) }); } catch (e) { /* ignore */ }
     toast(folders.length ? "Saved to " + folders.length + (folders.length > 1 ? " folders" : " folder") : "Removed from folders"); if (onRefresh) onRefresh();
   };
+  // Company in manual folder mode: only the folders of this person's teams (all for admins), from /api/me.
+  const companyFolders = user?.org?.folderMode === "manual" ? (user.org.myFolders || []) : null;
+  const canDownload = !(user?.org && user.org.canDownload === false);
   const createFolder = (name) => setManualFolders((prev) => { const next = [...new Set([...prev, name])]; store.set("octomeet:folders", next); return next; });
 
   // Quick download of a single report as Markdown (from "⋯ → Download").
@@ -3032,7 +3626,7 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
                         <div className="text-[12px] text-slate-400">{m.timeStart} - {m.timeEnd}</div>
                       </div>
                       <div>
-                        <FolderPicker meeting={m} folders={allFolders} onSave={saveFolders} onCreate={createFolder} />
+                        <FolderPicker meeting={m} folders={companyFolders || allFolders} manual={!!companyFolders} onSave={saveFolders} onCreate={createFolder} />
                       </div>
                       <ParticipantsCell meeting={m} emailBook={emailBook} />
                       <div>
@@ -3047,7 +3641,7 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
                           );
                         })()}
                       </div>
-                      <RowMenu onShare={() => onOpen(m.id, { share: true })} onDownload={() => downloadMeeting(m)} onRename={() => { setRenaming(m); setRenameVal(m.title); }} onDelete={() => setDeleting(m)} />
+                      <RowMenu onShare={() => onOpen(m.id, { share: true })} onDownload={canDownload ? () => downloadMeeting(m) : null} onRename={() => { setRenaming(m); setRenameVal(m.title); }} onDelete={() => setDeleting(m)} />
                     </div>
                   ))}
                 </div>
@@ -3082,7 +3676,7 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
           </div>
         </div>
       )}
-      {bulkDoc && <DocModal doc={bulkDoc.doc} meta={bulkDoc.meta} onClose={() => setBulkDoc(null)} onRegenerate={() => genBulkDoc(true)} regenerating={bulkBusy === "doc"} />}
+      {bulkDoc && <DocModal canDownload={canDownload} doc={bulkDoc.doc} meta={bulkDoc.meta} onClose={() => setBulkDoc(null)} onRegenerate={() => genBulkDoc(true)} regenerating={bulkBusy === "doc"} />}
       {bulkDeck && <SlidesModal deck={bulkDeck.deck} theme={bulkDeck.theme} imgUrls={bulkDeck.imgUrls} meta={bulkDeck.meta} onClose={() => setBulkDeck(null)} onRegenerate={() => genBulkDeck(true)} regenerating={bulkBusy === "deck"} />}
     </>
   );
@@ -3264,7 +3858,37 @@ const FOLDER_DESCS = {
   "Sales Call": "Conversations with prospects focused on pitching or selling.",
   "Meetings": "Your recorded meetings.",
 };
-function FoldersView({ onAsk, meetings, onOpenFolder, user }) {
+function FoldersView({ onAsk, meetings, onOpenFolder, onOpenCompanyFolder, onManageFolders, user }) {
+  if (user?.org?.folderMode === "manual") return <CompanyFoldersView onAsk={onAsk} onOpen={onOpenCompanyFolder} onManage={onManageFolders} user={user} />;
+  return <PersonalFoldersView onAsk={onAsk} meetings={meetings} onOpenFolder={onOpenFolder} user={user} />;
+}
+
+// Company in manual folder mode: the folders the company assigned to this person's teams (all of them for admins).
+// Opening one lists every meeting filed there that this person may read, colleagues' included.
+function CompanyFoldersView({ onAsk, onOpen, onManage, user }) {
+  const names = user?.org?.myFolders || [];
+  return (
+    <>
+      <SectionTop title={tr("folders")} onAsk={onAsk} />
+      <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-[13px] text-slate-500"><FolderLock size={14} className="text-violet-500" /> {tr("companyFoldersNote")}</p>
+          {user?.org?.isAdmin && <button onClick={onManage} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50"><Building2 size={14} /> {tr("orgAdmin")}</button>}
+        </div>
+        {!names.length && <div className="py-16 text-center text-sm text-slate-400">{tr("oaNoFoldersYet")}</div>}
+        {names.map((name) => (
+          <button key={name} onClick={() => onOpen && onOpen(name)} className="flex w-full items-center gap-3 border-b border-slate-100 px-3 py-3.5 text-left transition hover:bg-violet-50/40">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-500"><Folder size={18} /></div>
+            <div className="min-w-0 flex-1 text-sm font-semibold text-slate-800">{name}</div>
+            <ChevronRight size={15} className="text-slate-300" />
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function PersonalFoldersView({ onAsk, meetings, onOpenFolder, user }) {
   const [q, setQ] = useState("");
   const [custom, setCustom] = useState([]);
   useEffect(() => { (async () => setCustom((await store.get(FOLDERS_KEY, [])) || []))(); }, []);
@@ -5072,8 +5696,18 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
     setTg((p) => ({ ...p, [k]: v }));
     if (PREF_MAP[k]) { fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sharing_prefs: { [PREF_MAP[k]]: v } }) }).then(() => toast("Saved")).catch(() => {}); }
   };
+  // Who gets the report after each meeting (one level, "me" by default; api/lib/recap-prefs.js).
+  const [shareLevel, setShareLevel] = useState("me");
+  const [externalAllowed, setExternalAllowed] = useState(true);
+  const saveShareLevel = (level) => {
+    const prev = shareLevel;
+    setShareLevel(level);
+    fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sharing_prefs: { shareLevel: level } }) })
+      .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(); setShareLevel(d.sharing_prefs?.shareLevel || level); toast(tr("oaSaved")); })
+      .catch(() => { setShareLevel(prev); toast(tr("oaErrGeneric")); });
+  };
   // Load persisted sharing preferences on mount.
-  useEffect(() => { fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { const p = d && d.sharing_prefs; if (p) setTg((t) => ({ ...t, mtgReports: p.autoRecap !== false, internalAccess: p.internalAccess !== false, externalAccess: !!p.externalAccess, oneClick: p.oneClick !== false, updateCal: !!p.updateCalendar })); }).catch(() => {}); }, []);
+  useEffect(() => { fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { const p = d && d.sharing_prefs; if (d) { setShareLevel(d.share_level || "me"); setExternalAllowed(d.external_sharing_allowed !== false); } if (p) setTg((t) => ({ ...t, mtgReports: p.autoRecap !== false, internalAccess: p.internalAccess !== false, externalAccess: !!p.externalAccess, oneClick: p.oneClick !== false, updateCal: !!p.updateCalendar })); }).catch(() => {}); }, []);
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -5208,12 +5842,17 @@ function AccountSettings({ onBack, lang, setLang, user, onOrgUpdated }) {
 
             {sec === 4 && (<>
               <SecHead icon={Share2} title="Report Sharing" desc="Manage how reports are shared with meeting participants." />
+              {user?.org && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-violet-200 bg-violet-50/60 px-4 py-3 text-[13px] leading-relaxed text-violet-900">
+                  <Info size={16} className="mt-0.5 shrink-0 text-violet-600" />
+                  <span>{tf("oaAdminsSee", { org: user.org.name })}</span>
+                </div>
+              )}
+              <div className="text-sm font-bold text-slate-800">{tr("shareWho")}</div>
+              <ShareLevelPicker value={shareLevel} onChange={saveShareLevel} externalAllowed={externalAllowed} domain={myDomain} />
               <div className="text-sm font-bold text-slate-800">Sharing Preferences</div>
-              <ToggleRow title="Internal Participant Access" desc={"Email the recap and grant report access to internal (" + myDomain + ") meeting participants"} on={tg.internalAccess} onChange={(v) => set1("internalAccess", v)} />
-              <ToggleRow title="External Participant Access" desc={"Email the recap and grant report access to external (not " + myDomain + ") meeting participants, such as clients or candidates"} on={tg.externalAccess} onChange={(v) => set1("externalAccess", v)} />
               <ToggleRow title="One-Click Sharing" desc="Share reports instantly with a single click for quicker collaboration." on={tg.oneClick} onChange={(v) => set1("oneClick", v)} />
               <div className="text-sm font-bold text-slate-800">Report Distribution</div>
-              <ToggleRow title="Meeting Reports" desc="After a meeting ends, email the report to the participants allowed above. You always get it." on={tg.mtgReports} onChange={(v) => set1("mtgReports", v)} />
               <ToggleRow title="Meeting Pre-Reads" desc="Send a recap of the previous meeting before an upcoming meeting" on={tg.preReads} onChange={(v) => set1("preReads", v)} />
               <ToggleRow title="Update Calendar Event" desc="After a meeting, update the calendar event description with a summary and report link" on={tg.updateCal} onChange={(v) => set1("updateCal", v)} />
               <ToggleRow title="Display Meeting Thumbnail" desc="Display thumbnail images in Meeting Recap and Pre-Read emails for reports you own." on={tg.thumb} onChange={(v) => set1("thumb", v)} />
@@ -6227,7 +6866,7 @@ function docHTML(doc, meta) {
   const full = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>${DOC_CSS}</style></head><body>${body}</body></html>`;
   return { full, title: doc.title || meta.title || "Meeting" };
 }
-function DocModal({ loading, doc, meta, onClose, onRegenerate, regenerating }) {
+function DocModal({ loading, doc, meta, onClose, onRegenerate, regenerating, canDownload = true }) {
   const built = loading ? null : docHTML(doc, meta);
   const full = built ? built.full : "";
   const title = built ? built.title : "Meeting";
@@ -6241,8 +6880,10 @@ function DocModal({ loading, doc, meta, onClose, onRegenerate, regenerating }) {
           <div className="flex items-center gap-2 text-sm font-bold text-slate-800"><Sparkles size={16} className="text-violet-600" /> {tr("aiDocument")}</div>
           <div className="flex items-center gap-2">
             {onRegenerate && <button onClick={onRegenerate} disabled={loading || regenerating} title={tr("generateFreshVersion")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">{regenerating ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />} {tr("regenerate")}</button>}
+            {canDownload && <>
             <button onClick={dlPDF} disabled={loading} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-50"><Download size={14} /> PDF</button>
             <button onClick={dlWord} disabled={loading} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"><Download size={14} /> Word</button>
+            </>}
             <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X size={18} /></button>
           </div>
         </div>
@@ -6583,7 +7224,10 @@ export function LiveCoachPanel({ meeting, user }) {
   );
 }
 
-function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shared, onRename, onDelete, role, shareTok, user }) {
+// companyView: a colleague's meeting opened by a company admin or a team member (read-only, from /api/org-meetings).
+// canDownload: the company download permission for whoever is reading (undefined = from user.org).
+function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shared, onRename, onDelete, role, shareTok, user, canDownload, companyView }) {
+  const allowDownload = canDownload !== undefined ? !!canDownload : !(user?.org && user.org.canDownload === false);
   // Capability matrix (Read.ai parity): Owner (not shared) = all; Editor token = edit+share+manage; Viewer = read-only.
   const canEdit = !shared || role === "Editor";
   const canShare = !shared || role === "Editor";
@@ -6699,7 +7343,25 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
   // People you can share with: known attendee/share EMAILS (participant names are useless -
   // doShare's email filter silently dropped them) + a few company teammates.
   const COMPANY = /@octoplusteam\.com$/i.test(user?.email || "") ? ["santiago@octoplusteam.com", "nicolas@octoplusteam.com", "team@octoplusteam.com"] : [];
-  const shareCandidates = [...new Set([...(meeting.contacts || []).map((c) => c.email), ...COMPANY])].filter((n) => n && !addPeople.includes(n));
+  // Sharing outside the organization takes a deliberate extra step (confirmation), and is off when the company
+  // turned it off (the server enforces it too: report-access, send-share, share-link).
+  const companyDomains = myCompanyDomains(user);
+  const isOutside = (e) => companyDomains.length > 0 && !companyDomains.includes(emailDomainOf(e));
+  const externalOff = !!(user?.org && user.org.externalSharing === false);
+  const [extConfirm, setExtConfirm] = useState(null); // { kind: "people", emails } | { kind: "link" }
+  const shareCandidates = [...new Set([...(meeting.contacts || []).map((c) => c.email), ...COMPANY])].filter((n) => n && !addPeople.includes(n) && !(externalOff && isOutside(n)))
+    .sort((a, b) => Number(isOutside(a)) - Number(isOutside(b)));
+  const requestShare = () => {
+    const outside = addPeople.filter((p) => /.+@.+\..+/.test(p) && isOutside(p));
+    if (outside.length && externalOff) { toast(tf("extBlocked", { emails: outside.join(", ") })); return; }
+    if (outside.length) { setExtConfirm({ kind: "people", emails: outside }); return; }
+    doShare();
+  };
+  const requestLinkAccess = (k) => {
+    if (k === "public" && linkAccess !== "public") { if (externalOff) { toast(tr("shareExtOff")); return; } setExtConfirm({ kind: "link" }); return; }
+    changeLinkAccess(k);
+  };
+  const outsideTag = (n) => isOutside(n) ? <span className="rounded bg-amber-100 px-1 py-px text-[9.5px] font-semibold uppercase text-amber-800">{tr("externalTag")}</span> : null;
   const shareMatches = shareQuery.trim() ? shareCandidates.filter((n) => n.toLowerCase().includes(shareQuery.trim().toLowerCase())) : [];
 
   // Persist a manual edit to a report section (one item per line) + optimistic UI update.
@@ -6838,6 +7500,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
     } catch (e) { toast("Network error"); } finally { setFupBusy(false); }
   };
   const doDownload = (kind) => {
+    if (!allowDownload) return;
     setMenu(null);
     const base = fileBase();
     if (kind === "md") dl(base + ".md", reportLines(), "text/markdown");
@@ -6845,7 +7508,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
     else if (kind === "doc") dl(base + ".doc", reportHtml(), "application/msword");
     else if (kind === "transcript") dl(base + "_transcript.txt", meeting.transcript.map((tt) => `[${tt.t}] ${tt.speaker}: ${tt.text}`).join("\n"), "text/plain");
     else if (kind === "video") { if (meeting.video) { const a = document.createElement("a"); a.href = videoDownloadUrl(meeting.video); a.download = base + (meeting.audioOnly ? ".m4a" : ".mp4"); a.target = "_blank"; a.click(); } else toast("No recording to download"); return; }
-    else if (kind.startsWith("dubvid:")) { const lang = kind.slice(7); const a = document.createElement("a"); a.href = `/api/dub?meetingId=${encodeURIComponent(meeting.id)}&lang=${encodeURIComponent(lang)}${shared && shareTok ? "&share=" + encodeURIComponent(shareTok) : ""}`; a.download = base + "_" + lang + ".mp4"; a.target = "_blank"; a.click(); return; }
+    else if (kind.startsWith("dubvid:")) { const lang = kind.slice(7); const a = document.createElement("a"); a.href = `/api/dub?meetingId=${encodeURIComponent(meeting.id)}&lang=${encodeURIComponent(lang)}&download=1${shared && shareTok ? "&share=" + encodeURIComponent(shareTok) : ""}`; a.download = base + "_" + lang + ".mp4"; a.target = "_blank"; a.click(); return; }
     else if (kind === "pdf") { const w = window.open("", "_blank"); if (w) { w.document.write(reportHtml()); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350); } toast("Opening printable report - choose 'Save as PDF'"); return; }
     toast(tr("downloaded"));
   };
@@ -6880,28 +7543,31 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
       <div className="flex-1 overflow-y-auto">
       <div className="border-b border-slate-200 bg-white px-6 py-3">
         <div className="flex items-center justify-between">
-          {shared
+          {shared && !companyView
             ? <span className="text-sm font-semibold text-slate-700">{meeting.title}</span>
-            : <button onClick={onBack} className="flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800"><ArrowLeft size={16} /> {meeting.title}</button>}
+            : <div className="flex min-w-0 items-center gap-3">
+                <button onClick={onBack} className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800"><ArrowLeft size={16} className="shrink-0" /> <span className="truncate">{meeting.title}</span></button>
+                {companyView && <span className="flex shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11.5px] font-medium text-slate-600"><Eye size={12} /> {tf("oaReadOnly", { name: companyView.ownerName })}</span>}
+              </div>}
           <div className="flex items-center gap-2">
             {/* AI Document - Claude builds a polished, well-structured doc (PDF + Word) */}
-            <div className="group relative">
+            {!companyView && <div className="group relative">
               <button onClick={() => genDoc(false)} disabled={docBusy} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500 disabled:opacity-70">{docBusy ? <><Loader2 size={14} className="animate-spin" /> {tr("generating")}</> : saved.doc ? <><FileText size={14} /> {tr("openDoc")}</> : <><Sparkles size={14} /> {tr("aiDoc")}</>}</button>
               <div className="pointer-events-none absolute right-0 top-full z-50 mt-1.5 w-56 rounded-lg bg-slate-900 px-3 py-2 text-left text-[11.5px] font-normal leading-snug text-white opacity-0 shadow-xl transition group-hover:opacity-100">
                 {saved.doc ? tr("openDoc") + " - " + tr("docTipShort") : tr("docTipShort")}
               </div>
-            </div>
+            </div>}
             {/* Write a follow-up email (owner only - sends from their Gmail) */}
             {!shared && <button onClick={genFollowup} disabled={fupBusy} title="Draft a follow-up email from this meeting" className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60">{fupBusy ? <><Loader2 size={14} className="animate-spin" /> Drafting…</> : <><Mail size={14} /> Follow-up</>}</button>}
-            {/* Download dropdown - everyone with access (incl. Viewer) can download */}
-            <div className="relative">
+            {/* Download dropdown - everyone with access (incl. Viewer), unless the company turned downloads off */}
+            {allowDownload && <div className="relative">
               <button onClick={() => setMenu(menu === "download" ? null : "download")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50"><Download size={14} /> {tr("download")} <ChevronDown size={13} /></button>
               {menu === "download" && (<>
                 <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
                 <div className="absolute right-0 z-50 mt-1 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl">
                   {DOWNLOAD_OPTS.map((o) => <button key={o.k} onClick={() => doDownload(o.k)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-slate-700 hover:bg-slate-50"><Download size={13} className="text-violet-400" /> {o.label}</button>)}
                 </div></>)}
-            </div>
+            </div>}
             {/* Push to dropdown - Owner only */}
             {!shared && <div className="relative">
               <button onClick={() => setMenu(menu === "push" ? null : "push")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:bg-slate-50"><Send size={14} /> Push to… <ChevronDown size={13} /></button>
@@ -6969,7 +7635,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                 </div>
                 {!shareQuery.trim() && shareCandidates.length > 0 && (
                   <div className="mb-3 flex flex-wrap gap-2">
-                    {shareCandidates.slice(0, 6).map((n) => <button key={n} onClick={() => addPerson(n)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] text-slate-600 hover:bg-slate-50"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-[9px] font-bold text-slate-500">{initialsOf(n)}</span><span className="max-w-[120px] truncate">{n}</span><Plus size={13} className="text-slate-400" /></button>)}
+                    {shareCandidates.slice(0, 6).map((n) => <button key={n} onClick={() => addPerson(n)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] text-slate-600 hover:bg-slate-50"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-[9px] font-bold text-slate-500">{initialsOf(n)}</span><span className="max-w-[120px] truncate">{n}</span>{outsideTag(n)}<Plus size={13} className="text-slate-400" /></button>)}
                   </div>
                 )}
                 {false && (
@@ -7023,8 +7689,8 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                   {accessOpen && (
                     <div className="absolute z-10 mt-1 w-full rounded-lg border border-slate-200 bg-white py-1 shadow-xl">
                       {[{ k: "restricted", t: "Restricted access", d: "Only people with access", ic: <Lock size={15} className="text-slate-500" /> }, { k: "public", t: "Anyone with the link", d: "Public to anyone with the link", ic: <Globe size={15} className="text-emerald-600" /> }].map((o) => (
-                        <button key={o.k} onClick={() => { changeLinkAccess(o.k); setAccessOpen(false); }} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50">
-                          {o.ic}<div className="flex-1"><div className="text-[13px] font-medium text-slate-700">{o.t}</div><div className="text-[11px] text-slate-400">{o.d}</div></div>{linkAccess === o.k && <Check size={15} className="text-violet-600" />}
+                        <button key={o.k} onClick={() => { requestLinkAccess(o.k); setAccessOpen(false); }} disabled={o.k === "public" && externalOff} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
+                          {o.ic}<div className="flex-1"><div className="text-[13px] font-medium text-slate-700">{o.t}</div><div className="text-[11px] text-slate-400">{o.k === "public" && externalOff ? tr("shareExtOff") : o.d}</div></div>{linkAccess === o.k && <Check size={15} className="text-violet-600" />}
                         </button>
                       ))}
                     </div>
@@ -7032,7 +7698,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                 </div>
                 <div className="mt-5 flex items-center justify-between">
                   <button onClick={shareReport} className="flex items-center gap-1.5 text-[13px] font-medium text-violet-600 hover:text-violet-700"><Link2 size={14} /> Copy link</button>
-                  <button onClick={() => (addPeople.length ? setShareStep(2) : doShare())} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{addPeople.length ? "Next" : "Done"}</button>
+                  <button onClick={() => (addPeople.length ? setShareStep(2) : requestShare())} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{addPeople.length ? "Next" : "Done"}</button>
                 </div>
               </>
             ) : (
@@ -7055,13 +7721,13 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                     <div className="mb-2 border-t border-slate-100 pt-3 text-[13px] font-bold text-slate-800">More Sharing Suggestions</div>
                     <div className="mb-2 flex flex-wrap gap-2">
                       {shareCandidates.slice(0, 6).map((n) => (
-                        <button key={n} onClick={() => setAddPeople((p) => [...p, n])} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-[9px] font-bold text-slate-500">{initialsOf(n)}</span><span className="max-w-[130px] truncate">{n}</span><Plus size={13} className="text-slate-400" /></button>
+                        <button key={n} onClick={() => setAddPeople((p) => [...p, n])} className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] text-slate-700 hover:bg-slate-50"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-[9px] font-bold text-slate-500">{initialsOf(n)}</span><span className="max-w-[130px] truncate">{n}</span>{outsideTag(n)}<Plus size={13} className="text-slate-400" /></button>
                       ))}
                     </div>
                   </>
                 )}
                 <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
-                  <button onClick={doShare} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">Share Report</button>
+                  <button onClick={requestShare} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">Share Report</button>
                 </div>
               </>
             )}
@@ -7069,6 +7735,10 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
         </div>
       )}
 
+      {extConfirm && <ConfirmDialog title={tr("extConfirmTitle")} confirmLabel={tr("extConfirmCta")}
+        body={extConfirm.kind === "link" ? tr("extConfirmLink") : tf("extConfirmPeople", { emails: extConfirm.emails.join(", ") })}
+        onCancel={() => setExtConfirm(null)}
+        onConfirm={() => { const c = extConfirm; setExtConfirm(null); if (c.kind === "link") changeLinkAccess("public"); else doShare(); }} />}
       {renaming && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onClick={() => setRenaming(false)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -7129,7 +7799,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
             {!meeting.audioOnly && meeting.videoExpiresAt && (
               <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
                 <span>{tr("videoExpires").replace("{when}", fmtExpiry(meeting.videoExpiresAt))}</span>
-                <a href={videoDownloadUrl(meeting.video)} className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"><Download size={13} /> {tr("downloadVideo")}</a>
+                {allowDownload && <a href={videoDownloadUrl(meeting.video)} className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"><Download size={13} /> {tr("downloadVideo")}</a>}
                 {meeting.driveLink && <DriveLink href={meeting.driveLink} />}
               </p>
             )}
@@ -7472,7 +8142,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
       </div>
       </div>
       {!shared && <AskPanel meeting={meeting} shared={shared} shareTok={shareTok} savedDeck={saved.deck} />}
-      {docData && <DocModal loading={docData.loading} doc={docData.doc} meta={docData.meta} onClose={() => setDocData(null)} onRegenerate={() => genDoc(true)} regenerating={docBusy} />}
+      {docData && <DocModal canDownload={allowDownload} loading={docData.loading} doc={docData.doc} meta={docData.meta} onClose={() => setDocData(null)} onRegenerate={() => genDoc(true)} regenerating={docBusy} />}
       {fupData && <FollowupModal data={fupData} meetingId={meeting.id} onClose={() => setFupData(null)} />}
     </div>
   );

@@ -3,6 +3,7 @@
 import { authorizedShare, isRtmsDeleting, resolveShareToken } from "./lib/share.js";
 import { serializeRtmsMedia } from './lib/rtms-media.js';
 import { serializeLegacyMedia } from './lib/legacy-media.js';
+import { ownerSharePolicy, downloadAllowed } from './lib/org-access.js';
 
 const maskEmail = (e) => { const [u, d] = String(e || "").split("@"); return (u ? u[0] + "•••" : "•••") + "@" + (d || ""); };
 
@@ -29,17 +30,21 @@ export default async function handler(req, res) {
     const r = await resolveShareToken(token);
     if (r) {
       if (isRtmsDeleting(r.meeting)) return res.status(404).json({ error: "not found" });
+      // The owner's company turned off sharing outside it: no code would help, so say so instead of asking for one.
+      if ((await ownerSharePolicy(r.meeting.user_id)).outside([r.email]).length) return res.status(404).json({ error: "not found" });
       if (!(await authorizedShare(req, token, { resolveShare: async () => r, allowPublic: false }))) {
         return res.status(403).json({ needOtp: true, emailHint: maskEmail(r.email) });
       }
-      return res.status(200).json({ meeting: serializeLegacyMedia(serializeRtmsMedia(sanitizeShared(r.meeting), token), token), role: r.role, email: r.email });
+      const canDownload = await downloadAllowed({ access: "share", meeting: r.meeting }, null);
+      return res.status(200).json({ meeting: serializeLegacyMedia(serializeRtmsMedia(sanitizeShared(r.meeting), token), token), role: r.role, email: r.email, can_download: canDownload });
     }
     // 2) Meeting-level "anyone with the link" token -> Viewer only. Honors the owner's Link
     //    Access setting: while restricted, the public token is disabled (per-person tokens
     //    above keep working) and starts working again the moment the owner flips it public.
     const publicGrant = await authorizedShare(req, token, { resolveShare: async () => null });
     if (publicGrant) {
-      return res.status(200).json({ meeting: serializeLegacyMedia(serializeRtmsMedia(sanitizeShared(publicGrant.meeting), token), token), role: "Viewer" });
+      const canDownload = await downloadAllowed({ access: "share", meeting: publicGrant.meeting }, null);
+      return res.status(200).json({ meeting: serializeLegacyMedia(serializeRtmsMedia(sanitizeShared(publicGrant.meeting), token), token), role: "Viewer", can_download: canDownload });
     }
     return res.status(404).json({ error: "not found" });
   } catch (e) {

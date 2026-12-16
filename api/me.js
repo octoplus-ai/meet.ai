@@ -5,6 +5,7 @@ import { currentUser } from "./lib/session.js";
 import { sb } from "./lib/supa.js";
 import { hasLiveCoach } from "./lib/live.js";
 import { resolveOrg, orgSummary } from "./lib/org.js";
+import { orgPolicySummary } from "./lib/org-settings.js";
 import { isInternalAccount } from "./lib/internal-plan.js";
 import { grantsCalendarRead } from "./lib/google-scopes.js";
 import { getBotSender } from "./lib/email.js";
@@ -17,7 +18,10 @@ export default async function handler(req, res) {
       user.liveCoach = hasLiveCoach(user); // premium add-on (not in any plan)
       user.internal = isInternalAccount(user); // shows the internal Companies admin tab
       // Company account (white-label): joins by email domain on first sight; never blocks /api/me.
-      try { const found = await resolveOrg(sb, user); user.org = found ? orgSummary(found.org, found.role) : null; } catch (e) { user.org = null; }
+      try {
+        const found = await resolveOrg(sb, user);
+        user.org = found ? { ...orgSummary(found.org, found.role), ...orgPolicySummary(found.org, { ...user, org_id: found.org.id, org_role: found.role }) } : null;
+      } catch (e) { user.org = null; }
       try {
         const tk = (await sb(`oauth_tokens?user_id=eq.${user.id}&provider=eq.google&select=scope,expiry,refresh_token`))[0];
         // A grant Google stopped renewing (its refresh token is cleared on invalid_grant, lib/google.js) is as

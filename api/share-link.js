@@ -5,6 +5,7 @@
 import { sb } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
 import { ensureShareToken } from "./lib/share.js";
+import { ownerSharePolicy } from "./lib/org-access.js";
 
 const APP = (process.env.APP_URL || "https://meet.octoplusteam.com").replace(/\/+$/, "") + "/";
 
@@ -17,6 +18,8 @@ export default async function handler(req, res) {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     if (!body.meetingId) return res.status(400).json({ error: "no meetingId" });
 
+    // "Anyone with the link" is sharing outside the company: off when the company turned that off.
+    if (body.setAccess === "public" && !(await ownerSharePolicy(s[0].user_id)).externalAllowed) return res.status(403).json({ error: "external_sharing_disabled" });
     if (body.setAccess === "public" || body.setAccess === "restricted") {
       await sb(`meetings?id=eq.${encodeURIComponent(body.meetingId)}&user_id=eq.${s[0].user_id}`, {
         method: "PATCH", body: { link_access: body.setAccess },

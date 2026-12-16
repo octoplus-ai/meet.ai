@@ -8,6 +8,7 @@ import { parseCookies } from './session.js';
 import { authorizedShare, resolveShareToken } from './share.js';
 import { MEDIA_CHUNK, rtmsMediaRange } from './rtms-media.js';
 import { videoExpiresAt, driveLink } from './video-window.js';
+import { loadUser, accessibleMeeting } from './org-access.js';
 
 const enc = encodeURIComponent;
 const ID = /^[a-f0-9-]{36}$/i;
@@ -55,18 +56,32 @@ export function serializeLegacyMedia(meeting, share, options) {
   return { ...meeting, stage_info, recording_url: local('recording'), cover_url: local('cover'), video_expires_at: videoExpiresAt(meeting, options?.env), drive_link: share ? null : driveLink(meeting) };
 }
 
-export async function authorizedLegacyMedia(req, meetingId, share, { database = sb, resolveShare = resolveShareToken } = {}) {
+// Who may play this recording: { meeting, access: 'owner' | 'admin' | 'team' | 'share', viewer } or null.
+// The owner first (one query); then the company read rule (api/lib/org-access.js: company admins, and team
+// members of the meeting's folder in manual folder mode); then the share link.
+export async function authorizeLegacyMedia(req, meetingId, share, { database = sb, resolveShare = resolveShareToken } = {}) {
   if (!ID.test(meetingId || '') || (share && !/^[A-Za-z0-9_-]{24,128}$/.test(share))) return null;
   const cookies = parseCookies(req);
-  let meeting;
   if (cookies.om_session) {
     const sessions = await database(`sessions?token=eq.${enc(cookies.om_session)}&expires_at=gt.${enc(new Date().toISOString())}&select=user_id&limit=1`);
-    if (sessions?.[0]) meeting = (await database(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${enc(sessions[0].user_id)}&capture_mode=eq.inhouse_bot&select=*&limit=1`))?.[0];
+    const uid = sessions?.[0]?.user_id;
+    if (uid) {
+      const own = (await database(`meetings?id=eq.${enc(meetingId)}&user_id=eq.${enc(uid)}&capture_mode=eq.inhouse_bot&select=*&limit=1`))?.[0];
+      if (own) return available(own) ? { meeting: own, access: 'owner', viewer: null } : null;
+      const viewer = await loadUser(uid, { database });
+      const company = viewer?.org_id ? await accessibleMeeting(viewer, meetingId, { database, filter: '&capture_mode=eq.inhouse_bot' }) : null;
+      if (company && available(company.meeting)) return { ...company, viewer };
+    }
   }
-  if (!meeting && share) {
-    meeting = (await authorizedShare(req, share, { meetingId, database, resolveShare }))?.meeting;
+  if (share) {
+    const meeting = (await authorizedShare(req, share, { meetingId, database, resolveShare }))?.meeting;
+    if (available(meeting)) return { meeting, access: 'share', viewer: null };
   }
-  return available(meeting) ? meeting : null;
+  return null;
+}
+
+export async function authorizedLegacyMedia(req, meetingId, share, options = {}) {
+  return (await authorizeLegacyMedia(req, meetingId, share, options))?.meeting || null;
 }
 
 export function signedLegacyMediaUrl(meeting, kind, { env = process.env, method = 'GET', ttl = 60, now = new Date(), download = false } = {}) {

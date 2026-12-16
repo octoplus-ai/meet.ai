@@ -66,19 +66,22 @@ export function orgSummary(org, role) {
   };
 }
 
-// The user's org (joining by email domain the first time). Returns { org, role } or null.
+// The user's org (joining by email domain the first time). Returns { org, role } or null. The org row carries
+// settings (company admin console, api/lib/org-settings.js); someone an admin removed never re-joins by domain.
 export async function resolveOrg(sb, user) {
   if (!user?.id) return null;
   if (user.org_id) {
-    const org = (await sb(`organizations?id=eq.${enc(user.org_id)}&select=${ORG_FIELDS}`))?.[0];
+    const org = (await sb(`organizations?id=eq.${enc(user.org_id)}&select=${ORG_FIELDS},settings`))?.[0];
     if (!org) return null;
     const role = roleFor(org, user.email) === "admin" ? "admin" : (user.org_role === "admin" ? "admin" : "member");
     return { org, role };
   }
   const domain = emailDomain(user.email);
   if (!domain || PUBLIC_DOMAINS.has(domain)) return null;
-  const org = (await sb(`organizations?domains=cs.${enc("{" + domain + "}")}&select=${ORG_FIELDS}&order=created_at.asc&limit=1`))?.[0];
+  const org = (await sb(`organizations?domains=cs.${enc("{" + domain + "}")}&select=${ORG_FIELDS},settings&order=created_at.asc&limit=1`))?.[0];
   if (!org) return null;
+  const removed = Array.isArray(org.settings?.removed) ? org.settings.removed.map((e) => String(e).toLowerCase()) : [];
+  if (removed.includes(String(user.email || "").toLowerCase())) return null;
   const role = roleFor(org, user.email);
   // The company's plan (organizations.member_plan) comes with the seat.
   const patch = { org_id: org.id, org_role: role, ...(org.setup_done && org.bot_name ? { notetaker_name: org.bot_name } : {}), ...(org.member_plan ? { plan: org.member_plan } : {}) };

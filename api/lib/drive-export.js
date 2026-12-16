@@ -1,8 +1,7 @@
 // Copy of each recording in the client's Google Shared Drive (cloudflare/drive-export does the copy).
 // OFF unless DRIVE_EXPORT_URL and EXPORT_HMAC_SECRET are set, and only for companies whose internal admin turned
-// it on (Configuración > Empresas). No schema change: the company setting lives in the organizations table's
-// only jsonb column, usage_alerts, under the key "driveExport" ({ enabled, sharedDriveId, shareAttendees });
-// org-usage.js prunes only month keys there. Per meeting, stage_info.driveExport keeps { requestedAt, attempts,
+// it on (Administración > Políticas, or Configuración > Empresas for internal admins). The company setting lives in
+// organizations.settings.driveExport ({ enabled, sharedDriveId, shareAttendees }; migrations/20261216_org_settings.sql). Per meeting, stage_info.driveExport keeps { requestedAt, attempts,
 // state } while pending and { fileId, link, at } once the MP4 is in Drive.
 // While a company export is pending, video retention keeps the full video DRIVE_GRACE_HOURS longer, so a failed
 // export never loses it (video-retention.js); after that grace it is trimmed anyway.
@@ -44,7 +43,7 @@ export function parseDriveId(v) {
 }
 
 export function driveSettings(org) {
-  const s = org?.usage_alerts?.driveExport;
+  const s = org?.settings?.driveExport;
   const sharedDriveId = parseDriveId(s?.sharedDriveId);
   return { enabled: !!(s?.enabled && sharedDriveId), sharedDriveId: sharedDriveId || '', shareAttendees: !!s?.shareAttendees };
 }
@@ -59,7 +58,7 @@ export function exportFileName(meeting, ext = 'mp4') {
 
 // userId -> { user, org, settings } for every member of a company with the export on.
 export async function driveExportMembers({ database = sb } = {}) {
-  const orgs = ((await database('organizations?usage_alerts->driveExport->>enabled=eq.true&select=id,name,domains,usage_alerts')) || [])
+  const orgs = ((await database('organizations?settings->driveExport->>enabled=eq.true&select=id,name,domains,settings')) || [])
     .map((org) => ({ org, settings: driveSettings(org) })).filter((o) => o.settings.enabled && UUID.test(o.org.id || ''));
   const members = new Map();
   if (!orgs.length) return members;

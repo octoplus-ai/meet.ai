@@ -48,13 +48,24 @@ export function chunkRange(offset, size, chunk = CHUNK) {
 // Drive query string literal.
 export const qs = (v) => `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
+// Drive answers 403 both for "no access" (configuration: retrying will not fix it) and for its rate limits
+// (rateLimitExceeded, userRateLimitExceeded, sharingRateLimitExceeded: transient, the step must retry).
+const RATE_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'sharingRateLimitExceeded']);
+export async function isPermanent(r) {
+  if (r.status === 404 || r.status === 400) return true;
+  if (r.status !== 403) return false;
+  let reasons = [];
+  try { const b = await r.json(); reasons = (b?.error?.errors || []).map((e) => e?.reason).concat(b?.error?.status === 'RESOURCE_EXHAUSTED' ? ['rateLimitExceeded'] : []); } catch { /* no JSON body */ }
+  return !reasons.some((x) => RATE_REASONS.has(x));
+}
+
 async function driveJson(ctx, url, init = {}) {
   const token = await ctx.token();
   const r = await ctx.fetch(url, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.body ? { 'content-type': 'application/json; charset=UTF-8' } : {}), ...init.headers } });
   if (!r.ok) {
     // 404 on the shared drive / 403 without access are configuration problems: retrying will not fix them.
     const err = new Error(`drive_${r.status}`);
-    throw r.status === 404 || r.status === 403 || r.status === 400 ? ctx.fail(err.message) : err;
+    throw (await isPermanent(r)) ? ctx.fail(err.message) : err;
   }
   return r.json();
 }
@@ -85,7 +96,7 @@ export async function shareReader(ctx, fileId, email) {
     body: JSON.stringify({ type: 'user', role: 'reader', emailAddress: email }),
   });
   if (r.ok) return { ok: true };
-  if (r.status === 429 || r.status >= 500) throw new Error(`share_${r.status}`); // transient: retry the step
+  if (r.status === 429 || r.status >= 500 || (r.status === 403 && !(await isPermanent(r)))) throw new Error(`share_${r.status}`); // transient: retry the step
   return { ok: false, status: r.status };
 }
 
@@ -96,7 +107,7 @@ export async function createSession(ctx, p, folderId, size) {
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=UTF-8', 'x-upload-content-type': p.contentType, 'x-upload-content-length': String(size) },
     body: JSON.stringify({ name: p.fileName, parents: [folderId], appProperties: { octomeetMeeting: p.meetingId } }),
   });
-  if (!r.ok) throw r.status === 404 || r.status === 403 || r.status === 400 ? ctx.fail(`session_${r.status}`) : new Error(`session_${r.status}`);
+  if (!r.ok) throw (await isPermanent(r)) ? ctx.fail(`session_${r.status}`) : new Error(`session_${r.status}`);
   const location = r.headers.get('location');
   if (!location || !location.startsWith('https://')) throw new Error('session_no_location');
   return location;

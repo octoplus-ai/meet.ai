@@ -6,6 +6,7 @@ import { getBotSender, getRelaySender, sendViaGmail, sendMail, reportEmail } fro
 import { deliverReport } from './deliver.js';
 import { partialCaptureSummary } from './capture-integrity.js';
 import { recapToAttendees, attendeeRecapAllowed } from './recap-prefs.js';
+import { externalSharingAllowed } from './org-settings.js';
 
 const APP_URL = 'https://meet.octoplusteam.com/';
 const list = value => Array.isArray(value) ? value : [];
@@ -39,6 +40,14 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
   const available = (meeting, job) => meeting && meeting.user_id === job.user_id && meeting.status === 'done'
     && (meeting.capture_mode !== 'zoom_rtms' || (!meeting.stage_info?.deletion && meeting.stage_info?.rtmsSessionId === job.capture_session_id));
 
+  // The owner's company: its other email domains count as colleagues, and its admin may turn off sharing
+  // outside the company (Administración > Políticas). A failed lookup throws, so the job retries.
+  async function shareContext(owner) {
+    if (!owner?.org_id) return { externalAllowed: true, orgDomains: [] };
+    const org = (await database(`organizations?id=eq.${enc(owner.org_id)}&select=id,domains,settings&limit=1`))?.[0];
+    return { externalAllowed: org ? externalSharingAllowed(org) : true, orgDomains: org?.domains || [] };
+  }
+
   async function deliver(job, { deadline = now() + 35000 } = {}) {
     const remaining = max => Math.max(1, Math.min(max, deadline - now()));
     const lease = uuid();
@@ -51,7 +60,7 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
       const report = Array.isArray(meeting.reports) ? meeting.reports[0] : meeting.reports;
       if (!report?.summary?.trim() || report.user_id !== claimed.user_id) { await finish(job, lease, 'retry', 'report_unavailable'); return 'retry'; }
       const summary = partialCaptureSummary(report.summary, meeting.stage_info);
-      const owner = (await database(`app_users?id=eq.${enc(job.user_id)}&select=id,name,email,plan,sharing_prefs,integrations`))?.[0];
+      const owner = (await database(`app_users?id=eq.${enc(job.user_id)}&select=id,name,email,plan,sharing_prefs,integrations,org_id`))?.[0];
       if (!owner?.email) { await finish(job, lease, 'retry', 'owner_unavailable'); return 'retry'; }
       const stillAvailable = async () => available((await database(`meetings?id=eq.${enc(job.meeting_id)}&user_id=eq.${enc(job.user_id)}&select=id,user_id,status,capture_mode,stage_info&limit=1`))?.[0], claimed);
       let result;
@@ -65,7 +74,7 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
           score: report.scores?.overall || 0, actionItems: report.action_items || [], nextSteps: report.next_steps || [], date: meeting.start_time, link: APP_URL }, { timeoutMs: remaining(10000) });
       } else {
         // Re-checked at send time: switching a preference off also stops recaps already queued.
-        if (claimed.recipient !== owner.email.toLowerCase() && !attendeeRecapAllowed(owner, claimed.recipient)) {
+        if (claimed.recipient !== owner.email.toLowerCase() && !attendeeRecapAllowed(owner, claimed.recipient, await shareContext(owner))) {
           await finish(job, lease, 'cancelled', 'participant_recap_disabled'); return 'cancelled';
         }
         const share = list(meeting.shares).find(entry => entry.token === claimed.share_token && entry.email?.toLowerCase() === claimed.recipient);
@@ -136,9 +145,10 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
       // Read the persisted report and permissions, never trust an old callback's metadata.
       const current = (await database(`meetings?id=eq.${enc(meeting.id)}&user_id=eq.${enc(meeting.user_id)}&select=*&limit=1`))?.[0];
       if (!current || current.status !== 'done' || (current.capture_mode === 'zoom_rtms' && (current.stage_info?.deletion || !current.stage_info?.rtmsSessionId))) return { skipped: true };
-      const owner = (await database(`app_users?id=eq.${enc(current.user_id)}&select=id,email,plan,sharing_prefs,integrations`))?.[0];
+      const owner = (await database(`app_users?id=eq.${enc(current.user_id)}&select=id,email,plan,sharing_prefs,integrations,org_id`))?.[0];
       if (!owner?.email) return { skipped: true };
       const recipients = new Set([owner.email.toLowerCase()]);
+      const ctx = await shareContext(owner);
       if (recapToAttendees(owner)) {
         let attendees = list(current.attendees);
         if (current.calendar_event_id) {
@@ -150,7 +160,7 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
             } catch { /* Stored invitees still work when Google refresh/calendar is unavailable. */ }
           }
         }
-        for (const attendee of attendees) if (attendee?.email && !attendee.resource && (attendee.responseStatus || attendee.response) !== 'declined' && attendeeRecapAllowed(owner, attendee.email)) recipients.add(attendee.email.toLowerCase());
+        for (const attendee of attendees) if (attendee?.email && !attendee.resource && (attendee.responseStatus || attendee.response) !== 'declined' && attendeeRecapAllowed(owner, attendee.email, ctx)) recipients.add(attendee.email.toLowerCase());
       }
       const targets = [...recipients].filter(value => emailPattern.test(value)).slice(0, 180).map(recipient => ({ kind: 'email', recipient, token: token(), magic: token() }));
       for (const [recipient, cfg] of Object.entries(owner.integrations || {}).slice(0, 20)) if (cfg?.autoPush && (cfg.url || cfg.token)) targets.push({ kind: 'push', recipient });

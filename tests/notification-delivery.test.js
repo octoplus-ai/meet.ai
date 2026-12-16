@@ -76,10 +76,14 @@ test('recap automatically includes the partial-capture notice from persisted met
   await notifier.notify(meeting);
   assert.deepEqual(summaries,[PARTIAL_CAPTURE_NOTICES.es+'\n\nActual captured discussion']);
 });
-test('by default the recap reaches the owner and colleagues who attended, never external participants',async()=>{
+test('by default the recap reaches only the owner; "my company" adds colleagues; external needs its own choice',async()=>{
   const attendees=[{email:'colleague@example.invalid',responseStatus:'accepted'},{email:'client@client.invalid',responseStatus:'accepted'}];
   await seedNotifications(db,{autoRecap:null,attendees});
-  const byDefault=fixture();await byDefault.notify(meeting);assert.deepEqual(byDefault.sent.map(x=>x.to).sort(),['colleague@example.invalid','owner@example.invalid']);
+  const byDefault=fixture();await byDefault.notify(meeting);assert.deepEqual(byDefault.sent.map(x=>x.to),['owner@example.invalid']);
+  await seedNotifications(db,{attendees});await db.query('update app_users set sharing_prefs=$1 where id=$2',[{shareLevel:'org'},ids.user]);
+  const company=fixture();await company.notify(meeting);assert.deepEqual(company.sent.map(x=>x.to).sort(),['colleague@example.invalid','owner@example.invalid']);
+  await seedNotifications(db,{attendees});
+  const legacyOn=fixture();await legacyOn.notify(meeting);assert.deepEqual(legacyOn.sent.map(x=>x.to).sort(),['colleague@example.invalid','owner@example.invalid'],'explicit older Meeting Reports on');
   await seedNotifications(db,{attendees});await db.query('update app_users set sharing_prefs=$1 where id=$2',[{autoRecap:true,externalAccess:true},ids.user]);
   const withExternal=fixture();await withExternal.notify(meeting);assert.deepEqual(withExternal.sent.map(x=>x.to).sort(),['client@client.invalid','colleague@example.invalid','owner@example.invalid']);
   await seedNotifications(db,{attendees});await db.query('update app_users set sharing_prefs=$1 where id=$2',[{internalAccess:false},ids.user]);

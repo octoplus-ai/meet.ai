@@ -3,7 +3,7 @@ import { zoomDatabase, postgrest, seed, ids } from './zoom-db.mjs';
 export { ids };
 export async function notificationDatabase() {
   const db = await zoomDatabase();
-  await db.exec(`alter table app_users add column name text,add column sharing_prefs jsonb,add column integrations jsonb;
+  await db.exec(`alter table app_users add column name text,add column sharing_prefs jsonb,add column integrations jsonb,add column if not exists org_id uuid;
     alter table meetings add column shares jsonb,add column notified_at timestamptz;`);
   await db.exec(await readFile(new URL('../../migrations/20261029_notification_delivery.sql', import.meta.url), 'utf8'));
   return db;

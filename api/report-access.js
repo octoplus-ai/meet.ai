@@ -5,6 +5,7 @@ import { sb } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
 import { randomToken } from "./lib/session.js";
 import { authorizedShare } from "./lib/share.js";
+import { ownerSharePolicy } from "./lib/org-access.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 // Public projection: NEVER leak a share entry's secret token/magic to a non-owner - otherwise a
@@ -47,6 +48,10 @@ export default async function handler(req, res) {
       if (!meetingId || !emails.length) return res.status(400).json({ error: "bad request" });
       const a = await authorize(req, meetingId, body.shareToken);
       if (!a) return res.status(401).json({ error: "not authorized" });
+      if (!body.remove) {
+        const blocked = (await ownerSharePolicy(a.ownerId)).outside(emails);
+        if (blocked.length) return res.status(403).json({ error: "external_sharing_disabled", emails: blocked });
+      }
       let shares = a.shares;
       if (!a.isOwner) {
         // A non-owner (Editor-token caller) may ONLY add brand-new Viewers - never grant Editor,

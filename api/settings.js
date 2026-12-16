@@ -2,7 +2,8 @@
 import { sb } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
 import { defaultBotName } from "./lib/org.js";
-import { recapDefaultForUser } from "./lib/recap-prefs.js";
+import { SHARE_LEVELS, prefsForLevel, effectiveShareLevel } from "./lib/recap-prefs.js";
+import { externalSharingAllowed } from "./lib/org-settings.js";
 
 // Retired recording options are ignored for older clients, without changing
 // unrelated sharing preferences or deleting any existing meeting media.
@@ -25,27 +26,40 @@ export default async function handler(req, res) {
     const uid = await userId(req);
     if (!uid) return res.status(401).json({ error: "not authenticated" });
 
-    // Report Sharing preference defaults. Recap to attendees starts ON only for internal staff; pilot testers
-    // start with recaps to themselves only until they turn it on (api/lib/recap-prefs.js).
-    const prefDefaults = (user) => ({ autoRecap: recapDefaultForUser(user), internalAccess: true, externalAccess: false, oneClick: true, internalRole: "Editor", updateCalendar: true });
+    // Report Sharing defaults. Who gets the recap is one level (api/lib/recap-prefs.js): "me" until the user
+    // chooses; defaults are shown, never written, so "never chose" stays distinguishable.
+    const prefDefaults = { oneClick: true, internalRole: "Editor", updateCalendar: true };
+    const companyOf = async (orgId) => (orgId ? (await sb(`organizations?id=eq.${encodeURIComponent(orgId)}&select=id,name,bot_name,settings`))[0] || null : null);
     if (req.method === "GET") {
       const u = await sb(`app_users?id=eq.${uid}&select=id,email,plan,auto_join,notetaker_name,recall_calendar_id,recall_calendar_status,sharing_prefs,policy,org_id`);
       const row = u[0] || {};
-      const org = row.org_id ? (await sb(`organizations?id=eq.${encodeURIComponent(row.org_id)}&select=name,bot_name`))[0] : null;
+      const org = await companyOf(row.org_id);
       if (org) row.notetaker_name = org.bot_name || defaultBotName(org.name); // company accounts: the bot name is set by the company
-      const prefs = { ...prefDefaults(row), ...activeSharingPrefs(row.sharing_prefs) };
+      const externalAllowed = externalSharingAllowed(org);
+      const level = effectiveShareLevel(row, { externalAllowed });
+      const prefs = { ...prefDefaults, ...activeSharingPrefs(row.sharing_prefs), ...prefsForLevel(level) };
       const policy = (row.policy && typeof row.policy === "object") ? { ...row.policy } : {};
       if (org) policy.notetakerName = row.notetaker_name;
-      return res.status(200).json({ org_locked: !!org, org_name: org ? org.name : null, auto_join: row.auto_join !== false, notetaker_name: row.notetaker_name || "OctoMeet AI", recall_connected: !!row.recall_calendar_id, recall_status: row.recall_calendar_status || null, sharing_prefs: prefs, policy });
+      return res.status(200).json({ share_level: level, external_sharing_allowed: externalAllowed, org_locked: !!org, org_name: org ? org.name : null, auto_join: row.auto_join !== false, notetaker_name: row.notetaker_name || "OctoMeet AI", recall_connected: !!row.recall_calendar_id, recall_status: row.recall_calendar_status || null, sharing_prefs: prefs, policy });
     }
     if (req.method === "POST") {
       const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
       const patch = {};
       if (typeof body.auto_join === "boolean") patch.auto_join = body.auto_join;
       if (typeof body.notetaker_name === "string") patch.notetaker_name = body.notetaker_name.slice(0, 80);
-      if (body.sharing_prefs && typeof body.sharing_prefs === "object") {
-        const cur = (await sb(`app_users?id=eq.${uid}&select=id,email,plan,sharing_prefs`))[0] || {};
-        patch.sharing_prefs = activeSharingPrefs({ ...prefDefaults(cur), ...activeSharingPrefs(cur.sharing_prefs), ...activeSharingPrefs(body.sharing_prefs) });
+      if (body.sharing_prefs && typeof body.sharing_prefs === "object" && !Array.isArray(body.sharing_prefs)) {
+        const cur = (await sb(`app_users?id=eq.${uid}&select=id,email,plan,sharing_prefs,org_id`))[0] || {};
+        const incoming = activeSharingPrefs(body.sharing_prefs);
+        const next = { ...activeSharingPrefs(cur.sharing_prefs), ...incoming };
+        if ("shareLevel" in incoming) {
+          if (!SHARE_LEVELS.includes(incoming.shareLevel)) return res.status(400).json({ error: "invalid_share_level" });
+          // A company that turned off sharing outside the company keeps its members at "org".
+          const externalAllowed = externalSharingAllowed(await companyOf(cur.org_id));
+          Object.assign(next, prefsForLevel(effectiveShareLevel({ sharing_prefs: { shareLevel: incoming.shareLevel } }, { externalAllowed })));
+        } else if (["autoRecap", "internalAccess", "externalAccess"].some((k) => k in incoming)) {
+          delete next.shareLevel; // an older client sent the three switches: they decide (shareLevel() maps them)
+        }
+        patch.sharing_prefs = next;
       }
       // Meeting Policy: store the whole object AND sync the auto_join + notetaker_name columns
       // the cron/calendar arming already reads, so policy actually drives the bot.

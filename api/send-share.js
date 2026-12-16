@@ -6,6 +6,7 @@ import { parseCookies, randomToken } from "./lib/session.js";
 import { authorizedShare, isRtmsDeleting } from "./lib/share.js";
 import { reportEmail, sendViaGmail, getBotSender } from "./lib/email.js";
 import { getValidToken } from "./lib/google.js";
+import { ownerSharePolicy } from "./lib/org-access.js";
 
 const APP = "https://meet-ai-three-beige.vercel.app/";
 const arr = (x) => (Array.isArray(x) ? x : []);
@@ -39,6 +40,8 @@ export default async function handler(req, res) {
     if (!to.length) return res.status(400).json({ error: "no email recipients" });
     const a = await authMeeting(req, body.meetingId, body.shareToken);
     if (!a) return res.status(401).json({ error: "not authorized" });
+    const blocked = (await ownerSharePolicy(a.ownerId)).outside(to);
+    if (blocked.length) return res.status(403).json({ error: "external_sharing_disabled", emails: blocked });
 
     // Sender: the dedicated bot mailbox when connected; else the report OWNER's own Gmail. The
     // scope check must accept EITHER - an owner who never granted gmail.send can still share
