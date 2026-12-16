@@ -7,6 +7,7 @@ import { effectivePlanForUser } from "../lib/internal-plan.js";
 import { limitsForPlan } from "../lib/plan.js";
 import { requireEnabledMeeting, meetingLimitMinutes } from "../../shared/meeting-platform.js";
 import { zoomSdkCaptureMode } from "../lib/zoom-routing.js";
+import { loadCaptureModes, pendingPlan } from "../lib/capture-mode.js";
 
 export default async function handler(req, res) {
   try {
@@ -43,7 +44,7 @@ export default async function handler(req, res) {
     const raw = await sb(
       // org_primary_id set = a colleague's bot covers this meeting (one notetaker per company): never arm it.
       `meetings?capture_mode=eq.inhouse_bot&org_primary_id=is.null&status=in.(scheduled,joining,error)&start_time=gte.${encodeURIComponent(from)}&start_time=lte.${encodeURIComponent(to)}` +
-      `&select=id,user_id,meeting_url,start_time,end_time,title,bot_id,status,status_synced_at,error&order=start_time.asc&limit=100`
+      `&select=id,user_id,meeting_url,start_time,end_time,title,bot_id,status,status_synced_at,error,stage_info&order=start_time.asc&limit=100`
     );
     const inWindow = (r) => {
       const startMs = r.start_time ? new Date(r.start_time).getTime() : now;
@@ -51,10 +52,17 @@ export default async function handler(req, res) {
       if (!(endMs > startMs)) endMs = startMs + DEFAULT_WINDOW_MS; // missing OR stale end (e.g. a reschedule left the old end behind) -> default window
       return now < endMs + GRACE_MS; // future meetings pass (end is ahead); long-past ones are dropped
     };
+    // Capture mode (api/lib/capture-mode.js): 'extension' owners never get a notetaker; a hybrid hold keeps
+    // the row out until shortly before its countdown ends, then re-arms it to knock right at the end.
+    const modes = await loadCaptureModes(sb, (raw || []).map((r) => r.user_id));
+    const plans = new Map();
     const rows = (raw || []).filter((r) => {
       let platform;
       try { platform = requireEnabledMeeting(r.meeting_url, process.env).platform; } catch { return false; }
       if (!inWindow(r)) return false; // the whole meeting window has passed -> stop attending (never loop a bot into a dead room)
+      const plan = pendingPlan(r, { mode: modes[r.user_id], platform, now });
+      if (!plan.include) return false;
+      plans.set(r.id, plan);
       const syncMs = r.status_synced_at ? new Date(r.status_synced_at).getTime() : 0;
       if (r.status === "scheduled") return true; // future + ongoing scheduled meetings (arms/keeps the boot timer)
       if (r.status === "joining") return !r.status_synced_at || syncMs < staleJoin; // worker died in the lobby -> re-arm (a live, waiting worker stays fresh and is skipped)
@@ -100,7 +108,7 @@ export default async function handler(req, res) {
         const parsed = requireEnabledMeeting(r.meeting_url, process.env);
         return {
           meetingId: r.id, botId: r.bot_id, userId: r.user_id, meetingUrl: parsed.url,
-          joinAt: r.start_time, title: r.title || "", botName: names[r.user_id] || "OctoMeet AI",
+          joinAt: plans.get(r.id)?.joinAt || r.start_time, title: r.title || "", botName: names[r.user_id] || "OctoMeet AI",
           maxMeetingMin: caps[r.user_id] || 60,
           ...(parsed.platform === "zoom" && sdkOwners.has(r.user_id) ? { captureMode: "zoom_sdk" } : {}),
         };

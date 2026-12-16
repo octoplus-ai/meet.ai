@@ -12,9 +12,12 @@
 //   removed           [email]: people an admin took out; they never re-join by domain
 //   driveExport       { enabled, sharedDriveId, shareAttendees } (api/lib/drive-export.js validates it). The drive id
 //                     is set by OctoMeet (internal /api/admin/orgs); company admins only switch enabled/shareAttendees.
+//   captureMode       who records: 'hybrid' (default), 'extension' or 'bot' (api/lib/capture-mode.js)
+//   hybridWaitMin     minutes the notetaker waits for a click on the extension icon in hybrid mode (1-10, default 2)
 // Reads truncate to SETTINGS_LIMITS (a malformed row never breaks a request); writes use settingsForWrite, which
 // refuses instead of dropping anything.
 import { cleanText } from './org.js';
+import { normalizeCaptureMode, normalizeWaitMin, DEFAULT_CAPTURE_MODE } from './capture-mode.js';
 
 export const SETTINGS_LIMITS = { name: 60, teams: 50, folders: 100, teamMembers: 500, members: 2000, removed: 2000 };
 const EMAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
@@ -67,6 +70,8 @@ export function normalizeSettings(raw, { limits = SETTINGS_LIMITS } = {}) {
     folders, teams, members,
     removed: emails(s.removed, L.removed),
     driveExport: { enabled: d.enabled === true, sharedDriveId: typeof d.sharedDriveId === 'string' ? d.sharedDriveId.slice(0, 200) : '', shareAttendees: d.shareAttendees === true },
+    captureMode: normalizeCaptureMode(s.captureMode) || DEFAULT_CAPTURE_MODE,
+    hybridWaitMin: normalizeWaitMin(s.hybridWaitMin),
   };
 }
 
@@ -127,7 +132,7 @@ export function orgPolicySummary(org, user) {
   const admin = isOrgAdmin(org, user);
   return {
     isAdmin: admin, folderMode: settings.folderMode, externalSharing: settings.externalSharing, domains: Array.isArray(org?.domains) ? org.domains : [],
-    canDownload: canDownload(org, user),
+    canDownload: canDownload(org, user), captureMode: settings.captureMode,
     // Manual mode: every company folder (to show a meeting's folder name) and the ones this person may file into.
     folders: settings.folderMode === 'manual' ? settings.folders.map(({ id, name }) => ({ id, name })) : [],
     myFolders: settings.folderMode === 'manual' ? foldersFor(settings, user?.email, admin).map(({ id, name }) => ({ id, name })) : [],

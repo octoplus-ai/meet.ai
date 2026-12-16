@@ -12,7 +12,7 @@
 //                                                       already shared with them keep their Drive permission.
 //   saveTeams     { teams: [{ id?, name, members }] }
 //   saveFolders   { folderMode, folders: [{ id?, name, teams }] }
-//   savePolicies  { downloadsDefault?, externalSharing?, driveExport?: { enabled?, shareAttendees? } }
+//   savePolicies  { downloadsDefault?, externalSharing?, driveExport?: { enabled?, shareAttendees? }, captureMode?, hybridWaitMin? }
 //                 The Shared Drive id is set by OctoMeet only (internal /api/admin/orgs); sending another one is 403.
 // Caps (teams, folders, team members, overrides, removed people) answer 400 instead of truncating.
 import { sb } from './lib/supa.js';
@@ -22,6 +22,7 @@ import { normalizeSettings, isOrgAdmin, canDownload, teamsOf, normEmail } from '
 import { sessionViewer, loadOrg, updateSettings, USER_FIELDS } from './lib/org-access.js';
 import { parseDriveId, exportEnabled } from './lib/drive-export.js';
 import { handOffFollowers } from './lib/org-meetings.js';
+import { normalizeCaptureMode } from './lib/capture-mode.js';
 
 const enc = encodeURIComponent;
 const fail = (status, error) => Object.assign(new Error(error), { status, code: error });
@@ -135,6 +136,9 @@ export function createOrgAdminHandler({ database = sb, env = process.env, mutati
         await updateSettings(org.id, (s) => ({ ...s, folderMode: body.folderMode === 'manual' ? 'manual' : 'ai', folders: body.folders.map((f) => ({ id: f?.id, name: f?.name, teams: f?.teams })) }), deps);
       } else if (body.action === 'savePolicies') {
         const drive = body.driveExport && typeof body.driveExport === 'object' ? body.driveExport : null;
+        if (body.captureMode !== undefined && !normalizeCaptureMode(body.captureMode)) throw fail(400, 'invalid_capture_mode');
+        const wait = body.hybridWaitMin === undefined ? undefined : Number(body.hybridWaitMin);
+        if (wait !== undefined && !(Number.isInteger(wait) && wait >= 1 && wait <= 10)) throw fail(400, 'invalid_wait');
         await updateSettings(org.id, (s) => {
           let driveExport = s.driveExport;
           if (drive) {
@@ -148,6 +152,8 @@ export function createOrgAdminHandler({ database = sb, env = process.env, mutati
             ...s, driveExport,
             ...(typeof body.downloadsDefault === 'boolean' ? { downloadsDefault: body.downloadsDefault } : {}),
             ...(typeof body.externalSharing === 'boolean' ? { externalSharing: body.externalSharing } : {}),
+            ...(body.captureMode !== undefined ? { captureMode: body.captureMode } : {}),
+            ...(wait !== undefined ? { hybridWaitMin: wait } : {}),
           };
         }, deps);
       } else {

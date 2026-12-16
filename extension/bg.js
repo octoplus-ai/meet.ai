@@ -63,7 +63,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     } else if (msg.type === "toggle") {
       sendResponse(await api("/api/event-bot", { method: "POST", body: JSON.stringify({ eventId: msg.eventId, enable: msg.enable }) }));
     } else if (msg.type === "presence") {
-      sendResponse(await api("/api/meet-presence?code=" + encodeURIComponent(msg.code)));
+      // hybrid=1 (3.1+): its owner is in the call, so in hybrid mode the notetaker waits a few minutes for a click.
+      sendResponse(await api("/api/meet-presence?code=" + encodeURIComponent(msg.code) + "&hybrid=1"));
     } else if (msg.type === "start") {
       sendResponse(await api("/api/recall/start-bot", { method: "POST", body: JSON.stringify({ meetingUrl: msg.meetingUrl, title: msg.title || undefined }) }));
     } else if (msg.type === "stop") {

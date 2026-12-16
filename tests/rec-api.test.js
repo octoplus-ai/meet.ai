@@ -93,6 +93,20 @@ test('start: a bot about to join hands the meeting row to the browser and its jo
   assert.equal((await later.call({ action: 'start', meetingCode: 'abc-defg-hij' })).json.meetingId, 'new-meeting', 'a later meeting keeps its bot');
 });
 
+test('start: a hybrid-held notetaker (the click came during the countdown) hands the row to the browser, no second bot', async () => {
+  const hold = { kind: 'hold', at: new Date(NOW - 30000).toISOString(), until: new Date(NOW + 90000).toISOString(), start: new Date(NOW).toISOString() };
+  const held = { id: 'held', user_id: 'user-1', status: 'scheduled', start_time: new Date(NOW).toISOString(), capture_mode: 'inhouse_bot', stage_info: { platform: 'google_meet', hybridHold: hold } };
+  const h = harness({ rows: [held] });
+  const r = await h.call({ action: 'start', meetingCode: 'abc-defg-hij' });
+  assert.deepEqual([r.json.record, r.json.tookOverBot, r.json.meetingId], [true, true, 'held']);
+  assert.deepEqual(h.stopped, ['held']);
+  assert.equal(held.status, 'recording', 'no longer in the pending feed');
+  assert.equal(held.stage_info.captureVia, 'extension');
+  // The notetaker made it into the call first: the extension does not start.
+  const inCall = harness({ rows: [{ ...held, id: 'bot', status: 'in_call', stage_info: { platform: 'google_meet', hybridHold: hold } }] });
+  assert.equal((await inCall.call({ action: 'start', meetingCode: 'abc-defg-hij' })).json.reason, 'bot_active');
+});
+
 test('parts: presigned PUT slots for the exact part keys, owner-only, length-capped', async () => {
   const h = harness({ rows: [extRow()] });
   const r = await h.call({ action: 'parts', meetingId: 'm-ext', track: 'av', seg: 1, from: 4, count: 2 });

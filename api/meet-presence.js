@@ -2,9 +2,15 @@
 // button. GET /api/meet-presence?code=abc-defg-hij -> { status, meetingId, botName, liveCoach, appUrl }.
 // status: none | scheduled | joining | in_call | recording | processing | done | skipped | error.
 // Start/stop reuse /api/recall/start-bot and /api/bot/stop. Auth: session token (Bearer) or cookie.
+// Extension 3.1+ adds &hybrid=1 once its owner is inside the call: in hybrid mode the notetaker then waits a few
+// minutes for a click on the extension icon (api/lib/capture-mode.js), and the answer carries
+// hybrid: { mode, waitMin, hold: { kind, until, active, remainingMs } | null }. Without the flag nothing changes.
 import { sb } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
 import { hasLiveCoach } from "./lib/live.js";
+import { loadOrg } from "./lib/org-access.js";
+import { stopOrchestratorJob } from "./lib/orch.js";
+import { effectiveCaptureMode, hybridWaitMin, decideHybridHold, holdView } from "./lib/capture-mode.js";
 
 const enc = encodeURIComponent;
 const APP = (process.env.APP_URL || "https://meet.octoplusteam.com").replace(/\/+$/, "");
@@ -23,6 +29,29 @@ export function pickPresence(rows, now = Date.now()) {
   }) || null;
 }
 
+// Make (once) the hybrid hold for this call's notetaker row and describe it for the extension.
+// Guarded writes: a row that changed meanwhile (admitted, taken over, rescheduled) keeps its state.
+export async function applyHybrid(user, row, { database = sb, stopJob = stopOrchestratorJob, getOrg = loadOrg, env = process.env, now = Date.now() } = {}) {
+  const org = user?.org_id ? await getOrg(user.org_id).catch(() => null) : null;
+  const mode = effectiveCaptureMode(user, org);
+  const waitMin = hybridWaitMin(user, org, env);
+  const out = { mode, waitMin, hold: null };
+  const d = decideHybridHold(row, { mode, now, waitMs: waitMin * 60000 });
+  if (d.action === "existing") out.hold = holdView(d.hold, now);
+  if (d.action !== "hold" && d.action !== "lobby") return out;
+  const guard = `meetings?id=eq.${enc(row.id)}&status=eq.${enc(row.status)}` +
+    (row.status_synced_at ? `&status_synced_at=eq.${enc(row.status_synced_at)}` : "&status_synced_at=is.null");
+  const stage = { ...(row.stage_info && typeof row.stage_info === "object" ? row.stage_info : {}), hybridHold: d.hold };
+  const body = d.action === "hold"
+    ? { stage_info: stage, status: "scheduled", status_synced_at: new Date(now).toISOString() }
+    : { stage_info: stage };
+  const updated = await database(guard, { method: "PATCH", prefer: "return=representation", body });
+  if (!updated?.length) return out;
+  if (d.action === "hold") await stopJob(row.id).catch(() => {}); // the notetaker has not knocked: cancel it for now
+  out.hold = holdView(d.hold, now);
+  return out;
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") return res.status(405).json({ error: "GET only" });
@@ -36,15 +65,21 @@ export default async function handler(req, res) {
     const code = String(req.query?.code || "").toLowerCase();
     if (!MEET_CODE_RE.test(code)) return res.status(400).json({ error: "invalid_meeting_code" });
 
-    const [user] = await sb(`app_users?id=eq.${enc(uid)}&select=id,email,notetaker_name,addons`);
-    const rows = await sb(`meetings?user_id=eq.${enc(uid)}&meeting_url=ilike.${enc("*" + code + "*")}&select=id,status,title,start_time,created_at,status_synced_at&order=created_at.desc&limit=10`);
+    const [user] = await sb(`app_users?id=eq.${enc(uid)}&select=id,email,notetaker_name,addons,org_id,policy`);
+    const rows = await sb(`meetings?user_id=eq.${enc(uid)}&meeting_url=ilike.${enc("*" + code + "*")}&select=id,status,title,start_time,created_at,status_synced_at,meeting_url,capture_mode,org_primary_id,stage_info&order=created_at.desc&limit=10`);
     const m = pickPresence(rows);
+    let hybrid;
+    if (req.query?.hybrid === "1" && user) {
+      try { hybrid = await applyHybrid(user, m); }
+      catch (e) { hybrid = { mode: "bot", waitMin: 0, hold: null }; console.error("/api/meet-presence hybrid:", e?.code || e?.name || "error"); }
+    }
     return res.status(200).json({
       status: m ? m.status : "none",
       meetingId: m ? m.id : null,
       botName: (user && user.notetaker_name) || "OctoMeet AI",
       liveCoach: hasLiveCoach(user),
       appUrl: m ? `${APP}/?meeting=${enc(m.id)}` : APP,
+      ...(hybrid ? { hybrid } : {}),
     });
   } catch (e) {
     console.error("/api/meet-presence error:", e?.code || e?.name || "error");

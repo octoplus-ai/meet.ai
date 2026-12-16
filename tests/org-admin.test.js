@@ -201,7 +201,7 @@ test('downloads: off for members by default, per-person override, admins always,
   assert.equal(await downloadAllowed({ access: 'share', meeting }, null, db), false, 'a share link never gives more than the owner has');
   assert.equal(await downloadAllowed({ access: 'share', meeting: w.tables.meetings[3] }, null, db), true, 'the owner is an admin of their company');
   const all = [{ id: F_CLIENTS, name: 'Clients' }, { id: F_HIRING, name: 'Hiring' }];
-  assert.deepEqual(orgPolicySummary(org, w.user(U.ana)), { isAdmin: false, folderMode: 'manual', externalSharing: true, domains: ['acme.test'], canDownload: false, folders: all, myFolders: [] });
+  assert.deepEqual(orgPolicySummary(org, w.user(U.ana)), { isAdmin: false, folderMode: 'manual', externalSharing: true, domains: ['acme.test'], canDownload: false, captureMode: 'hybrid', folders: all, myFolders: [] });
   assert.deepEqual(orgPolicySummary(org, w.user(U.beto)).myFolders, [{ id: F_CLIENTS, name: 'Clients' }]);
   assert.deepEqual(orgPolicySummary(org, w.user(U.boss)).myFolders, all);
   assert.deepEqual(orgPolicySummary({ ...org, settings: {} }, w.user(U.ana)).folders, [], 'AI mode: no company folders');
@@ -352,6 +352,25 @@ test('admin console: teams, folders and policies are saved normalized; the sessi
   assert.equal(ok.body.settings.downloadsDefault, true);
   assert.equal(ok.body.settings.externalSharing, false);
   assert.equal((await call({ action: 'nope' })).body.error, 'unknown_action');
+});
+
+test('admin console: capture mode (hybrid default, extension, bot) and the minutes to wait are validated and saved', async () => {
+  const w = world();
+  const handler = createOrgAdminHandler({ database: w.database, env: {}, mutationGuard: () => {} });
+  const call = async (body) => { const r = res(); await handler(req('boss', { method: 'POST', body: { action: 'savePolicies', ...body } }), r); return r; };
+  const before = await call({});
+  assert.equal(before.body.settings.captureMode, 'hybrid', 'no choice yet = hybrid');
+  assert.equal(before.body.settings.hybridWaitMin, 2);
+  assert.equal((await call({ captureMode: 'robot' })).body.error, 'invalid_capture_mode');
+  for (const bad of [0, 11, 2.5, 'x']) assert.equal((await call({ hybridWaitMin: bad })).body.error, 'invalid_wait', String(bad));
+  const ext = await call({ captureMode: 'extension', hybridWaitMin: 5 });
+  assert.equal(ext.code, 200);
+  assert.equal(ext.body.settings.captureMode, 'extension');
+  assert.equal(ext.body.settings.hybridWaitMin, 5);
+  assert.equal((await call({ downloadsDefault: true })).body.settings.captureMode, 'extension', 'other policies keep it');
+  assert.equal((await call({ captureMode: 'bot' })).body.settings.captureMode, 'bot');
+  const member = await (async () => { const r = res(); await handler(req('ana', { method: 'POST', body: { action: 'savePolicies', captureMode: 'hybrid' } }), r); return r; })();
+  assert.equal(member.code, 403, 'only the company admin');
 });
 
 test('Drive copy: OctoMeet sets the shared drive, company admins only switch it on and off', async () => {

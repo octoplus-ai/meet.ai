@@ -39,7 +39,10 @@
       joinFirst: "Primero unite a la llamada y después hacé clic en el ícono de OctoMeet.",
       clickAgain: "Hacé clic de nuevo en el ícono de OctoMeet para empezar a grabar.",
       noMic: "Grabando sin tu micrófono: tu voz puede no quedar en la grabación.",
+      extOnly: "Tus reuniones se graban solo desde el navegador: hacé clic en el ícono de OctoMeet para grabar esta reunión.",
     },
+    hybrid: (left) => `Hacé clic en el ícono de OctoMeet para grabar. Si no, ${left < 60000 ? "en menos de un minuto" : `en ${Math.ceil(left / 60000)} ${Math.ceil(left / 60000) === 1 ? "minuto" : "minutos"}`} entra el notetaker`,
+    admitNow: "Que entre ahora",
   } : {
     tip: "OctoMeet AI", ready: "Make sure everyone is ready",
     p1: (b) => `You're adding ${b} to this call. It joins as a participant and records audio and video to create the meeting report.`,
@@ -73,7 +76,10 @@
       joinFirst: "Join the call first, then click the OctoMeet icon.",
       clickAgain: "Click the OctoMeet icon again to start recording.",
       noMic: "Recording without your microphone: your voice may be missing from the recording.",
+      extOnly: "Your meetings are recorded from your browser only: click the OctoMeet icon to record this meeting.",
     },
+    hybrid: (left) => `Click the OctoMeet icon to record. Otherwise the notetaker joins in ${left < 60000 ? "less than a minute" : `${Math.ceil(left / 60000)} ${Math.ceil(left / 60000) === 1 ? "minute" : "minutes"}`}`,
+    admitNow: "Let it in now",
   };
   const LOGO = '<svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true"><g transform="translate(9 12) scale(0.72)"><path d="M44 19 L58 12 Q61 10.5 61 14.5 V37.5 Q61 41.5 58 40 L44 33 Z" fill="#fff"/><path d="M10 27 C10 16 19 8 28 8 C37 8 46 16 46 27 L46 40 Q43.5 46 41 46 Q38.5 46 36.5 40 Q34 46 32 46 Q29.5 46 27.5 40 Q25 46 23 46 Q20.5 46 18.5 40 Q16 46 14 46 Q11 46 10 40 Z" fill="#fff"/></g></svg>';
   const OM_ORIGINS = ["https://meet.octoplusteam.com", "https://meet-ai-three-beige.vercel.app"];
@@ -89,6 +95,10 @@
   let state = { status: "unknown", botName: "OctoMeet AI" };
   let code = null, root = null, btn = null, dot = null, bar = null, pop = null, modal = null;
   let autoAdmit = true, startedHere = false, admittedAt = 0, lastPill = 0, pollTimer = null;
+  // Hybrid (3.1): the server's answer to presence?hybrid=1. holdEndsAt is local time (no clock skew with the server).
+  let hybrid = null, holdEndsAt = 0, presenceKnown = false, hybridTimer = null;
+  const hybridWaiting = () => !!(hybrid && hybrid.hold && holdEndsAt > Date.now());
+  const extOnly = () => !!(hybrid && hybrid.mode === "extension");
   chrome.storage.local.get("octomeet_auto_admit", (v) => { if (v && v.octomeet_auto_admit === false) autoAdmit = false; });
 
   // ---------- presence ----------
@@ -96,7 +106,13 @@
     if (!code) return;
     const r = await send({ type: "presence", code });
     if (r.needAuth) state = { status: "needAuth", botName: state.botName };
-    else if (!r.error && r.status) state = r;
+    else if (!r.error && r.status) {
+      state = r;
+      hybrid = r.hybrid || null;
+      const h = hybrid && hybrid.hold;
+      holdEndsAt = h && h.active ? Date.now() + Math.max(0, Number(h.remainingMs) || 0) : 0;
+    }
+    if (!r.error) presenceKnown = true;
     paint();
   }
   function schedule() {
@@ -147,7 +163,9 @@
     dot.className = "om-dot" + (LIVE.has(state.status) || local ? " om-rec" : ACTIVE.has(state.status) ? " om-wait" : state.status === "processing" ? " om-proc" : "");
     btn.querySelector(".om-tip").textContent = LIVE.has(state.status) ? T.recording(state.botName) : local ? T.rec.byBrowser : ACTIVE.has(state.status) ? T.waiting(state.botName) : T.tip;
     paintRec();
-    if (ACTIVE.has(state.status) || (startedHere && !LIVE.has(state.status) && state.status !== "processing")) showBar("waiting");
+    if (hybridWaiting() && ACTIVE.has(state.status) && !recActive()) showBar("hybrid");
+    else if (recActive() && bar && bar.dataset.kind === "hybrid") hideBar("hybrid");
+    else if (ACTIVE.has(state.status) || (startedHere && !LIVE.has(state.status) && state.status !== "processing")) showBar("waiting");
     else if (LIVE.has(state.status) && bar && bar.dataset.kind === "waiting") { showBar("recording"); setTimeout(() => hideBar("recording"), 6000); startedHere = false; }
     else if (!ACTIVE.has(state.status)) hideBar("waiting");
   }
@@ -157,7 +175,26 @@
     if (bar && bar.dataset.kind === kind) return;
     hideBar();
     bar = el("div", "om-bar"); bar.dataset.kind = kind; bar.setAttribute("role", "status");
-    if (kind === "waiting") {
+    clearInterval(hybridTimer); hybridTimer = null;
+    if (kind === "hybrid") {
+      // "Click the OctoMeet icon to record. Otherwise the notetaker joins in N minutes" + live countdown.
+      const logo = el("span", "om-hintlogo"); logo.innerHTML = LOGO;
+      const text = el("span", "om-bartext", T.hybrid(holdEndsAt - Date.now()));
+      bar.append(logo, text);
+      if (hybrid && hybrid.hold && hybrid.hold.kind === "lobby") { // the notetaker is already waiting in the lobby
+        const now = el("button", "om-barbtn", T.admitNow); now.type = "button";
+        now.addEventListener("click", () => { holdEndsAt = 0; if (!admitOurBot(true)) toast(T.admitHint); paint(); });
+        bar.append(now);
+      }
+      hybridTimer = setInterval(() => {
+        if (!hybridWaiting()) {
+          clearInterval(hybridTimer); hybridTimer = null; paint();
+          if (autoAdmit && ACTIVE.has(state.status) && !recActive()) admitOurBot(false); // a notetaker already in the lobby
+          return;
+        }
+        text.textContent = T.hybrid(holdEndsAt - Date.now());
+      }, 1000);
+    } else if (kind === "waiting") {
       bar.append(el("span", "om-spin"), el("span", "om-bartext", T.waiting(state.botName)));
       const admit = el("button", "om-barbtn", T.admit); admit.type = "button";
       admit.addEventListener("click", () => { if (!admitOurBot(true)) toast(T.admitHint); });
@@ -169,7 +206,7 @@
     }
     root.append(bar);
   }
-  function hideBar(kind) { if (bar && (!kind || bar.dataset.kind === kind)) { bar.remove(); bar = null; } }
+  function hideBar(kind) { if (bar && (!kind || bar.dataset.kind === kind)) { if (bar.dataset.kind === "hybrid") { clearInterval(hybridTimer); hybridTimer = null; } bar.remove(); bar = null; } }
   function toast(text) { const t = el("div", "om-toast", text); ensureRoot().append(t); setTimeout(() => t.remove(), 5000); }
 
   // ---------- admission: only our bot, matched by exact name ----------
@@ -208,6 +245,7 @@
   const knockObserver = new MutationObserver(() => {
     if (!autoAdmit || !code || Date.now() - admittedAt < 4000) return;
     if (!(ACTIVE.has(state.status) || startedHere)) return;
+    if (!presenceKnown || hybridWaiting()) return; // hybrid: the owner may still click the icon and record themselves
     admitOurBot(false);
   });
 
@@ -279,6 +317,7 @@
       const title = meetTitle();
       const r = await send({ type: "start", meetingUrl: `https://meet.google.com/${code}`, title });
       if (r.needAuth) { closeModal(); state.status = "needAuth"; return openModal(true); }
+      if (r.error === "capture_mode_extension") { closeModal(); toast(T.rec.extOnly); return; }
       if (r.error && !r.ok && !r.already) { go.disabled = false; go.textContent = T.start; toast(`${T.failed}: ${r.error}`); return; }
       startedHere = true; closeModal(); await refresh(); schedule();
     });
@@ -451,7 +490,7 @@
   // recording: it shows a hint, the REC indicator (with Stop), tells the recorder who is speaking and who is
   // here, follows Meet's own mute button, and stops the recording when the call ends.
   let recLocal = { state: "idle", startedAt: 0, micOk: true };
-  let recPill = null, recTimer = null, hint = null, hintOff = false, monitor = null;
+  let recPill = null, recTimer = null, hint = null, hintOff = false, hintOffPage = false, monitor = null;
   chrome.storage.local.get("octomeet_rec_hint_off", (v) => { hintOff = !!(v && v.octomeet_rec_hint_off); paintRec(); });
   const recActive = () => recLocal.state === "starting" || recLocal.state === "recording" || recLocal.state === "saving";
   const fmtElapsed = (ms) => {
@@ -499,13 +538,13 @@
       recTimer = setInterval(() => { const t = recPill && recPill.querySelector(".om-rectime"); if (t) t.textContent = fmtElapsed(Date.now() - recLocal.startedAt); }, 1000);
     } else if (recLocal.state !== "recording" && recTimer) { clearInterval(recTimer); recTimer = null; }
     // One-time hint (dismissable, remembered): only in the call, not recording, and no bot on its way or live.
-    const wantHint = !show && !hintOff && inCall() && !LIVE.has(state.status) && !ACTIVE.has(state.status) && state.status !== "processing";
+    const wantHint = !show && (!hintOff || (extOnly() && !hintOffPage)) && inCall() && !LIVE.has(state.status) && !ACTIVE.has(state.status) && state.status !== "processing";
     if (wantHint && !hint) {
       hint = el("div", "om-hint"); hint.setAttribute("role", "note");
       const logo = el("span", "om-hintlogo"); logo.innerHTML = LOGO;
       const x = el("button", "om-hintx"); x.type = "button"; x.title = T.rec.dismiss; x.setAttribute("aria-label", T.rec.dismiss); x.innerHTML = CLOSE_SVG;
-      x.addEventListener("click", () => { hintOff = true; chrome.storage.local.set({ octomeet_rec_hint_off: true }); paintRec(); });
-      hint.append(logo, el("span", "om-hinttext", T.rec.hint), x);
+      x.addEventListener("click", () => { hintOffPage = true; if (!extOnly()) { hintOff = true; chrome.storage.local.set({ octomeet_rec_hint_off: true }); } paintRec(); });
+      hint.append(logo, el("span", "om-hinttext", extOnly() ? T.rec.extOnly : T.rec.hint), x);
       root.append(hint);
     } else if (!wantHint && hint) { hint.remove(); hint = null; }
   }

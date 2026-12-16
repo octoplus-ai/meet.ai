@@ -21,7 +21,7 @@ async function feed({ rows = [], users = [], env = {}, lookupError = false, read
       return rows;
     },
   });
-  for (const name of ['lib/internal-plan.js', 'lib/plan.js', 'bot/pending.js']) vm.runInContext(source(name), ctx, { filename: name });
+  for (const name of ['lib/internal-plan.js', 'lib/plan.js', 'lib/capture-mode.js', 'bot/pending.js']) vm.runInContext(source(name), ctx, { filename: name });
   const res = { status(n) { this.code = n; return this; }, json(value) { this.body = value; return this; } };
   await ctx.handler({ headers: { authorization: `Bearer ${secret}` }, body }, res);
   return { ...res, calls };

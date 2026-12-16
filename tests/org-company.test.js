@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import { parseMeetingUrl, enabledPlatforms, meetingLimitMinutes } from '../shared/meeting-platform.js';
 import { httpsServiceOrigin } from '../api/lib/service-url.js';
 import { legacyMediaKey } from '../api/lib/legacy-media.js';
+import * as captureMode from '../api/lib/capture-mode.js';
 
 const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -91,7 +92,7 @@ async function world({ pool = null, policy = 'allow', extra = 0, extraMonth = nu
   let jobs = 0;
   const schedule = vm.createContext({
     sb, Date, URL, AbortSignal, console: { error() {}, warn() {} }, process: { env },
-    parseMeetingUrl, enabledPlatforms, meetingLimitMinutes, httpsServiceOrigin,
+    parseMeetingUrl, enabledPlatforms, meetingLimitMinutes, httpsServiceOrigin, ...captureMode,
     fetch: async (url, init) => { sent.dispatches.push(JSON.parse(init.body)); return { ok: true, status: 201, json: async () => ({ id: `job-${++jobs}`, state: 'queued' }) }; },
     resolveZoomCaptureRoute: async () => ({ mode: 'browser' }), recordingGate: plan.recordingGate,
     annotateEvent: async (...a) => { sent.annotations.push(a); }, stopOrchestratorJob: async (id) => { sent.stops.push(id); },

@@ -49,6 +49,8 @@ function fixture({ meetings = [], events = {}, updated = [] }) {
     calls.push({ method, url, body });
     if (url.origin === "https://db.test") {
       if (url.pathname === "/rest/v1/oauth_tokens" && method === "GET") return json([{ access_token: "tok", expiry: future }]);
+      // capture mode lookup (api/lib/capture-mode.js): a person without a company and no choice = hybrid
+      if (url.pathname === "/rest/v1/app_users" && method === "GET" && url.searchParams.get("select") === "id,org_id,policy") return json([]);
       if (url.pathname === "/rest/v1/meetings" && method === "GET") {
         const byEvent = url.searchParams.get("calendar_event_id") || "";
         if (byEvent.startsWith("eq.")) return json(meetings.filter((m) => m.calendar_event_id === byEvent.slice(3)));

@@ -264,9 +264,9 @@ test("upload queue: stop() ends the loop and drain() reports it", async () => {
 // ---------- extension package ----------
 const ext = (f) => fs.readFileSync(new URL(`../extension/${f}`, import.meta.url), "utf8");
 
-test("manifest 3.0.0: tabCapture + offscreen, R2 host, an action without popup (so the click reaches the service worker)", () => {
+test("manifest 3.1.0 (hybrid): tabCapture + offscreen, R2 host, an action without popup (so the click reaches the service worker)", () => {
   const m = JSON.parse(ext("manifest.json"));
-  assert.equal(m.version, "3.0.0");
+  assert.equal(m.version, "3.1.0");
   assert.equal(m.manifest_version, 3);
   for (const p of ["storage", "tabCapture", "offscreen"]) assert.ok(m.permissions.includes(p), p);
   assert.ok(m.host_permissions.includes("https://*.r2.cloudflarestorage.com/*"));

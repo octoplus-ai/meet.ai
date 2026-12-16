@@ -10,6 +10,11 @@ import { resolveZoomCaptureRoute, scheduleRtmsMeeting, expireRtmsIntents } from 
 import { disableRtmsMeeting } from './zoom-rtms.js';
 import { httpsServiceOrigin } from './service-url.js';
 import { findOrgPrimary, createFollower, convertToFollower, handOffFollowers } from './org-meetings.js';
+import { loadCaptureModes, sendsBot } from './capture-mode.js';
+
+// Rows disarmed because their owner records from the browser only (capture mode 'extension'). Switching back
+// to hybrid or bot re-arms them like a cancelled-then-restored calendar event.
+const EXTENSION_ONLY_ERR = "capture mode extension";
 
 // Compatibility entry point for old calendar connections: do not create paid-provider bots.
 export async function syncRecallCalendar() {
@@ -60,7 +65,7 @@ async function dispatchFailed(meetingId, failure) {
 // calendarTitle: the event's CURRENT Google Calendar title, passed only by callers that read the
 // real event (the calendar sweep, create-meeting). It keeps an existing row's title in step with
 // calendar renames (see calendar-title.js); `title` alone is just the initial display title.
-export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, calendarEventId, botName, manualRetry = false, calendarTitle }) {
+export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, calendarEventId, botName, manualRetry = false, calendarTitle, captureMode }) {
   let parsed;
   try { parsed = parseMeetingUrl(meetingUrl); }
   catch (error) { return { error: error.code === "unsupported_platform" ? error.code : "invalid_meeting_url", status: 400 }; }
@@ -80,6 +85,9 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
   const joinDate = joinAt ? new Date(joinAt) : null;
   const endDate = endAt ? new Date(endAt) : null;
   if (endDate && (!Number.isFinite(endDate.getTime()) || endDate.getTime() <= (joinDate?.getTime() ?? now))) return { error: "invalid_end_at", status: 400 };
+  // Capture mode 'extension' (the person's or their company's): no notetaker on any platform.
+  const mode = captureMode || (await loadCaptureModes(sb, [userId]))[userId];
+  if (!sendsBot(mode)) return { error: "capture_mode_extension", status: 409 };
   // The calendar window controls admission retries, never an admitted recording's duration.
   const windowOpen = (start, end) => {
     const startMs = start?.getTime();
@@ -117,7 +125,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
       const rearm = OWN && (
         (m0.status === "error" && !retryBlocked && (manualRetry || (withinWindow && (futureEv || cooledDown || timeChanged || urlChanged)))) ||
         ((m0.status === "scheduled" || m0.status === "joining") && withinWindow && (timeChanged || urlChanged)) ||
-        (m0.status === "skipped" && /cancelled or declined/i.test(m0.error || "") && futureEv)
+        (m0.status === "skipped" && /cancelled or declined|capture mode extension/i.test(m0.error || "") && futureEv)
       );
       // REUSED EVENT: the meeting already recorded (done) and the user re-scheduled the SAME
       // calendar event to a new present/future time -> keep the finished report intact, archive
@@ -235,13 +243,15 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
 // Schedule hosted AND invited events, including tentative/unanswered invitations.
 // Organizer identity and calendar write permission are not prerequisites to attend.
 export async function armUserCalendar(userId, { botName, days = 7 } = {}) {
+  const captureMode = (await loadCaptureModes(sb, [userId]))[userId];
+  if (!sendsBot(captureMode)) return { armed: 0, extensionOnly: true, disarmed: await disarmForExtension(userId) };
   const { events, error, truncated, fetchedAt } = await listUpcomingEvents(userId, { days });
   if (error) return { error, armed: 0 };
   if (process.env.ZOOM_RTMS_ROUTING === 'true') await expireRtmsIntents(userId);
   let armed = 0, already = 0, skipped = 0;
   for (const e of events) {
     if (!e.meetingUrl || e.selfDeclined || e.status === "cancelled") { skipped++; continue; }
-    const res = await scheduleBot(userId, { meetingUrl: e.meetingUrl, title: e.title, calendarTitle: e.title, joinAt: e.start, endAt: e.end, calendarEventId: e.id, botName });
+    const res = await scheduleBot(userId, { meetingUrl: e.meetingUrl, title: e.title, calendarTitle: e.title, joinAt: e.start, endAt: e.end, calendarEventId: e.id, botName, captureMode });
     if (res.ok) armed++;
     // "already" armed: scheduleBot annotated the event when it was first armed - don't PATCH the
     // calendar event again on every sweep (the orchestrator hits this every few minutes now).
@@ -279,4 +289,19 @@ export async function armUserCalendar(userId, { botName, days = 7 } = {}) {
     }
   }
   return { armed, already, skipped, disarmed, total: events.length };
+}
+
+// Capture mode 'extension': the owner's notetakers that have not started yet are cancelled (their colleagues share
+// the same company policy, so no follower takes the bot over). Already started meetings are left alone.
+export async function disarmForExtension(userId, { database = sb, stopJob = stopOrchestratorJob, now = Date.now() } = {}) {
+  const from = new Date(now).toISOString();
+  const rows = await database(`meetings?user_id=eq.${encodeURIComponent(userId)}&capture_mode=eq.inhouse_bot&org_primary_id=is.null&status=eq.scheduled&start_time=gt.${encodeURIComponent(from)}&select=id`).catch(() => []);
+  let n = 0;
+  for (const r of rows || []) {
+    const changed = await database(`meetings?id=eq.${encodeURIComponent(r.id)}&status=eq.scheduled`, { method: "PATCH", prefer: "return=representation", body: { status: "skipped", error: EXTENSION_ONLY_ERR, status_synced_at: new Date(now).toISOString() } }).catch(() => null);
+    if (!changed?.length) continue;
+    await stopJob(r.id).catch(() => {});
+    n++;
+  }
+  return n;
 }

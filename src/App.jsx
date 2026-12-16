@@ -279,6 +279,20 @@ const EXTRA = {
     oaDownloads: "Members can download", oaDownloadsDesc: "Video, transcript and documents. Admins can always download. You can change it per person in Users.",
     oaExternal: "Allow sharing outside the company",
     oaExternalDesc: "When off, nobody can send reports or links to people outside {domains}, and reports already shared outside stop opening.",
+    captureHead: "How meetings are recorded",
+    captureDesc: "Choose who records your meetings: the OctoMeet Chrome extension in your browser, the notetaker, or both.",
+    captureHybrid: "Hybrid (recommended)",
+    captureHybridDesc: "In Google Meet, click the OctoMeet icon to record from your browser. If you don't within {n} min, the notetaker joins. Meetings you don't attend, and Zoom or Teams, are recorded by the notetaker. Without the extension, the notetaker records as always.",
+    captureExtension: "Browser only",
+    captureExtensionDesc: "The notetaker never joins. Only Google Meet calls you record with the extension are saved: Zoom, Teams and meetings you don't attend are not recorded.",
+    captureBot: "Notetaker only",
+    captureBotDesc: "The notetaker joins every meeting, as before.",
+    captureByCompany: "Your company decides how meetings are recorded: {mode}.",
+    captureWait: "Minutes to wait for the click before the notetaker joins",
+    captureSaved: "Recording mode saved",
+    recordedByBrowser: "Recorded from your browser",
+    recordedByBrowserOther: "Recorded from the browser",
+    recordedByNotetaker: "Recorded by the notetaker",
     oaReadOnly: "Read only - meeting of {name}", oaMeetingUnavailable: "This meeting is not available.", oaBack: "Back",
     oaAdminsSee: "The admins of {org} can see your meetings. When the company uses its own folders, the teams of each folder can also see the meetings filed there.",
     oaErrOutside: "That email is not from the company domain", oaErrOtherCompany: "That person belongs to another company",
@@ -485,6 +499,20 @@ const EXTRA = {
     oaDownloads: "Los miembros pueden descargar", oaDownloadsDesc: "Video, transcripción y documentos. Los administradores siempre pueden descargar. Se puede cambiar por persona en Usuarios.",
     oaExternal: "Permitir compartir fuera de la empresa",
     oaExternalDesc: "Si está apagado, nadie puede enviar reportes ni links a personas fuera de {domains}, y los reportes ya compartidos afuera dejan de abrirse.",
+    captureHead: "Cómo se graban las reuniones",
+    captureDesc: "Elegí quién graba tus reuniones: la extensión de OctoMeet en tu Chrome, el notetaker o los dos.",
+    captureHybrid: "Híbrido (recomendado)",
+    captureHybridDesc: "En Google Meet, hacé clic en el ícono de OctoMeet para grabar desde tu navegador. Si no lo hacés en {n} min, entra el notetaker. Las reuniones a las que no entrás, y las de Zoom o Teams, las graba el notetaker. Sin la extensión, graba el notetaker como siempre.",
+    captureExtension: "Solo navegador",
+    captureExtensionDesc: "El notetaker no entra nunca. Solo se guardan las llamadas de Google Meet que grabes con la extensión: Zoom, Teams y las reuniones a las que no entrás no se graban.",
+    captureBot: "Solo notetaker",
+    captureBotDesc: "El notetaker entra a todas las reuniones, como antes.",
+    captureByCompany: "Tu empresa define cómo se graban las reuniones: {mode}.",
+    captureWait: "Minutos de espera para el clic antes de que entre el notetaker",
+    captureSaved: "Modo de grabación guardado",
+    recordedByBrowser: "Grabado desde tu navegador",
+    recordedByBrowserOther: "Grabado desde el navegador",
+    recordedByNotetaker: "Grabado por el notetaker",
     oaReadOnly: "Solo lectura - reunión de {name}", oaMeetingUnavailable: "Esta reunión no está disponible.", oaBack: "Volver",
     oaAdminsSee: "Los administradores de {org} pueden ver tus reuniones. Cuando la empresa usa sus propias carpetas, los equipos de cada carpeta también ven las reuniones archivadas ahí.",
     oaErrOutside: "Ese email no es del dominio de la empresa", oaErrOtherCompany: "Esa persona pertenece a otra empresa",
@@ -995,6 +1023,8 @@ export function adaptReal(m) {
     videoExpiresAt: m.video_expires_at || null, // when the full video goes (VIDEO_FULL_HOURS); download before that
     driveLink: typeof m.drive_link === "string" && m.drive_link.startsWith("https://drive.google.com/") ? m.drive_link : null, // company Drive copy (owner only)
     captureMode: m.capture_mode || null,
+    // Which path recorded it (cost tracking + a small label): the browser extension or the notetaker.
+    recordedVia: m.capture_mode === "inhouse_bot" && (m.recording_url || m.status === "done") ? (m.stage_info && m.stage_info.captureVia === "extension" ? "browser" : "notetaker") : null,
     savedRecording: savedRecordingUrl(m.recording_url),
     // Owner's Link Access choice. Same reading as the server (api/lib/link-access.js linkLevel): no level = restricted.
     linkAccess: ["restricted", "org", "public"].includes(m.link_access) ? m.link_access : "restricted",
@@ -2219,6 +2249,9 @@ function OaPolicies({ state, act, busy }) {
     <div className="space-y-3">
       <ToggleRow title={tr("oaDownloads")} desc={tr("oaDownloadsDesc")} on={!!s.downloadsDefault} onChange={(v) => act({ action: "savePolicies", downloadsDefault: v })} />
       <ToggleRow title={tr("oaExternal")} desc={tf("oaExternalDesc", { domains })} on={!!s.externalSharing} onChange={(v) => act({ action: "savePolicies", externalSharing: v })} />
+      <CaptureModeCard mode={s.captureMode || "hybrid"} waitMin={s.hybridWaitMin || 2} disabled={busy}
+        onChange={(v) => act({ action: "savePolicies", captureMode: v }, tr("captureSaved"))}
+        onWait={(n) => act({ action: "savePolicies", hybridWaitMin: n }, tr("captureSaved"))} />
       {state.driveAvailable && (
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="text-sm font-semibold text-slate-800">{tr("orgDrive")}</div>
@@ -5177,11 +5210,12 @@ function MeetingPolicyView({ onAsk, user }) {
   const domain = String(user?.email || "").split("@")[1] || "your domain";
   const [orgLock, setOrgLock] = useState(null);
   const [p, setP] = useState(DEFAULT_POLICY);
+  const [capture, setCapture] = useState({ mode: "hybrid", source: "user", waitMin: 2 });
   // Single source of truth = the DB (so the auto-join cron + bot honor it). Falls back to the
   // local copy while the request is in flight.
   useEffect(() => {
     (async () => { const saved = await store.get(POLICY_KEY, null); if (saved) setP((s) => ({ ...s, ...saved })); })();
-    fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.org_locked) setOrgLock({ name: d.notetaker_name || "", org: d.org_name || "" }); if (d && d.policy && Object.keys(d.policy).length) setP((s) => ({ ...DEFAULT_POLICY, ...s, ...d.policy })); else if (d) setP((s) => ({ ...s, autoJoin: d.auto_join !== false, notetakerName: d.notetaker_name || s.notetakerName })); }).catch(() => {});
+    fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.capture_mode) setCapture({ mode: d.capture_mode, source: d.capture_mode_source || "user", waitMin: d.hybrid_wait_min || 2 }); if (d && d.org_locked) setOrgLock({ name: d.notetaker_name || "", org: d.org_name || "" }); if (d && d.policy && Object.keys(d.policy).length) setP((s) => ({ ...DEFAULT_POLICY, ...s, ...d.policy })); else if (d) setP((s) => ({ ...s, autoJoin: d.auto_join !== false, notetakerName: d.notetaker_name || s.notetakerName })); }).catch(() => {});
   }, []);
   const set1 = (k, v) => setP((s) => {
     const next = { ...s, [k]: v };
@@ -5215,6 +5249,10 @@ function MeetingPolicyView({ onAsk, user }) {
               </div>
             )}
           </ToggleRow>
+
+          <div className="text-sm font-bold text-slate-800">{tr("captureHead")}</div>
+          <CaptureModeCard mode={capture.source === "org" ? capture.mode : (p.captureMode || capture.mode)} waitMin={capture.waitMin} lockedBy={capture.source === "org"}
+            onChange={(v) => { set1("captureMode", v); setCapture((c) => ({ ...c, mode: v })); }} />
 
           <div className="text-sm font-bold text-slate-800">{tr("recordingData")}</div>
           <ToggleRow title={tr("allowRecordingTranscription")} desc="Let Octomeet record and transcribe meetings for reports." on={p.recording} onChange={(v) => set1("recording", v)} />
@@ -6018,6 +6056,33 @@ function Field({ label, value, muted, edit }) {
     </div>
   );
 }
+// Who records (api/lib/capture-mode.js): hybrid (default), browser only, notetaker only. Used by a person without a
+// company (Settings) and by company admins (Administración > Políticas, with the minutes to wait for the click).
+function CaptureModeCard({ mode, waitMin, onChange, onWait, lockedBy, disabled }) {
+  const name = { hybrid: tr("captureHybrid"), extension: tr("captureExtension"), bot: tr("captureBot") };
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <p className="mb-2 text-[13px] leading-relaxed text-slate-500">{tr("captureDesc")}</p>
+      {lockedBy
+        ? <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-600">{tf("captureByCompany", { mode: name[mode] || name.hybrid })}</p>
+        : (
+          <div className={disabled ? "pointer-events-none opacity-60" : ""}>
+            <Radio label={name.hybrid} desc={tf("captureHybridDesc", { n: waitMin || 2 })} checked={mode === "hybrid"} onClick={() => mode !== "hybrid" && onChange("hybrid")} />
+            <Radio label={name.extension} desc={tr("captureExtensionDesc")} checked={mode === "extension"} onClick={() => mode !== "extension" && onChange("extension")} />
+            <Radio label={name.bot} desc={tr("captureBotDesc")} checked={mode === "bot"} onClick={() => mode !== "bot" && onChange("bot")} />
+            {onWait && mode === "hybrid" && (
+              <label className="mt-2 flex items-center justify-between gap-4 text-[13px] text-slate-700">{tr("captureWait")}
+                <select value={waitMin || 2} onChange={(e) => onWait(Number(e.target.value))} className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-violet-400">
+                  {[1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+    </div>
+  );
+}
+
 function Radio({ label, desc, def, checked, onClick }) {
   return (
     <button onClick={onClick} className="flex w-full items-start gap-2.5 py-1.5 text-left">
@@ -7858,6 +7923,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
         {!shared && <LiveCoachPanel meeting={meeting} user={user} />}
         {meeting.video ? (
           <div className="mb-5">
+            {meeting.recordedVia && <p className="mb-1.5 text-[12px] text-slate-400">{tr(meeting.recordedVia === "notetaker" ? "recordedByNotetaker" : companyView ? "recordedByBrowserOther" : "recordedByBrowser")}</p>}
             {meeting.audioOnly && !meeting.driveLink && <p className="mb-2 text-[12px] text-slate-500">{tr("audioOnly")}</p>}
             {!meeting.audioOnly && meeting.videoExpiresAt && (
               <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">

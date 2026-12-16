@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OctoMeet AI",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "minimum_chrome_version": "116",
   "description": "OctoMeet AI for Google Meet and Calendar: record meetings from your browser or send the notetaker, and see the score and report.",
   "icons": {
