@@ -77,7 +77,7 @@ export default async function handler(req, res) {
       const viewUrl = APP + "?share=" + e.token;
       const coverUrl = m.capture_mode === 'zoom_rtms' ? '' : m.cover_url || (m.bot_id && m.capture_mode !== "inhouse_bot" ? APP + "api/recall/thumb?botId=" + encodeURIComponent(m.bot_id) + "&share=" + e.token : "");
       const { subject, html, text } = reportEmail({
-        title, whenText, summary: rep.summary || "", chapters: rep.chapters || [], actionItems: rep.action_items || [],
+        title, whenText, summary: rep.summary || "", keyTakeaways: rep.key_takeaways, chapters: rep.chapters || [], actionItems: rep.action_items || [],
         viewUrl, coverUrl, sharerName: a.sharer, kind: "share", message: body.message || "",
       });
       const r = await sendViaGmail(gToken, { to: email, subject, html, text, fromName: `${a.sharer} via OctoMeet AI`, fromAddress: fromAddr, replyTo: a.ownerEmail });

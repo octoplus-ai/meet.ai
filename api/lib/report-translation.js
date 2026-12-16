@@ -41,6 +41,8 @@ export function reportTranslationSource(meeting) {
     title: string(meeting.title),
     report: {
       summary: string(report.summary), topics: strings(report.topics),
+      // Only when present: older reports keep the same source hash, so their cached translations stay valid.
+      ...(strings(report.key_takeaways).length ? { key_takeaways: strings(report.key_takeaways) } : {}),
       key_questions: array(report.key_questions).map(item => typeof item === 'string' ? item : { ...identity(item), q: string(item?.q), a: string(item?.a), t: string(item?.t) }),
       action_items: array(report.action_items).map(item => ({ ...identity(item), owner: string(item?.owner), task: string(item?.task), due: string(item?.due), t: string(item?.t), done: !!item?.done })),
       next_steps: strings(report.next_steps),

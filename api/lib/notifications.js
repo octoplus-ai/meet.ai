@@ -85,7 +85,7 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
         let whenText = '';
         if (meeting.start_time) whenText = new Date(meeting.start_time).toLocaleString('en-US', { month: 'long', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit' });
         const sharer = owner.name || owner.email;
-        const content = render({ title: meeting.title || 'Meeting report', whenText, summary,
+        const content = render({ title: meeting.title || 'Meeting report', whenText, summary, keyTakeaways: report.key_takeaways,
           chapters: report.chapters || [], actionItems: report.action_items || [], viewUrl: APP_URL + '?share=' + enc(claimed.share_token),
           coverUrl: recapCoverUrl(meeting, claimed.share_token), sharerName: sharer, kind: 'auto' });
         if (!(await stillAvailable())) { await finish(job, lease, 'cancelled', 'meeting_unavailable'); return 'cancelled'; }

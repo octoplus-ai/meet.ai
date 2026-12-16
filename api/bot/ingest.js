@@ -9,6 +9,7 @@ import { checkOrgUsageAlerts } from "../lib/org-usage.js";
 import { cameraMetadata, preserveCameraMetadata } from "../lib/speaker-media.js";
 import { partialCaptureSummary, captureWindow } from "../lib/capture-integrity.js";
 import { refreshTitleFromCalendar } from "../lib/calendar-title.js";
+import { cleanTakeaways, saveReportRow } from "../lib/key-takeaways.js";
 
 const enc = encodeURIComponent;
 export const config = { maxDuration: 300 };
@@ -200,7 +201,7 @@ export default async function handler(req, res) {
 
     const reportRow = {
       meeting_id: meeting.id, user_id: uid,
-      summary: ai.summary || "", action_items: ai.actionItems || [], next_steps: ai.nextSteps || [],
+      summary: ai.summary || "", key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: ai.actionItems || [], next_steps: ai.nextSteps || [],
       key_questions: ai.keyQuestions || [], topics: ai.topics || [], chapters: ai.chapters || [],
       highlights: ai.highlights || [], coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, ...presenterMedia }, participants,
       sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",
@@ -209,7 +210,7 @@ export default async function handler(req, res) {
     };
     await sb(`reports?meeting_id=eq.${enc(meeting.id)}`, { method: "DELETE" });
     // Unique meeting_id dedupes concurrent deliveries (worker retry + poll): losing the race is fine.
-    try { await sb("reports", { method: "POST", body: reportRow }); }
+    try { await saveReportRow((body) => sb("reports", { method: "POST", body }), reportRow); }
     catch (e) { if (!/23505|duplicate/i.test(String(e.message || ""))) throw e; }
     const patch = { status: "done", status_synced_at: new Date().toISOString(), participants: participants.map((p) => p.name), capture_mode: "inhouse_bot" };
     if (capture) patch.end_time = capture.captureEndedAt;

@@ -5,6 +5,7 @@
 import nodemailer from "nodemailer";
 import { sb } from "./supa.js";
 import { getValidToken } from "./google.js";
+import { cleanTakeaways } from "./key-takeaways.js";
 
 export const BOT_SENDER_EMAIL = (process.env.BOT_SENDER_EMAIL || "octomeetnotetaker@gmail.com").toLowerCase();
 
@@ -120,7 +121,7 @@ export async function sendMail({ to, subject, html, text, fromName, replyTo }) {
 }
 
 // Build the branded meeting-report email (used by auto-notify + owner share).
-// opts: { title, whenText, summary, chapters:[{title,points:[]}], actionItems:[{task,owner}],
+// opts: { title, whenText, summary, keyTakeaways:[string], chapters:[{title,points:[]}], actionItems:[{task,owner}],
 //         viewUrl, sharerName, kind: "auto"|"share" }
 export function reportEmail(opts) {
   const title = opts.title || "Meeting report";
@@ -129,6 +130,7 @@ export function reportEmail(opts) {
   const summary = opts.summary || "";
   const chapters = Array.isArray(opts.chapters) ? opts.chapters : [];
   const actions = Array.isArray(opts.actionItems) ? opts.actionItems : [];
+  const takeaways = cleanTakeaways(opts.keyTakeaways);
   const isShare = opts.kind === "share";
 
   const subject = `📅 ${title}${whenText ? " on " + whenText : ""} | OctoMeet Meeting Report`;
@@ -142,6 +144,8 @@ export function reportEmail(opts) {
     return `<div style="color:#1e1b2e;font-size:14px;line-height:1.5">&bull; ${esc(c.title || "")}</div>${pts}`;
   }).join("");
   const actionRows = actions.slice(0, 2).map((a) => `<div style="color:#1e1b2e;font-size:13.5px;line-height:1.55;margin:5px 0">&bull; ${esc(a.task || "")}${a.owner ? ` <span style="color:#7c3aed">(${esc(a.owner)})</span>` : ""}</div>`).join("");
+
+  const takeawayRows = takeaways.map((k) => `<div style="color:#1e1b2e;font-size:14px;line-height:1.55;margin:5px 0">&bull; ${esc(k)}</div>`).join("");
 
   const html = `<div style="background:#f4f5fa;padding:24px 12px;font-family:Arial,Helvetica,sans-serif">
   <table align="center" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #ece9f6">
@@ -162,6 +166,7 @@ export function reportEmail(opts) {
       </a>
     </td></tr>
     ${summary ? `<tr><td style="padding:18px 32px 0;color:#334155;font-size:14.5px;line-height:1.6">${sumShort}${seeMore}</td></tr>` : ""}
+    ${takeawayRows ? `<tr><td style="padding:16px 32px 0"><div style="background:#f5f3ff;border-radius:12px;padding:14px 18px"><div style="font-size:15px;font-weight:700;color:#4c1d95;margin-bottom:4px">Key takeaways</div>${takeawayRows}</div></td></tr>` : ""}
     <tr><td align="center" style="padding:22px 32px 8px">
       ${btn("View Report", viewUrl, true)} &nbsp; ${btn(isShare ? "Review notes" : "Share Report", viewUrl, false)}
     </td></tr>
@@ -185,6 +190,8 @@ export function reportEmail(opts) {
     `${title}${whenText ? " - " + whenText : ""}`,
     "",
     summary ? summary.slice(0, 600) : "",
+    "",
+    takeaways.length ? "Key takeaways:\n" + takeaways.map((k) => `- ${k}`).join("\n") : "",
     "",
     actions.length ? "Action Items:\n" + actions.slice(0, 5).map((a) => `- ${a.task}${a.owner ? " (" + a.owner + ")" : ""}`).join("\n") : "",
     "",

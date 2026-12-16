@@ -109,7 +109,7 @@ const EXTRA = {
     // report tabs
     notes: "Notes", transcript: "Transcript", deepDive: "Deep Dive", coachingTab: "Coaching", highlightsTab: "Highlights", chaptersTopics: "Chapters & Topics", pitchAnalysis: "Pitch Analysis",
     // notes
-    summary: "Summary", actionItems: "Action Items", nextSteps: "Next Steps", keyQuestions: "Key Questions", standard: "standard", short: "short",
+    summary: "Summary", keyTakeaways: "Key takeaways", actionItems: "Action Items", nextSteps: "Next Steps", keyQuestions: "Key Questions", standard: "standard", short: "short",
     noSummary: "No summary available for this meeting.", noActionItems: "No action items detected.", noNextSteps: "No next steps detected.", noKeyQuestions: "No key questions detected.",
     // deep dive / scores
     participationTalk: "Participation (talk time)", scores: "Scores", sentimentOverTime: "Sentiment over time", notEnoughSentiment: "Not enough data for a sentiment timeline.",
@@ -310,7 +310,7 @@ const EXTRA = {
     videoExpires: "El video completo queda acá hasta el {when}. Descargalo para guardarlo; el audio, la transcripción y el informe quedan.", downloadVideo: "Descargar video (MP4)",
     videoInDrive: "Hay una copia del video completo en el Google Drive de tu empresa.", openInDrive: "Ver en Drive",
     notes: "Notas", transcript: "Transcripción", deepDive: "Análisis profundo", coachingTab: "Coaching", highlightsTab: "Destacados", chaptersTopics: "Capítulos y temas", pitchAnalysis: "Análisis de pitch",
-    summary: "Resumen", actionItems: "Tareas", nextSteps: "Próximos pasos", keyQuestions: "Preguntas clave", standard: "estándar", short: "corto",
+    summary: "Resumen", keyTakeaways: "Puntos clave", actionItems: "Tareas", nextSteps: "Próximos pasos", keyQuestions: "Preguntas clave", standard: "estándar", short: "corto",
     noSummary: "No hay resumen disponible para esta reunión.", noActionItems: "No se detectaron tareas.", noNextSteps: "No se detectaron próximos pasos.", noKeyQuestions: "No se detectaron preguntas clave.",
     participationTalk: "Participación (tiempo de habla)", scores: "Puntajes", sentimentOverTime: "Sentimiento en el tiempo", notEnoughSentiment: "No hay datos suficientes para la línea de sentimiento.",
     readScore: "Octo Score", engagement: "Participación", sentiment: "Sentimiento", balance: "Balance", clarity: "Claridad", charisma: "Carisma",
@@ -963,6 +963,8 @@ export function adaptReal(m) {
     coaching: r.coaching || null,
     pitchAnalysis: (r.coaching && r.coaching.pitch) || null,
     nextSteps: r.next_steps || [],
+    // Key takeaways (3-5 bullets). Reports from before this field have none: the section stays hidden.
+    keyTakeaways: Array.isArray(r.key_takeaways) ? r.key_takeaways.filter((x) => typeof x === "string" && x.trim()) : [],
     participants: richParts.map((p) => ({ name: p.name || "Speaker", role: p.role || "", talkPct: p.talkPct || 0, wpm: p.wpm || 0, sentiment: p.sentiment || "Neutral", isHost: !!p.isHost, initials: (p.name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase() })),
     transcript: r.transcript ? parseTranscript(r.transcript) : [],
     subtitles: (r.subtitles && typeof r.subtitles === "object") ? r.subtitles : {},
@@ -3376,6 +3378,7 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
   const downloadMeeting = (m) => {
     const L = [`# ${m.title}`, "", `${fmtDateFull(m.date)} · ${m.timeStart} - ${m.timeEnd}`, `Octo Score: ${m.scores?.overall ?? "-"}`, ""];
     if (m.summary) L.push("## Summary", m.summary, "");
+    if (m.keyTakeaways?.length) { L.push("## Key Takeaways"); m.keyTakeaways.forEach((k) => L.push(`- ${k}`)); L.push(""); }
     if (m.keyQA?.length) { L.push("## Key Questions"); m.keyQA.forEach((k) => L.push(`- **${k.q}**${k.a ? `\n  ${k.a}` : ""}`)); L.push(""); }
     if (m.actionItems?.length) { L.push("## Action Items"); m.actionItems.forEach((a) => L.push(`- [ ] ${a.task}${a.owner ? ` (${a.owner})` : ""}${a.due ? ` - due ${a.due}` : ""}`)); L.push(""); }
     if (m.nextSteps?.length) { L.push("## Next Steps"); m.nextSteps.forEach((n) => L.push(`- ${typeof n === "string" ? n : n.task || ""}`)); L.push(""); }
@@ -7878,6 +7881,15 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                 </div>) : null}>
               {meeting.summary ? <p className="whitespace-pre-line text-sm leading-relaxed text-slate-600">{summaryMode === "short" ? shortSummary : meeting.summary}</p> : <p className="text-sm text-slate-400">{tr("noSummary")}</p>}
             </Card>
+            {meeting.keyTakeaways?.length > 0 && (
+              <Card title={tr("keyTakeaways")} icon={Lightbulb} copyText={meeting.keyTakeaways.map((k) => "- " + k).join("\n")}>
+                <ul className="space-y-2">
+                  {meeting.keyTakeaways.map((k, i) => (
+                    <li key={i} className="flex gap-2 text-sm leading-relaxed text-slate-700"><CheckCircle2 size={16} className="mt-0.5 shrink-0 text-violet-500" />{k}</li>
+                  ))}
+                </ul>
+              </Card>
+            )}
             <Card title={tr("actionItems")} icon={ListChecks} iconColor={MARKER_STYLE.action.color}
               copyText={meeting.actionItems.map((a) => `- ${a.task}${a.owner ? " (" + a.owner + ")" : ""}`).join("\n")}
               editText={meeting.actionItems.map((a) => a.task).join("\n")} onSaveEdit={canEdit ? (v) => editField("action_items", v) : undefined}>

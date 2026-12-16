@@ -8,6 +8,7 @@ import { createReprocessHandler, config } from '../api/reprocess-stale.js';
 import { analyzeTranscript, processMeeting, ANALYSIS_VERSION } from '../api/lib/process.js';
 import { getBot, getTranscript } from '../api/lib/recall.js';
 import { recallRecoveryEligible } from '../api/lib/recall-recovery.js';
+import { cleanTakeaways, saveReportRow } from '../api/lib/key-takeaways.js';
 
 const priorKey = process.env.ANTHROPIC_API_KEY, originalFetch = globalThis.fetch;
 process.env.ANTHROPIC_API_KEY = 'offline-fixture';
@@ -155,7 +156,7 @@ test('stored analysis compares source hashes in memory without putting transcrip
   for (const changed of [false, true]) {
     const original = { ...report(), transcript: 'Private fixture text. '.repeat(5000), participants: [], coaching: {} };
     const paths = []; let reads = 0, patches = 0;
-    const context = vm.createContext({ createHash, encodeURIComponent, ANALYSIS_VERSION, partialCaptureSummary: x => x,
+    const context = vm.createContext({ createHash, cleanTakeaways, saveReportRow, encodeURIComponent, ANALYSIS_VERSION, partialCaptureSummary: x => x,
       analyzeTranscript: async () => ({ summary: 'New grounded report', scores: {} }), assignTimestamps() {}, parseStoredTurns: () => [],
       sanitizeSpeakerMap: () => ({}), normalizeStoredTranscript: text => text, preserveCameraMetadata: () => ({}),
       sb: async (path, options = {}) => { paths.push(path); if (options.method === 'PATCH') { patches++; return [{ ...original, ...options.body }]; } reads++; return [{ ...original, ...(changed && reads > 1 ? { summary: 'Concurrent manual edit' } : {}) }]; },

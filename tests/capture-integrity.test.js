@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {createHash} from 'node:crypto';
 import {partialCaptureSummary, PARTIAL_CAPTURE_NOTICES as notices} from '../api/lib/capture-integrity.js';
+import {cleanTakeaways, saveReportRow} from '../api/lib/key-takeaways.js';
 
 test('only explicit trusted capture evidence adds a warning; no evidence is inferred from summary text',()=>{
   const original='The transcript says renderer_unresponsive. Original summary stays intact.';
@@ -25,7 +26,7 @@ const source=await readFile(new URL('../api/lib/process.js',import.meta.url),'ut
 const reanalyzeSource=source.slice(source.indexOf('export async function reanalyzeStored')).replace('export async','async');
 function fixture({transcript='[0:00] Person: A sufficiently long synthetic transcript with actual captured information.',summary='Original stored summary.',aiSummary='Regenerated summary.'}={}){
   let report={summary,transcript,participants:[],coaching:{},report_version:7};let calls=0;
-  const context={createHash,ANALYSIS_VERSION:13,partialCaptureSummary,analyzeTranscript:async()=>{calls++;return{summary:aiSummary,scores:{}};},assignTimestamps(){},parseStoredTurns:()=>[],sanitizeSpeakerMap:()=>({}),normalizeStoredTranscript:text=>text,preserveCameraMetadata:()=>({}),
+  const context={createHash,cleanTakeaways,saveReportRow,ANALYSIS_VERSION:13,partialCaptureSummary,analyzeTranscript:async()=>{calls++;return{summary:aiSummary,scores:{}};},assignTimestamps(){},parseStoredTurns:()=>[],sanitizeSpeakerMap:()=>({}),normalizeStoredTranscript:text=>text,preserveCameraMetadata:()=>({}),
     sb:async(_path,options={})=>{if(options.method==='PATCH'){report={...report,...options.body};return null;}return[report];},
   };
   vm.createContext(context);vm.runInContext(reanalyzeSource,context);

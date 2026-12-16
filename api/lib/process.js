@@ -11,6 +11,7 @@ import { partialCaptureSummary } from "./capture-integrity.js";
 import { usesRecall } from './processing-state.js';
 import { createHash } from 'node:crypto';
 import { extractJson } from './aijson.js';
+import { cleanTakeaways, saveReportRow } from './key-takeaways.js';
 
 const APP_URL = "https://meet.octoplusteam.com/"; // branded domain (same deployment; better email deliverability)
 const arr = (x) => (Array.isArray(x) ? x : []);
@@ -143,6 +144,7 @@ const ANALYSIS_SYS =
     "GLOBAL RULE: refer to every person by their NAME only. NEVER output an email address in ANY field (summary, chapters, highlights, participants, action items, anywhere). If the only identifier you have for someone is an email, use the part before the @ as their name (e.g. 'delfinaamelgarejo@gmail.com' -> 'Delfina') or just say 'a participant' - never print the raw email.\n" +
     `{
   "summary": string - a THOROUGH multi-paragraph executive summary that lets someone who missed the meeting fully understand it WITHOUT watching the recording. Write 3 to 5 FULL paragraphs separated by a blank line (a genuinely complete recap, roughly 250 to 450 words). NEVER compress it into a single paragraph, and never use bullets, arrays, numbering, or headings (those belong to the other fields). Structure it as: FIRST paragraph = the context and purpose, who took part, and the single headline outcome (bottom line up front); MIDDLE paragraphs = one paragraph for EACH major theme or thread discussed, explained in real depth - what was said, the reasoning and any disagreement or tension (the WHY, not just the what), and where it landed; FINAL paragraph = the concrete decisions and commitments (with who now owns each), what stays open, contested, or deferred and why, and the agreed direction going forward. Complement, never duplicate, the topics, chapters, keyQuestions, actionItems, nextSteps, and highlights fields: weave their through-line into the narrative instead of re-listing them. Stay strictly specific and neutral, naming the real people BY THEIR NAME ONLY (NEVER write an email address - not in parentheses, not anywhere), plus the numbers, dates, and decisions actually discussed, with no hype, praise, spin, vague filler, speculation, or invented facts. Write it in the meeting's own auto-detected language. Never use em or en dashes; use a short hyphen or reword. Degrade gracefully: if the transcript is very short, empty, unclear, or off-topic, still return a brief honest best-effort summary of whatever is present rather than padding it,
+  "keyTakeaways": string[] (3-5 key takeaways: the most important conclusions and decisions of the meeting, the things someone who missed it MUST know, most important first; ONE short sentence each, max ~25 words, concrete and specific with names (never emails) and numbers; no generic filler, no restating the topics list; fewer items if the meeting is very short; [] if nothing substantive),
   "topics": string[] (3-8 short topic phrases),
   "keyQuestions": [{"q": string, "a": string, "t": string}] (max 6 important questions raised + a suggested answer; t = "mm:ss" or "h:mm:ss" when the question was asked; [] if none),
   "actionItems": [{"owner": string, "task": string, "due": string, "t": string}] (max 10; due "" if unknown; t = timestamp "mm:ss" or "h:mm:ss" in the meeting when this was discussed/agreed, "" if unclear),
@@ -160,7 +162,7 @@ const ANALYSIS_SYS =
 }\n` +
     "Infer speaker names/roles from the transcript. If the transcript is very short or empty, still return the object with best-effort/empty values and low scores. Keep every string concise.\n\n" +
     "SPEAKER NAMES - IMPORTANT: when the transcript uses anonymous diarization labels (Speaker A, Speaker B...), figure out who each one actually IS (see speakerMap above) and use the REAL names - never the raw labels - in EVERY human-readable field: participants, pitchAnalysis.speakers, coaching, keyQuestions, highlights and the summary. A diarization label ('Speaker A/B/C', 'Guest', 'Participant N') is NOT a person and MUST NEVER appear in the summary, chapters, highlights or any narrative text. If a speaker genuinely cannot be identified, DO NOT invent, count, or call them out - never write things like 'a third voice identified as Speaker C', 'an unidentified participant', or 'plus Speaker B'. Simply LEAVE THEM OUT of the narrative and write only about the people you can actually name. Better to describe the meeting as being between the named people than to surface a phantom labelled speaker. (The participants array may still list an unmapped speaker, but narrative prose must not.)\n\n" +
-    "LANGUAGE — CRITICAL: First detect the dominant language actually spoken in the transcript (it can be ANY language). Write EVERY human-readable text value (summary, topics, keyQuestions q & a, actionItems owner/task/due, nextSteps, chapters title/summary, highlights, coaching strengths/improvements/tips, participants role) in THAT SAME language as the meeting. Examples: a Portuguese meeting → the whole report in Portuguese; English → English; Spanish → Spanish; French → French; etc. NEVER translate the content to another language — always match the meeting. " +
+    "LANGUAGE — CRITICAL: First detect the dominant language actually spoken in the transcript (it can be ANY language). Write EVERY human-readable text value (summary, keyTakeaways, topics, keyQuestions q & a, actionItems owner/task/due, nextSteps, chapters title/summary, highlights, coaching strengths/improvements/tips, participants role) in THAT SAME language as the meeting. Examples: a Portuguese meeting → the whole report in Portuguese; English → English; Spanish → Spanish; French → French; etc. NEVER translate the content to another language — always match the meeting. " +
     "EXCEPTION — keep these machine-read classification values EXACTLY in English regardless of the meeting language: every \"sentiment\" and the \"sentimentLabel\" must be exactly one of Positive | Neutral | Negative. The JSON keys themselves stay exactly as specified above (in English).\n\n" +
     "TRANSCRIPTION ERRORS: the speech-to-text may mis-hear well-known proper nouns, product names, brands and technical terms (e.g. it may write \"CLOCOD\" for \"Claude Code\", \"Versel\" for \"Vercel\", \"Superbase\" for \"Supabase\", \"chat gpt\" for \"ChatGPT\", \"get hub\" for \"GitHub\"). When the surrounding context makes the intended well-known term obvious, use the CORRECT term in your analysis. Be conservative: only fix clear mishearings of widely-known terms where context strongly supports it; if you are unsure, keep the original. Do NOT alter legitimate but uncommon names, company names, or people's names just because they are unfamiliar.\n\n" +
     "PITCH ANALYSIS - expert rubric: evaluate each speaker's pitch/delivery like a world-class pitch coach and communication expert, grounded in proven best practices: (1) a clear hook and value proposition in the first moments; (2) problem -> solution -> concrete benefit structure; (3) specificity and quantified proof over vague claims; (4) credibility and social proof (ethos), logical reasoning (logos) AND emotional resonance/storytelling (pathos); (5) proactively addressing objections; (6) confident, concise delivery - minimal filler words ('um', 'like', 'you know'), no hedging ('I think maybe', 'sort of'); (7) good pacing (~130-160 wpm), pauses for emphasis, clear signposting; (8) tailoring the message to the audience's priorities; (9) a strong, specific close / call to action. 'worked' = what they already do well (cite brief evidence from the transcript). 'improve' = the highest-leverage, SPECIFIC fixes (not generic advice). 'sayNextTime' = rewrite one of their actual weak lines into a sharper, more persuasive version. Be honest and useful, never flattering filler. Write it in the meeting's language.\n\n" +
@@ -228,7 +230,7 @@ export async function analyzeTranscript(text, title, participantNames, { timeout
   const cost = Math.round(spent.reduce((s, c) => s + c, 0) * 1e6) / 1e6;
   if (!report) {
     console.error("analyzeTranscript: invalid provider JSON");
-    return Object.defineProperty({ summary: "", topics: [], keyQuestions: [], actionItems: [], chapters: [], highlights: [], participants: [], coaching: {}, scores: {}, sentimentLabel: "Neutral", sentimentTimeline: [] }, "costUsd", { value: cost, enumerable: false });
+    return Object.defineProperty({ summary: "", keyTakeaways: [], topics: [], keyQuestions: [], actionItems: [], chapters: [], highlights: [], participants: [], coaching: {}, scores: {}, sentimentLabel: "Neutral", sentimentTimeline: [] }, "costUsd", { value: cost, enumerable: false });
   }
   // The model that wrote the report and what it cost (non-enumerable: never stored inside the report itself).
   Object.defineProperty(report, "model", { value: res.d.model || null, enumerable: false });
@@ -276,6 +278,12 @@ export function analysisCostUsd(model, usage) {
   return (inp * p[0] + out * p[1] + write * p[2] + read * p[3]) / 1e6;
 }
 
+// keyTakeaways: strings only, max 5, no emails (same rules for the live and the Batch API paths).
+function withTakeaways(report) {
+  report.keyTakeaways = cleanTakeaways(report.keyTakeaways);
+  return report;
+}
+
 // The report object from a provider answer, or null when there is no usable summary.
 function readReport(d) {
   if (d && d.stop_reason === "max_tokens") console.warn("analyzeTranscript: response hit max_tokens - JSON may be truncated");
@@ -286,14 +294,14 @@ function readReport(d) {
   if (a >= 0 && b >= 0) out = out.slice(a, b + 1);
   try {
     const parsed = JSON.parse(out);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return noDashes(parsed);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return withTakeaways(noDashes(parsed));
   } catch (e) { /* repaired below */ }
   // A report cut off at max_tokens is still mostly there (the summary comes first): close the open JSON
   // instead of returning an empty report, which the bot would retry with the same result and finally park.
   const repaired = extractJson(raw);
   if (repaired && typeof repaired === "object" && !Array.isArray(repaired) && typeof repaired.summary === "string" && repaired.summary.trim()) {
     console.warn("analyzeTranscript: repaired an incomplete provider JSON (stop_reason " + (d && d.stop_reason) + ")");
-    return noDashes(repaired);
+    return withTakeaways(noDashes(repaired));
   }
   return null;
 }
@@ -419,6 +427,7 @@ export async function processMeeting(meeting, { force = false } = {}) {
   const reportRow = {
     meeting_id: meeting.id, user_id: meeting.user_id,
     summary: ai.summary || "",
+    key_takeaways: cleanTakeaways(ai.keyTakeaways),
     action_items: ai.actionItems || [],
     next_steps: ai.nextSteps || [],
     key_questions: ai.keyQuestions || [],
@@ -438,7 +447,7 @@ export async function processMeeting(meeting, { force = false } = {}) {
 
   // Upsert: replace existing report on force, else insert (unique meeting_id dedupes races).
   try {
-    await sb(force ? 'reports?on_conflict=meeting_id' : 'reports', { method: "POST", body: reportRow, ...(force ? { prefer: 'resolution=merge-duplicates' } : {}) });
+    await saveReportRow((body) => sb(force ? 'reports?on_conflict=meeting_id' : 'reports', { method: "POST", body, ...(force ? { prefer: 'resolution=merge-duplicates' } : {}) }), reportRow);
   } catch (e) {
     if (!/23505|duplicate/i.test(String(e.message || ""))) throw e;
   }
@@ -497,6 +506,7 @@ export async function reanalyzeStored(meeting, { timeoutMs = 180000, beforeSave 
   const newText = normalizeStoredTranscript(text, spkMap);
   const patch = {
     summary: partialCaptureSummary(ai.summary || rep.summary || "", meeting.stage_info),
+    key_takeaways: cleanTakeaways(ai.keyTakeaways),
     topics: ai.topics || [], key_questions: ai.keyQuestions || [], action_items: ai.actionItems || [],
     next_steps: ai.nextSteps || [], chapters: ai.chapters || [], highlights: ai.highlights || [],
     coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, ...preserveCameraMetadata(rep.coaching), ...preserveCameraMetadata(meeting.stage_info?.presenterMedia) }, sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",
@@ -528,7 +538,7 @@ export async function reanalyzeStored(meeting, { timeoutMs = 180000, beforeSave 
   }
   const guard = beforeSave ? `${rep.id ? `&id=eq.${encodeURIComponent(rep.id)}` : ''}`
     + (rep.report_version == null ? '&report_version=is.null' : `&report_version=eq.${encodeURIComponent(rep.report_version)}`) : '';
-  const saved = await sb(`reports?meeting_id=eq.${meeting.id}${guard}`, { method: "PATCH", body: patch, ...(beforeSave ? { prefer: 'return=representation' } : {}) });
+  const saved = await saveReportRow((body) => sb(`reports?meeting_id=eq.${meeting.id}${guard}`, { method: "PATCH", body, ...(beforeSave ? { prefer: 'return=representation' } : {}) }), patch);
   if (beforeSave && !saved?.length) return { skipped: 'report changed' };
   if (renamedParticipants && (!beforeSave || await beforeSave())) {
     sb(`meetings?id=eq.${meeting.id}&status=eq.done`, { method: 'PATCH', body: { participants: renamedParticipants } }).catch(() => {});
