@@ -33,11 +33,11 @@ const req = (cookies = {}) => ({ headers: { cookie: Object.entries(cookies).map(
 const signedIn = (email) => req({ [`om_l_${LINK}`]: linkProof(LINK, email) });
 const open = async (w, r) => meetingLinkGrant(r, LINK, { database: w.database });
 
-test('link level: the three values, legacy null with a token reads public until the backfill, anything else restricted', () => {
+test('link level: the three values, a legacy null with a token and anything else read restricted', () => {
   assert.deepEqual(LINK_LEVELS, ['restricted', 'org', 'public']);
   for (const value of LINK_LEVELS) assert.equal(linkLevel({ link_access: value, share_token: LINK }), value);
-  assert.equal(linkLevel({ link_access: null, share_token: LINK }), 'public');
-  assert.equal(linkLevel({ share_token: LINK }), 'public');
+  assert.equal(linkLevel({ link_access: null, share_token: LINK }), 'restricted');
+  assert.equal(linkLevel({ share_token: LINK }), 'restricted');
   assert.equal(linkLevel({ link_access: null, share_token: null }), 'restricted');
   assert.equal(linkLevel({ link_access: 'everyone', share_token: LINK }), 'restricted');
   assert.equal(linkLevel(null), 'restricted');
@@ -138,15 +138,15 @@ test('authorizedShare uses the same levels for media and AI readers; Editor neve
   assert.equal(await authorizedShare(signedIn('guest@partner.test'), LINK, { database: w.database, resolveShare: noPersonal }), null);
 });
 
-test('backfill migration: legacy links become public, idempotent, and only the three levels are allowed', () => {
+test('backfill migration: legacy links become restricted, idempotent, and only the three levels are allowed', () => {
   const sql = readFileSync(new URL('../migrations/20261216_link_access_backfill.sql', import.meta.url), 'utf8');
-  assert.match(sql, /update public\.meetings\s+set link_access = 'public'\s+where share_token is not null\s+and link_access is null;/);
+  assert.match(sql, /update public\.meetings\s+set link_access = 'restricted'\s+where share_token is not null\s+and link_access is null;/);
   assert.match(sql, /drop constraint if exists meetings_link_access_values/);
   assert.match(sql, /check \(link_access is null or link_access in \('restricted', 'org', 'public'\)\)/);
   assert.doesNotMatch(sql, /—/);
 });
 
-test('backfill migration runs twice on Postgres: legacy links public, set levels kept, bad values refused', async () => {
+test('backfill migration runs twice on Postgres: legacy links restricted, set levels kept, bad values refused', async () => {
   const { PGlite } = await import(process.env.PGLITE_MODULE || '@electric-sql/pglite');
   const db = new PGlite();
   await db.exec(`create table public.meetings(id int primary key, share_token text, link_access text);
@@ -155,7 +155,7 @@ test('backfill migration runs twice on Postgres: legacy links public, set levels
   await db.exec(sql);
   await db.exec(sql);
   const rows = (await db.query('select id, link_access from public.meetings order by id')).rows;
-  assert.deepEqual(rows.map(r => r.link_access), ['public', null, 'restricted', 'public']);
+  assert.deepEqual(rows.map(r => r.link_access), ['restricted', null, 'restricted', 'public']);
   await db.query(`update public.meetings set link_access = 'org' where id = 3`);
   await assert.rejects(db.query(`update public.meetings set link_access = 'everyone' where id = 3`), /meetings_link_access_values/);
   await db.close();

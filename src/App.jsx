@@ -996,11 +996,8 @@ export function adaptReal(m) {
     driveLink: typeof m.drive_link === "string" && m.drive_link.startsWith("https://drive.google.com/") ? m.drive_link : null, // company Drive copy (owner only)
     captureMode: m.capture_mode || null,
     savedRecording: savedRecordingUrl(m.recording_url),
-    // Owner's Link Access choice; legacy rows with a minted token default to public (their
-    // links were already out in the wild), token-less rows default to restricted.
-    // Same reading as the server (api/lib/link-access.js linkLevel): a legacy link (token, no level) is public.
-    // TODO(link-access-backfill): drop the null fallback once migrations/20261216_link_access_backfill.sql ran.
-    linkAccess: m.link_access || (m.share_token ? "public" : "restricted"),
+    // Owner's Link Access choice. Same reading as the server (api/lib/link-access.js linkLevel): no level = restricted.
+    linkAccess: ["restricted", "org", "public"].includes(m.link_access) ? m.link_access : "restricted",
     cover_url: m.cover_url || null,
     // Known emails for this meeting (calendar attendees + people it was shared with) - for
     // search, the participants popover and "copy emails".

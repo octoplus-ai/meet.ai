@@ -19,11 +19,9 @@ export const isPublicMailDomain = (domain) => !domain || PUBLIC_MAIL.test(domain
 export function linkLevel(meeting) {
   const value = meeting?.link_access;
   if (LINK_LEVELS.includes(value)) return value;
-  // Legacy rows: a link copied before link levels existed has a share_token and no link_access. Until
-  // migrations/20261216_link_access_backfill.sql runs, those read as public (the backfill writes 'public').
-  // New links never land here: ensureShareToken writes 'restricted' with the token.
-  // TODO(link-access-backfill): once the backfill ran in production, drop this fallback (null = 'restricted').
-  return value == null && meeting?.share_token ? 'public' : 'restricted';
+  // Anything else, including a legacy link with no level, is restricted: the server has treated an empty
+  // link_access as not public since 153e856 (2026-10-30), and the backfill writes 'restricted' for those rows.
+  return 'restricted';
 }
 
 // The company a link set to 'org' opens for: { name, orgId, domains }, or null when there is none (an owner with

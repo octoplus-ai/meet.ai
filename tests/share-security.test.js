@@ -88,10 +88,9 @@ test('all platform shares require proof; role, meeting, bot, revocation and expl
     assert.equal(await authorizedShare(request({}, cookie()), token), null, 'revoked personal token cannot fall through to public access');
     f.row.shares = [];
     for (const access of ['restricted', 'org']) { f.row.link_access = access; assert.equal(await authorizedShare(request(), token), null, `${access} link without a signed-in person`); }
-    // Legacy link (token, no level): public until migrations/20261216_link_access_backfill.sql runs.
-    // TODO(link-access-backfill): expect null here once the fallback is dropped.
+    // Legacy link (token, no level): restricted, as the server has read it since 2026-10-30.
     f.row.link_access = undefined;
-    assert.equal((await authorizedShare(request(), token)).role, 'Viewer');
+    assert.equal(await authorizedShare(request(), token), null);
     f.row.link_access = 'public';
     assert.equal((await authorizedShare(request(), token)).role, 'Viewer');
     assert.equal(await authorizedShare(request(), token, { minRole: 'Editor' }), null);
