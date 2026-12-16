@@ -1,6 +1,7 @@
-// PUBLIC read-only report by share token. No login required - the unguessable token IS
-// the access grant (anyone-with-the-link). Returns ONLY the one meeting it points to.
-import { authorizedShare, isRtmsDeleting, resolveShareToken } from "./lib/share.js";
+// Read-only report by share token. Returns ONLY the one meeting it points to. A per-person token needs that
+// person's sign-in; the meeting link follows its link level (api/lib/link-access.js): restricted and company
+// links answer 403 needSignIn until a person with access signs in; public links need no login.
+import { authorizedShare, isRtmsDeleting, resolveShareToken, meetingLinkGrant } from "./lib/share.js";
 import { serializeRtmsMedia } from './lib/rtms-media.js';
 import { serializeLegacyMedia } from './lib/legacy-media.js';
 import { ownerSharePolicy, downloadAllowed } from './lib/org-access.js';
@@ -38,14 +39,14 @@ export default async function handler(req, res) {
       const canDownload = await downloadAllowed({ access: "share", meeting: r.meeting }, null);
       return res.status(200).json({ meeting: serializeLegacyMedia(serializeRtmsMedia(sanitizeShared(r.meeting), token), token), role: r.role, email: r.email, can_download: canDownload });
     }
-    // 2) Meeting-level "anyone with the link" token -> Viewer only. Honors the owner's Link
-    //    Access setting: while restricted, the public token is disabled (per-person tokens
-    //    above keep working) and starts working again the moment the owner flips it public.
-    const publicGrant = await authorizedShare(req, token, { resolveShare: async () => null });
-    if (publicGrant) {
-      const canDownload = await downloadAllowed({ access: "share", meeting: publicGrant.meeting }, null);
-      return res.status(200).json({ meeting: serializeLegacyMedia(serializeRtmsMedia(sanitizeShared(publicGrant.meeting), token), token), role: "Viewer", can_download: canDownload });
+    // 2) The meeting link -> Viewer only, at the owner's Link Access level. Restricted / company: sign in with
+    //    Google first (the gate), then only people with access / from the company. Public: anyone.
+    const link = await meetingLinkGrant(req, token);
+    if (link?.grant) {
+      const canDownload = await downloadAllowed({ access: "share", meeting: link.meeting }, null);
+      return res.status(200).json({ meeting: serializeLegacyMedia(serializeRtmsMedia(sanitizeShared(link.meeting), token), token), role: "Viewer", can_download: canDownload });
     }
+    if (link) return res.status(403).json({ needSignIn: true, linkLevel: link.level, company: link.company || "", account: link.signedInAs ? maskEmail(link.signedInAs) : "" });
     return res.status(404).json({ error: "not found" });
   } catch (e) {
     res.status(500).json({ error: String(e.message || e) });

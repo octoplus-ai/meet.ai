@@ -95,10 +95,11 @@ export async function downloadAllowed(auth, viewer, { database = sb } = {}) {
 // Sharing a meeting owned by `ownerId` with people by email or by public link. When the owner's company turned
 // off sharing outside the company (Administración > Políticas), only company addresses may be added and the
 // public link stays off. Applies to the owner and to Editor share links alike.
-export async function ownerSharePolicy(ownerId, { database = sb } = {}) {
-  const owner = await loadUser(ownerId, { database });
+// `loaded` ({ owner, org }) skips the lookups when the caller already has them.
+export async function ownerSharePolicy(ownerId, { database = sb, loaded = null } = {}) {
+  const owner = loaded?.owner?.id === ownerId ? loaded.owner : await loadUser(ownerId, { database });
   if (!owner?.org_id) return { externalAllowed: true, outside: () => [] };
-  const org = await loadOrg(owner.org_id, { database });
+  const org = loaded?.org?.id === owner.org_id ? loaded.org : await loadOrg(owner.org_id, { database });
   const externalAllowed = externalSharingAllowed(org);
   return { externalAllowed, outside: (emails) => (externalAllowed ? [] : emails.filter((e) => !isCompanyRecipient(owner.email, e, org?.domains))) };
 }

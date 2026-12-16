@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { shareProof, validShareProof } from '../api/lib/share-proof.js';
+import { shareProof, validShareProof, linkProof, linkProofEmail } from '../api/lib/share-proof.js';
 import { subtitleTexts } from '../api/lib/subtitle-source.js';
 import { createGoogleOAuthState, googleRedirectUri } from '../api/lib/google-oauth-state.js';
 
@@ -12,7 +12,7 @@ Object.assign(process.env, { SUPABASE_URL: 'https://share-db.invalid', SUPABASE_
 const { authorizedShare } = await import('../api/lib/share.js');
 const { createShareOtpHandler } = await import('../api/share-otp.js');
 const handlers = Object.fromEntries(await Promise.all(['shared-report','share-auth','auth/google/callback','report-field','speaker-rename',
-  'report-access','send-share','pretranslate','document','slides','artifacts','dub','recall/media','recall/frame','recall/thumb'].map(async name => [name, (await import(`../api/${name}.js`)).default])));
+  'report-access','send-share','pretranslate','document','slides','artifacts','dub','recall/media','recall/frame','recall/thumb','share-link'].map(async name => [name, (await import(`../api/${name}.js`)).default])));
 after(() => { globalThis.fetch = originalFetch; process.env = previousEnv; });
 const id = '11111111-1111-4111-8111-111111111111', owner = '22222222-2222-4222-8222-222222222222';
 const token = 'a'.repeat(48), email = 'reader@example.invalid', botId = 'fixture-bot';
@@ -23,7 +23,7 @@ const response = () => ({ statusCode: 200, headers: {}, status(code) { this.stat
   end(body) { this.body = body; }, writeHead(code, headers) { this.statusCode = code; this.headers = { ...this.headers, ...headers }; },
   redirect(code, url) { this.statusCode = code; this.headers.location = url; } });
 
-function fixture({ mode = 'inhouse_bot', role = 'Editor', revoked = false, linkAccess = 'restricted', googleEmail = email, emailVerified = true, otpEmail = email, connected = true } = {}) {
+function fixture({ mode = 'inhouse_bot', role = 'Editor', revoked = false, linkAccess = 'restricted', googleEmail = email, emailVerified = true, otpEmail = email, connected = true, ownerEmail = 'owner@example.invalid' } = {}) {
   const row = { id, user_id: owner, bot_id: botId, capture_mode: mode, status: 'done', title: 'Private fixture', link_access: linkAccess,
     share_token: token, shares: [{ token, email, role, revoked }], stage_info: {}, dubs: {},
     reports: { transcript: '[00:05] Alex: Original', summary: 'PRIVATE CONTENT', participants: [], action_items: [] } };
@@ -44,7 +44,10 @@ function fixture({ mode = 'inhouse_bot', role = 'Editor', revoked = false, linkA
       }
       if (table === 'share_otps') return Response.json([{ id: 'otp-fixture', email: otpEmail, code: '123456', expires_at: new Date(Date.now() + 600000).toISOString(), attempts: 0 }]);
       if (table === 'reports') return Response.json([{ ...row.reports, subtitles: { English: ['Saved translation'] } }]);
-      if (table === 'app_users') return Response.json([{ id: owner, email: 'owner@example.invalid', name: 'Fixture Owner' }]);
+      if (table === 'app_users') {
+        const users = [{ id: owner, email: ownerEmail, name: 'Fixture Owner' }];
+        return Response.json(query.has('email') ? users.filter(user => query.get('email') === `eq.${user.email}`) : users);
+      }
       if (table === 'oauth_tokens') return Response.json(connected ? [{ access_token: 'fixture-only', expiry: new Date(Date.now() + 3600000).toISOString() }] : []);
       if (table === 'artifacts') return Response.json([{ payload: { title: 'SAVED PRIVATE DOCUMENT', deck: { slides: [] } }, meta: {}, kind: 'doc' }]);
       throw new Error(`Unexpected synthetic database table: ${table}`);
@@ -84,7 +87,11 @@ test('all platform shares require proof; role, meeting, bot, revocation and expl
     f.row.link_access = 'public';
     assert.equal(await authorizedShare(request({}, cookie()), token), null, 'revoked personal token cannot fall through to public access');
     f.row.shares = [];
-    for (const access of ['restricted', undefined]) { f.row.link_access = access; assert.equal(await authorizedShare(request(), token), null); }
+    for (const access of ['restricted', 'org']) { f.row.link_access = access; assert.equal(await authorizedShare(request(), token), null, `${access} link without a signed-in person`); }
+    // Legacy link (token, no level): public until migrations/20261216_link_access_backfill.sql runs.
+    // TODO(link-access-backfill): expect null here once the fallback is dropped.
+    f.row.link_access = undefined;
+    assert.equal((await authorizedShare(request(), token)).role, 'Viewer');
     f.row.link_access = 'public';
     assert.equal((await authorizedShare(request(), token)).role, 'Viewer');
     assert.equal(await authorizedShare(request(), token, { minRole: 'Editor' }), null);
@@ -172,6 +179,67 @@ test('OTP does not claim email was sent when Google is disconnected; existing SM
   await createShareOtpHandler({ sendGmail: async () => ({ ok: false, error: 'needScope' }), sendSmtp: async () => ({ ok: false }) })(request({ token, action: 'request' }), failed);
   assert.equal(failed.statusCode, 503, 'Failed Google and SMTP delivery never claims the code was sent');
   process.env.GMAIL_NOREPLY_USER = ''; process.env.GMAIL_NOREPLY_PASS = '';
+});
+
+test('meeting link levels: restricted asks to sign in, then opens only for people with access; company and public levels', async () => {
+  const link = 'b'.repeat(48), open = async (proof = '') => { const res = response(); await handlers['shared-report'](request({}, proof, { method: 'GET', url: `/?token=${link}` }), res); return res; };
+  const signedIn = who => `om_l_${link}=${linkProof(link, who)}`;
+  const f = fixture({ role: 'Viewer' }); f.row.share_token = link;
+  let res = await open();
+  assert.equal(res.statusCode, 403);
+  assert.deepEqual(res.body, { needSignIn: true, linkLevel: 'restricted', company: '', account: '' });
+  res = await open(signedIn(email));
+  assert.equal(res.statusCode, 200, 'shared by email: the invited person opens the meeting link after signing in');
+  assert.equal(res.body.role, 'Viewer');
+  assert.equal(res.body.meeting.share_token, undefined);
+  res = await open(signedIn('other@example.invalid'));
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.account, 'o•••@example.invalid');
+  assert.doesNotMatch(JSON.stringify(res.body), /PRIVATE CONTENT/);
+  res = await open(`om_v_${link}=${shareProof(link, email)}`);
+  assert.equal(res.statusCode, 403, 'a per-person proof is not a link sign-in');
+  f.row.link_access = 'org';
+  res = await open(signedIn('other@example.invalid'));
+  assert.equal(res.statusCode, 200, 'same work domain as the owner (no company)');
+  res = await open(signedIn('someone@gmail.com'));
+  assert.deepEqual([res.statusCode, res.body.linkLevel, res.body.company], [403, 'org', 'example.invalid']);
+  f.row.link_access = 'public';
+  assert.equal((await open()).statusCode, 200);
+  f.row.share_token = 'c'.repeat(48);
+  assert.equal((await open()).statusCode, 404, 'unknown link');
+
+  // Google sign-in on a meeting link remembers who signed in (any verified email); unverified: back to the gate.
+  for (const verified of [true, false]) {
+    const g = fixture({ googleEmail: 'Other@Example.invalid', emailVerified: verified }); g.row.share_token = link;
+    const cb = response(), oauthState = createGoogleOAuthState({ mode: 'share', shareToken: link });
+    await handlers['auth/google/callback'](request({}, '', { method: 'GET', headers: { host: new URL(googleRedirectUri()).host, cookie: oauthState.cookie.split(';')[0] }, url: `/?state=${oauthState.state}&code=fixture` }), cb);
+    const value = [cb.headers['set-cookie']].flat().filter(Boolean).find(c => c.startsWith(`om_l_${link}=`))?.match(/^om_l_[^=]+=([^;]+)/)?.[1];
+    assert.equal(linkProofEmail(value, link), verified ? 'other@example.invalid' : null);
+    assert.match(cb.headers.Location || cb.headers.location, verified ? new RegExp(`\\?share=${link}$`) : /gate=1/);
+    assert.equal(g.writes.length, 0);
+  }
+});
+
+test('share-link stores the three levels, refuses unknown ones and the company level without a company, new links start restricted', async () => {
+  const set = async (body, opts) => { const f = fixture(opts), res = response(); if (body.fresh) f.row.share_token = null; await handlers['share-link'](request({ meetingId: id, ...body }, 'om_session=owner'), res); return { res, f }; };
+  for (const level of ['restricted', 'org', 'public']) {
+    const { res, f } = await set({ setAccess: level });
+    assert.deepEqual([res.statusCode, res.body.access], [200, level]);
+    assert.deepEqual(f.writes.map(w => w.body), [{ link_access: level }]);
+  }
+  let { res, f } = await set({ setAccess: 'everyone' });
+  assert.deepEqual([res.statusCode, res.body.error, f.writes.length], [400, 'invalid_link_access', 0]);
+  ({ res, f } = await set({ setAccess: 'org' }, { ownerEmail: 'owner@gmail.com' }));
+  assert.deepEqual([res.statusCode, res.body.error, f.writes.length], [400, 'no_company_domain', 0]);
+  ({ res, f } = await set({ fresh: true }, { linkAccess: null }));
+  assert.equal(res.statusCode, 200);
+  assert.equal(f.writes[0].body.link_access, 'restricted', 'never the legacy null = public');
+  assert.match(f.writes[0].body.share_token, /^[A-Za-z0-9_-]{24,128}$/);
+  ({ res, f } = await set({ fresh: true }, { linkAccess: 'org' }));
+  assert.equal(f.writes[0].body.link_access, undefined, 'a level the owner already picked stays');
+  const unauth = response(); fixture();
+  await handlers['share-link'](request({ meetingId: id, setAccess: 'public' }), unauth);
+  assert.equal(unauth.statusCode, 401);
 });
 
 test('an Editor may add only new Viewers through send-share, never create another Editor', async () => {

@@ -4,13 +4,15 @@
 import { sb } from "../../lib/supa.js";
 import { randomToken } from "../../lib/session.js";
 import { resolveShareToken } from "../../lib/share.js";
-import { shareProofCookie } from "../../lib/share-proof.js";
+import { shareProofCookie, linkProofCookie } from "../../lib/share-proof.js";
 import { consumeGoogleOAuthState, clearGoogleOAuthCookie, googleRedirectUri } from '../../lib/google-oauth-state.js';
 import { accessForEmail } from "../../lib/access.js";
 
 // Share mode: verify the visitor's Google identity against the per-person share entry and set
 // the same om_v_<token> cookie the OTP flow sets. NO app session, NO allowlist - an invited
 // external Google user gets access to exactly ONE report, nothing else.
+// A meeting link (meetings.share_token, restricted or company level) instead remembers WHO signed in
+// (om_l_<token>, any verified Google email); shared-report.js then decides with the link level.
 async function handleShare(req, res, shareTok, code, oauthError) {
   const back = (extra) => { res.writeHead(302, { Location: "/?share=" + encodeURIComponent(shareTok) + (extra || "") }); res.end(); };
   try {
@@ -31,6 +33,13 @@ async function handleShare(req, res, shareTok, code, oauthError) {
     const ui = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: `Bearer ${tok.access_token}` } }).then((r) => r.json());
     const email = String(ui.email || "").toLowerCase();
     const r = await resolveShareToken(shareTok);
+    if (!r && ui.email_verified === true && email) {
+      const link = await sb(`meetings?share_token=eq.${encodeURIComponent(shareTok)}&select=id&limit=1`).catch(() => []);
+      if (link?.length) {
+        res.setHeader("Set-Cookie", [clearGoogleOAuthCookie(), linkProofCookie(shareTok, email)]);
+        return back("");
+      }
+    }
     if (!r || !r.email) return back("&gate=1");
     if (ui.email_verified !== true || !email || email !== String(r.email).toLowerCase()) return back("&gate=1&wrong=" + encodeURIComponent(email || "?"));
 

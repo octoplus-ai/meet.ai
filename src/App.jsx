@@ -299,6 +299,16 @@ const EXTRA = {
     extConfirmLink: "Anyone with the link, inside or outside your organization, will see the full report.",
     extConfirmCta: "Yes, share outside", extBlocked: "Your company does not allow sharing outside the organization: {emails}",
     externalTag: "External", companyFoldersNote: "Your company defines these folders.", orgFolderEmpty: "No meetings in this folder yet.",
+    linkAccessTitle: "Link access", linkRestricted: "Restricted", linkRestrictedDesc: "Only people with access can open the link",
+    linkOrg: "Anyone at {company} with the link", linkOrgDesc: "They sign in with their {company} Google account", linkYourCompany: "your company",
+    linkPublic: "Anyone with the link", linkPublicDesc: "No sign-in, inside or outside your organization",
+    linkNowRestricted: "Link restricted: only people with access can open it", linkNowOrg: "Anyone at {company} can open the link", linkSaveFailed: "Couldn't change the link access",
+    linkCopiedRestricted: "Link copied. Only people with access can open it", linkCopiedOrg: "Link copied. People at {company} can open it after signing in",
+    linkCopiedPublic: "Link copied. Anyone with it can view the report", linkCopyFailed: "Couldn't copy the link",
+    linkSignInRestricted: "This report is restricted. Sign in with Google to check that you have access",
+    linkSignInOrg: "Only people at {company} can open this report. Sign in with your {company} Google account",
+    linkNoAccess: "{account} does not have access to this report. Ask the owner to share it with you, or switch accounts.",
+    linkNotInOrg: "{account} is not part of {company}. Switch to your {company} account.",
   },
   es: {
     audioTranslation: "Traducción de audio", translatingAudio: "Traduciendo el audio a", dubKeepsVoices: "Voces con IA, mantiene cada orador", original: "Original",
@@ -495,6 +505,16 @@ const EXTRA = {
     extConfirmLink: "Cualquier persona con el link, dentro o fuera de tu organización, va a ver el reporte completo.",
     extConfirmCta: "Sí, compartir afuera", extBlocked: "Tu empresa no permite compartir fuera de la organización: {emails}",
     externalTag: "Externo", companyFoldersNote: "Estas carpetas las define tu empresa.", orgFolderEmpty: "Todavía no hay reuniones en esta carpeta.",
+    linkAccessTitle: "Acceso al link", linkRestricted: "Restringido", linkRestrictedDesc: "Solo las personas con acceso pueden abrir el link",
+    linkOrg: "Cualquiera de {company} con el link", linkOrgDesc: "Inician sesión con su cuenta de Google de {company}", linkYourCompany: "tu empresa",
+    linkPublic: "Cualquiera con el link", linkPublicDesc: "Sin iniciar sesión, dentro o fuera de tu organización",
+    linkNowRestricted: "Link restringido: solo lo abren las personas con acceso", linkNowOrg: "Cualquiera de {company} puede abrir el link", linkSaveFailed: "No se pudo cambiar el acceso al link",
+    linkCopiedRestricted: "Link copiado. Solo lo abren las personas con acceso", linkCopiedOrg: "Link copiado. Lo abren las personas de {company} después de iniciar sesión",
+    linkCopiedPublic: "Link copiado. Cualquiera que lo tenga puede ver el reporte", linkCopyFailed: "No se pudo copiar el link",
+    linkSignInRestricted: "Este reporte es restringido. Iniciá sesión con Google para comprobar que tenés acceso",
+    linkSignInOrg: "Solo las personas de {company} pueden abrir este reporte. Iniciá sesión con tu cuenta de Google de {company}",
+    linkNoAccess: "{account} no tiene acceso a este reporte. Pedile al dueño que te lo comparta o cambiá de cuenta.",
+    linkNotInOrg: "{account} no es parte de {company}. Cambiá a tu cuenta de {company}.",
   },
 };
 // Merge order: base table, machine-generated languages (i18n-extra.js), then the
@@ -978,6 +998,8 @@ export function adaptReal(m) {
     savedRecording: savedRecordingUrl(m.recording_url),
     // Owner's Link Access choice; legacy rows with a minted token default to public (their
     // links were already out in the wild), token-less rows default to restricted.
+    // Same reading as the server (api/lib/link-access.js linkLevel): a legacy link (token, no level) is public.
+    // TODO(link-access-backfill): drop the null fallback once migrations/20261216_link_access_backfill.sql ran.
     linkAccess: m.link_access || (m.share_token ? "public" : "restricted"),
     cover_url: m.cover_url || null,
     // Known emails for this meeting (calendar attendees + people it was shared with) - for
@@ -1243,13 +1265,18 @@ const BUCKET_TKEY = { TODAY: "today", "THIS WEEK": "thisWeek", "THIS MONTH": "th
 // domain in GCP "Authorized JavaScript origins" and broke with origin_mismatch on the branded
 // domain; the redirect flow reuses the already-registered redirect_uri, so it works for any
 // external Google user with zero console changes. Email-code stays as the fallback.
-function ShareSignInGate({ token, emailHint, wrongAccount, onVerified }) {
+// link: the meeting link at the restricted / company level ({ level, company, account }): Google sign-in only, no
+// email code (that is for per-person invitations); account = who signed in and was refused.
+function ShareSignInGate({ token, emailHint, wrongAccount, link, onVerified }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [hint, setHint] = useState(emailHint || "");
   const [mode, setMode] = useState("google"); // "google" | "code"
-  const denied = wrongAccount ? { account: wrongAccount, invited: emailHint || tr("shareInvitedEmail") } : null;
+  const orgLink = link?.level === "org" && link.company;
+  const deniedText = link
+    ? (link.account ? tf(orgLink ? "linkNotInOrg" : "linkNoAccess", { account: link.account, company: link.company }) : "")
+    : (wrongAccount ? tf("shareWrongAccount", { account: wrongAccount, invited: emailHint || tr("shareInvitedEmail") }) : "");
   const googleSignIn = () => {
     setBusy(true);
     window.location.href = "/api/auth/google/start?share=" + encodeURIComponent(token);
@@ -1264,16 +1291,18 @@ function ShareSignInGate({ token, emailHint, wrongAccount, onVerified }) {
       <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xl">
         <OctoLogo size={40} />
         <h2 className="mt-3 text-lg font-bold text-slate-900">{tr("signInToViewReport")}</h2>
-        <p className="mt-1 text-[13px] text-slate-500">{tr("reportRestrictedContinue")}{hint ? <> (<b className="text-slate-700">{hint}</b>)</> : ""}.</p>
-        {denied && <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-left text-[12px] text-amber-700">{tf("shareWrongAccount", denied)}</div>}
+        <p className="mt-1 text-[13px] text-slate-500">{link ? (orgLink ? tf("linkSignInOrg", { company: link.company }) : tr("linkSignInRestricted")) : <>{tr("reportRestrictedContinue")}{hint ? <> (<b className="text-slate-700">{hint}</b>)</> : ""}</>}.</p>
+        {deniedText && <div className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-left text-[12px] text-amber-700">{deniedText}</div>}
         {mode === "google" ? (
           <>
             <button onClick={googleSignIn} disabled={busy} className="mt-4 inline-flex w-full items-center justify-center gap-2.5 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-60">
               <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
               {busy ? tr("redirecting") : tr("continueWithGoogle")}
             </button>
+            {!link && <>
             <div className="my-4 flex items-center gap-3 text-[11px] text-slate-300"><span className="h-px flex-1 bg-slate-200" />{tr("or")}<span className="h-px flex-1 bg-slate-200" /></div>
             <button onClick={() => { setMode("code"); setMsg(""); request(); }} disabled={busy} className="text-[13px] font-medium text-violet-600 hover:text-violet-700">{tr("emailMeCodeInstead")}</button>
+            </>}
           </>
         ) : (
           <>
@@ -1408,7 +1437,8 @@ export function SharedReportView({ token, lang, setLang }) {
         }
         if (r.status === 403) {
           const d = await r.json().catch(() => ({}));
-          if (d.needOtp) {
+          // needOtp: a per-person invitation. needSignIn: the meeting link at the restricted / company level.
+          if (d.needOtp || d.needSignIn) {
             // ZERO-CLICK path: silently try Google sign-in (prompt=none) ONCE - if the invited
             // account is already signed into this browser, the report opens directly. Failed or
             // wrong-account attempts bounce back with ?gate=1 and land on the gate below.
@@ -1416,12 +1446,13 @@ export function SharedReportView({ token, lang, setLang }) {
             const bounced = sp.get("gate") === "1" || sp.get("wrong");
             let tried = false;
             try { tried = sessionStorage.getItem("om_share_auto") === token; } catch (e) {}
-            if (!bounced && !tried) {
+            // A signed-in account that was refused (d.account) gets the gate to switch accounts, not another silent try.
+            if (!bounced && !tried && !d.account) {
               try { sessionStorage.setItem("om_share_auto", token); } catch (e) {}
               window.location.href = "/api/auth/google/start?share=" + encodeURIComponent(token) + "&auto=1";
               return;
             }
-            setOtp({ emailHint: d.emailHint || "", wrong: sp.get("wrong") || "" });
+            setOtp({ emailHint: d.emailHint || "", wrong: sp.get("wrong") || "", link: d.needSignIn ? { level: d.linkLevel || "restricted", company: d.company || "", account: d.account || "" } : null });
             return;
           }
         }
@@ -1456,7 +1487,7 @@ export function SharedReportView({ token, lang, setLang }) {
   const languageSelector = <LanguageSelector lang={lang} onChange={chooseLanguage} />;
   const accessLanguage = <div className="fixed end-4 top-4 z-50">{languageSelector}</div>;
 
-  if (otp) return <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"}>{accessLanguage}<ShareSignInGate token={token} emailHint={otp.emailHint} wrongAccount={otp.wrong} onVerified={() => { setMeeting(null); loadReport(); }} /></div>;
+  if (otp) return <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"}>{accessLanguage}<ShareSignInGate token={token} emailHint={otp.emailHint} wrongAccount={otp.wrong} link={otp.link} onVerified={() => { setMeeting(null); loadReport(); }} /></div>;
   if (err) return (
     <div lang={lang} dir={isRTL(lang) ? "rtl" : "ltr"} className="rai-body flex h-screen flex-col items-center justify-center gap-3 bg-[#F4F5FA] p-4 pt-20 text-center text-slate-500">
       {accessLanguage}
@@ -1784,7 +1815,8 @@ async function orgAdminCall(body) {
 }
 const oaDay = (iso) => (iso ? new Date(iso).toLocaleDateString(LOC(), { day: "2-digit", month: "short", year: "numeric" }) : "");
 const emailDomainOf = (e) => String(e || "").trim().toLowerCase().split("@")[1] || "";
-const PUBLIC_MAIL_RE = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|pm|gmx|zoho|yandex|mail|fastmail|hey|qq|163|126)\./i;
+// Same list as the server (api/lib/recap-prefs.js, api/lib/link-access.js).
+const PUBLIC_MAIL_RE = /^(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|rocketmail|icloud|me|mac|aol|proton|protonmail|pm|gmx|zoho|yandex|mail|fastmail|tutanota|hey|qq|163|126)\./i;
 // Domains that count as "my organization" for share friction: the company's domains, else my own work domain.
 function myCompanyDomains(user) {
   if (user?.org?.domains?.length) return user.org.domains.map((d) => String(d).toLowerCase());
@@ -7289,18 +7321,23 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
   // Opened via the list "⋯ → Share": jump straight into the share modal.
   useEffect(() => { if (initialShare) setShareOpen(true); }, [initialShare, meeting.id]);
   // Load the persisted per-person access list when the share modal opens.
-  useEffect(() => { if (shareOpen && canManage) { fetch("/api/report-access?meetingId=" + encodeURIComponent(meeting.id) + (shared ? "&shareToken=" + encodeURIComponent(shareTok || "") : "")).then((r) => (r.ok ? r.json() : { shares: [] })).then((d) => setAccess(d.shares || [])).catch(() => {}); } }, [shareOpen, canManage, shared, meeting.id]);
+  useEffect(() => { if (shareOpen && canManage) { fetch("/api/report-access?meetingId=" + encodeURIComponent(meeting.id) + (shared ? "&shareToken=" + encodeURIComponent(shareTok || "") : "")).then((r) => (r.ok ? r.json() : { shares: [] })).then((d) => { setAccess(d.shares || []); if (["restricted", "org", "public"].includes(d.linkAccess)) setLinkAccess(d.linkAccess); }).catch(() => {}); } }, [shareOpen, canManage, shared, meeting.id]);
   const setAccessRole = (email, role) => { setAccess((a) => a.map((s) => (s.email === email ? { ...s, role } : s))); fetch("/api/report-access", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: meeting.id, email, role, shareToken: shared ? shareTok : undefined }) }).catch(() => {}); };
   const removeAccess = (email) => { setAccess((a) => a.filter((s) => s.email !== email)); fetch("/api/report-access", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: meeting.id, email, remove: true, shareToken: shared ? shareTok : undefined }) }).catch(() => {}); };
   const [addPeople, setAddPeople] = useState([]); // people invited via the Share modal
   const [shareQuery, setShareQuery] = useState("");
-  const [linkAccess, setLinkAccess] = useState(meeting.linkAccess || "restricted"); // "restricted" | "public"
+  const [linkAccess, setLinkAccess] = useState(meeting.linkAccess || "restricted"); // "restricted" | "org" | "public"
   const changeLinkAccess = (k) => {
+    const before = linkAccess;
     setLinkAccess(k);
-    // Persist: shared-report enforces this server-side (restricted = the public link 403s).
+    // Persist: shared-report enforces the level server-side on every open of the link. Refused: back to before.
+    const undo = (key) => { setLinkAccess(before); toast(tr(key)); };
     fetch("/api/share-link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: meeting.id, setAccess: k }) })
-      .then((r) => { if (r.ok) toast(k === "public" ? tr("anyoneWithLink") : tr("publicLinkDisabled")); })
-      .catch(() => {});
+      .then((r) => {
+        if (!r.ok) return undo(r.status === 403 ? "shareExtOff" : "linkSaveFailed");
+        toast(k === "public" ? tr("anyoneWithLink") : k === "org" ? tf("linkNowOrg", { company: linkCompanyLabel }) : tr("linkNowRestricted"));
+      })
+      .catch(() => undo("linkSaveFailed"));
   };
   const [accessOpen, setAccessOpen] = useState(false);
   const [shareStep, setShareStep] = useState(1);
@@ -7368,6 +7405,15 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
   const companyDomains = myCompanyDomains(user);
   const isOutside = (e) => companyDomains.length > 0 && !companyDomains.includes(emailDomainOf(e));
   const externalOff = !!(user?.org && user.org.externalSharing === false);
+  // Link levels, Google Docs style. "Anyone at <company>": the company's name, else my own work domain; not offered
+  // without one (the server refuses it too: share-link no_company_domain). Public last, with a confirmation.
+  const linkCompanyLabel = user?.org?.name || companyDomains[0] || (linkAccess === "org" ? tr("linkYourCompany") : "");
+  const linkOptions = [
+    { k: "restricted", t: tr("linkRestricted"), d: tr("linkRestrictedDesc"), ic: <Lock size={15} className="text-slate-500" /> },
+    ...(linkCompanyLabel ? [{ k: "org", t: tf("linkOrg", { company: linkCompanyLabel }), d: tf("linkOrgDesc", { company: linkCompanyLabel }), ic: <Building2 size={15} className="text-violet-600" /> }] : []),
+    { k: "public", t: tr("linkPublic"), d: tr("linkPublicDesc"), ic: <Globe size={15} className="text-emerald-600" /> },
+  ];
+  const linkCurrent = linkOptions.find((o) => o.k === linkAccess) || linkOptions[0];
   const [extConfirm, setExtConfirm] = useState(null); // { kind: "people", emails } | { kind: "link" }
   const shareCandidates = [...new Set([...(meeting.contacts || []).map((c) => c.email), ...COMPANY])].filter((n) => n && !addPeople.includes(n) && !(externalOff && isOutside(n)))
     .sort((a, b) => Number(isOutside(a)) - Number(isOutside(b)));
@@ -7554,8 +7600,8 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
     try { const r = await fetch("/api/share-link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: meeting.id }) }); const d = await r.json(); if (r.ok && d.url) url = d.url; } catch (e) {}
     try {
       await navigator.clipboard.writeText(url);
-      toast(linkAccess === "public" ? "Public report link copied" : "Link copied - works when Link Access is set to Anyone");
-    } catch (e) { toast("Couldn't copy the link"); }
+      toast(linkAccess === "public" ? tr("linkCopiedPublic") : linkAccess === "org" ? tf("linkCopiedOrg", { company: linkCompanyLabel }) : tr("linkCopiedRestricted"));
+    } catch (e) { toast(tr("linkCopyFailed")); }
   };
 
   return (
@@ -7699,16 +7745,16 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                     );
                   })()}
                 </div>
-                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Link Access</div>
+                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{tr("linkAccessTitle")}</div>
                 <div className="relative">
                   <button onClick={() => setAccessOpen((o) => !o)} className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left hover:bg-slate-50">
-                    {linkAccess === "restricted" ? <Lock size={15} className="text-slate-500" /> : <Globe size={15} className="text-emerald-600" />}
-                    <div className="flex-1"><div className="text-[13px] font-medium text-slate-700">{linkAccess === "restricted" ? "Restricted access" : "Anyone with the link"}</div><div className="text-[11px] text-slate-400">{linkAccess === "restricted" ? "Only people with access can view via link" : "Public to anyone with the link"}</div></div>
+                    {linkCurrent.ic}
+                    <div className="flex-1"><div className="text-[13px] font-medium text-slate-700">{linkCurrent.t}</div><div className="text-[11px] text-slate-400">{linkCurrent.d}</div></div>
                     <ChevronDown size={15} className="text-slate-400" />
                   </button>
                   {accessOpen && (
                     <div className="absolute z-10 mt-1 w-full rounded-lg border border-slate-200 bg-white py-1 shadow-xl">
-                      {[{ k: "restricted", t: "Restricted access", d: "Only people with access", ic: <Lock size={15} className="text-slate-500" /> }, { k: "public", t: "Anyone with the link", d: "Public to anyone with the link", ic: <Globe size={15} className="text-emerald-600" /> }].map((o) => (
+                      {linkOptions.map((o) => (
                         <button key={o.k} onClick={() => { requestLinkAccess(o.k); setAccessOpen(false); }} disabled={o.k === "public" && externalOff} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">
                           {o.ic}<div className="flex-1"><div className="text-[13px] font-medium text-slate-700">{o.t}</div><div className="text-[11px] text-slate-400">{o.k === "public" && externalOff ? tr("shareExtOff") : o.d}</div></div>{linkAccess === o.k && <Check size={15} className="text-violet-600" />}
                         </button>

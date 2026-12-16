@@ -6,25 +6,26 @@ import { parseCookies } from "./lib/session.js";
 import { randomToken } from "./lib/session.js";
 import { authorizedShare } from "./lib/share.js";
 import { ownerSharePolicy } from "./lib/org-access.js";
+import { linkLevel } from "./lib/link-access.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 // Public projection: NEVER leak a share entry's secret token/magic to a non-owner - otherwise a
 // collaborator could steal every other invitee's private link and impersonate them.
 const pub = (s) => ({ email: s.email, name: s.name || "", role: s.role || "Viewer", picture: s.picture || "" });
 
-// Returns { shares, ownerId, isOwner } if the caller may manage access for this meeting, else null.
+// Returns { shares, ownerId, isOwner, linkAccess } if the caller may manage access for this meeting, else null.
 async function authorize(req, meetingId, shareToken) {
   const t = parseCookies(req).om_session;
   if (t) {
     const s = await sb(`sessions?token=eq.${encodeURIComponent(t)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=user_id`);
     if (s.length) {
-      const m = await sb(`meetings?id=eq.${encodeURIComponent(meetingId)}&user_id=eq.${s[0].user_id}&select=id,shares,user_id`);
-      if (m.length) return { shares: arr(m[0].shares), ownerId: m[0].user_id, isOwner: true };
+      const m = await sb(`meetings?id=eq.${encodeURIComponent(meetingId)}&user_id=eq.${s[0].user_id}&select=id,shares,user_id,share_token,link_access`);
+      if (m.length) return { shares: arr(m[0].shares), ownerId: m[0].user_id, isOwner: true, linkAccess: linkLevel(m[0]) };
     }
   }
   if (shareToken) {
     const r = await authorizedShare(req, shareToken, { meetingId, minRole: 'Editor' });
-    if (r && r.role === "Editor" && r.meeting.id === meetingId) return { shares: arr(r.meeting.shares), ownerId: r.meeting.user_id, isOwner: false };
+    if (r && r.role === "Editor" && r.meeting.id === meetingId) return { shares: arr(r.meeting.shares), ownerId: r.meeting.user_id, isOwner: false, linkAccess: linkLevel(r.meeting) };
   }
   return null;
 }
@@ -37,7 +38,8 @@ export default async function handler(req, res) {
       const meetingId = url.searchParams.get("meetingId");
       const a = await authorize(req, meetingId, url.searchParams.get("shareToken"));
       if (!a) return res.status(401).json({ error: "not authorized" });
-      return res.status(200).json({ shares: a.isOwner ? a.shares : a.shares.map(pub) });
+      // linkAccess: the meeting link's level, so the share dialog shows what the server enforces.
+      return res.status(200).json({ shares: a.isOwner ? a.shares : a.shares.map(pub), linkAccess: a.linkAccess });
     }
     if (req.method === "POST") {
       const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});

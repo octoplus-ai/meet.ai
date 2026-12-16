@@ -33,3 +33,30 @@ export function validShareProof(value, token, email, { env = process.env, now = 
 export function shareProofCookie(token, email, options) {
   return `om_v_${token}=${shareProof(token, email, options)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${TTL}`;
 }
+
+// The meeting link (meetings.share_token) set to "restricted" or "org" opens only for a known person. After
+// Google sign-in this signed, expiring proof carries WHO signed in (any verified email); api/lib/share.js then
+// decides with the meeting's link level. Its own context string: a link proof is never a per-person proof.
+function linkSignature(token, email, expiry, env) {
+  return createHmac('sha256', signingKey(env)).update(`octomeet-link-v1\0${token}\0${emailOf(email)}\0${expiry}`).digest();
+}
+export function linkProof(token, email, { env = process.env, now = Date.now() } = {}) {
+  if (!TOKEN.test(token || '') || !emailOf(email) || emailOf(email).length > 254) throw new Error('invalid_share_identity');
+  const expiry = Math.floor(now / 1000) + TTL;
+  return `l1.${expiry}.${Buffer.from(emailOf(email)).toString('base64url')}.${linkSignature(token, email, expiry, env).toString('base64url')}`;
+}
+// The verified email inside a valid link proof for this token, else null.
+export function linkProofEmail(value, token, { env = process.env, now = Date.now() } = {}) {
+  if (!TOKEN.test(token || '') || typeof value !== 'string' || !/^l1\.\d{10}\.[A-Za-z0-9_-]{4,400}\.[A-Za-z0-9_-]{43}$/.test(value)) return null;
+  const [, expiry, who, mac] = value.split('.');
+  if (Number(expiry) <= now / 1000 || Number(expiry) > now / 1000 + TTL + 1) return null;
+  try {
+    const email = emailOf(Buffer.from(who, 'base64url').toString('utf8'));
+    if (!/^[^@\s]+@[^@\s]+$/.test(email)) return null;
+    const expected = linkSignature(token, email, expiry, env), actual = Buffer.from(mac, 'base64url');
+    return expected.length === actual.length && timingSafeEqual(expected, actual) ? email : null;
+  } catch { return null; }
+}
+export function linkProofCookie(token, email, options) {
+  return `om_l_${token}=${linkProof(token, email, options)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${TTL}`;
+}

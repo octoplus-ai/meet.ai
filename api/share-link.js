@@ -1,11 +1,11 @@
-// Mint/return the public share URL for a meeting (used by "Copy link" + the share email),
-// and persist the owner's Link Access choice (public / restricted). The token always exists
-// once copied; shared-report.js enforces link_access, so a restricted link simply 403s until
-// the owner flips it public - same URL, Google Docs semantics.
+// Mint/return the meeting link (used by "Copy link" + the share email), and persist the owner's Link Access level
+// (restricted / org / public, api/lib/link-access.js). The token always exists once copied; shared-report.js
+// enforces the level on every open, so changing it changes who the same URL opens for - Google Docs semantics.
 import { sb } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
 import { ensureShareToken } from "./lib/share.js";
-import { ownerSharePolicy } from "./lib/org-access.js";
+import { ownerSharePolicy, loadUser, loadOrg } from "./lib/org-access.js";
+import { LINK_LEVELS, linkCompany } from "./lib/link-access.js";
 
 const APP = (process.env.APP_URL || "https://meet.octoplusteam.com").replace(/\/+$/, "") + "/";
 
@@ -18,13 +18,20 @@ export default async function handler(req, res) {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     if (!body.meetingId) return res.status(400).json({ error: "no meetingId" });
 
+    const level = body.setAccess;
+    if (level != null && !LINK_LEVELS.includes(level)) return res.status(400).json({ error: "invalid_link_access" });
     // "Anyone with the link" is sharing outside the company: off when the company turned that off.
-    if (body.setAccess === "public" && !(await ownerSharePolicy(s[0].user_id)).externalAllowed) return res.status(403).json({ error: "external_sharing_disabled" });
-    if (body.setAccess === "public" || body.setAccess === "restricted") {
+    if (level === "public" && !(await ownerSharePolicy(s[0].user_id)).externalAllowed) return res.status(403).json({ error: "external_sharing_disabled" });
+    // "Anyone at <company>" needs a company: the owner's, else their own work email domain (never a public mail one).
+    if (level === "org") {
+      const owner = await loadUser(s[0].user_id);
+      if (!linkCompany(owner, owner?.org_id ? await loadOrg(owner.org_id) : null)) return res.status(400).json({ error: "no_company_domain" });
+    }
+    if (level) {
       await sb(`meetings?id=eq.${encodeURIComponent(body.meetingId)}&user_id=eq.${s[0].user_id}`, {
-        method: "PATCH", body: { link_access: body.setAccess },
+        method: "PATCH", body: { link_access: level },
       });
-      if (!body.copy) return res.status(200).json({ ok: true, access: body.setAccess });
+      if (!body.copy) return res.status(200).json({ ok: true, access: level });
     }
 
     const tok = await ensureShareToken(body.meetingId, s[0].user_id);
