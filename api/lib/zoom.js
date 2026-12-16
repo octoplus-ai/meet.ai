@@ -4,7 +4,13 @@ import { sb } from './supa.js';
 import { appOrigin, zoomAppOrigins, zoomRedirectUri, tokenKey, encryptZoomSecret, decryptZoomSecret, randomSecret, sha256, zoomError } from './zoom-security.js';
 export { zoomStateCookie } from './zoom-security.js';
 
-export const ZOOM_SCOPES = ['user:read:user', 'meeting:read:meeting_audio', 'meeting:read:meeting_video', 'meeting:read:meeting_screenshare', 'meeting:update:participant_rtms_app_status'];
+// Required on connect AND on every refresh: what the official Meeting SDK bot needs (identity + the OBF token).
+// The RTMS scopes are optional: a grant with or without them keeps working, and RTMS only reports "not ready"
+// without them (the RTMS scopes are being removed from the Zoom app).
+export const ZOOM_SCOPES = ['user:read:user', 'user:read:token'];
+export const ZOOM_RTMS_SCOPES = ['meeting:read:meeting_audio', 'meeting:read:meeting_video', 'meeting:read:meeting_screenshare', 'meeting:update:participant_rtms_app_status'];
+const IDENTITY_SCOPE = 'user:read:user';
+export const hasRtmsScopes = (scopes) => Array.isArray(scopes) && ZOOM_RTMS_SCOPES.every(scope => scopes.includes(scope));
 const enc = encodeURIComponent;
 export function zoomConfigured(env = process.env) {
   try {
@@ -76,8 +82,10 @@ export async function getZoomConnection(userId) {
 export async function getRtmsConnectionState(userId) {
   const configured = zoomConfigured();
   const row = (await sb(`zoom_connections?user_id=eq.${enc(userId)}&select=id,user_id,zoom_user_id,account_id,selected,scopes,needs_reconnect,revoked_at&limit=1`))?.[0];
-  const connected = configured && !!row && !row.revoked_at && !row.needs_reconnect && ZOOM_SCOPES.every(scope => row.scopes?.includes(scope));
-  return { configured, connected, selected: row?.selected === true, ready: connected && row.selected === true && rtmsConfigured(), connectionId: row?.id || null, zoomUserId: row?.zoom_user_id || null, accountId: row?.account_id || null };
+  // connected = a linked Zoom account (identity); RTMS additionally needs its own scopes, else it is "not ready".
+  const connected = configured && !!row && !row.revoked_at && !row.needs_reconnect && !!row.scopes?.includes(IDENTITY_SCOPE);
+  const rtmsScopes = connected && hasRtmsScopes(row.scopes);
+  return { configured, connected, rtmsScopes, selected: row?.selected === true, ready: rtmsScopes && row.selected === true && rtmsConfigured(), connectionId: row?.id || null, zoomUserId: row?.zoom_user_id || null, accountId: row?.account_id || null };
 }
 export async function getZoomAccessToken(userId) {
   const row = (await sb(`zoom_connections?user_id=eq.${enc(userId)}&revoked_at=is.null&select=*&limit=1`))?.[0];
@@ -95,7 +103,7 @@ export async function getZoomAccessToken(userId) {
     if (!updated?.length) throw zoomError('zoom_reconnect_required', 409);
     return fresh.accessToken;
   } catch (error) {
-    await sb(`zoom_connections?id=eq.${enc(row.id)}&refresh_lease=eq.${enc(lease)}&revoked_at=is.null`, { method: 'PATCH', body: { refresh_lease: null, refresh_lease_until: null, ...(error.code === 'zoom_reconnect_required' ? { needs_reconnect: true } : {}) } }).catch(() => {});
+    await sb(`zoom_connections?id=eq.${enc(row.id)}&refresh_lease=eq.${enc(lease)}&revoked_at=is.null`, { method: 'PATCH', body: { refresh_lease: null, refresh_lease_until: null, ...(['zoom_reconnect_required', 'zoom_missing_scopes'].includes(error.code) ? { needs_reconnect: true } : {}) } }).catch(() => {});
     throw error;
   }
 }

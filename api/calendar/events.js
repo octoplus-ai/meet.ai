@@ -76,6 +76,7 @@ export default async function handler(req, res) {
         if (!reason) {
           if (platform === 'zoom' && !zoomRoute) zoomRoute = await resolveZoomCaptureRoute(userId, platform);
           if (platform === 'zoom' && zoomRoute?.mode === 'rtms') { captureMode = 'zoom_rtms'; if (!zoomRoute.ready) reason = zoomRoute.error; }
+          else if (platform === 'zoom' && zoomRoute?.mode === 'unavailable') reason = zoomRoute.error; // no SDK-ready Zoom connection
           else if (!process.env.BOT_ORCHESTRATOR_URL) reason = 'bot_backend_unavailable';
         }
       }

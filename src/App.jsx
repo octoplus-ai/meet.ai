@@ -22,7 +22,7 @@ import { parseMeetingUrl, platformLabel } from "../shared/meeting-platform.js";
 import { captureFailureMessage, delayedProcessingCount, failedCaptures, savedRecordingUrl } from "./media/meeting-activity.js";
 import { captureDisplayStatus, captureDispatchMessage, dispatchAccepted, meetingCaptureMode, recordingPlaybackUrl, zoomAuthorizationLabel, zoomAuthorizationSummary, zoomCaptureErrorMessage } from "./media/meeting-capture.js";
 import ZoomConnection from "./integrations/ZoomConnection.jsx";
-import { zoomReturn } from "./integrations/zoom-connection.js";
+import { zoomReturn, ZOOM_CONNECT_URL } from "./integrations/zoom-connection.js";
 import { deletionMessage, pendingDeletionItems, requestDeletion } from "./media/deletion.js";
 import PendingDeletions from "./media/PendingDeletions.jsx";
 import {
@@ -293,6 +293,11 @@ const EXTRA = {
     recordedByBrowser: "Recorded from your browser",
     recordedByBrowserOther: "Recorded from the browser",
     recordedByNotetaker: "Recorded by the notetaker",
+    zoomNotConnected: "Connect your Zoom in Settings to record Zoom meetings.",
+    zoomReconnectNeeded: "Reconnect your Zoom in Settings to record Zoom meetings.",
+    zoomSdkUnavailable: "Recording Zoom meetings is not available right now.",
+    zoomSkippedBanner: "{n} Zoom meetings won't be recorded until you connect your Zoom.",
+    connectZoom: "Connect Zoom",
     oaReadOnly: "Read only - meeting of {name}", oaMeetingUnavailable: "This meeting is not available.", oaBack: "Back",
     oaAdminsSee: "The admins of {org} can see your meetings. When the company uses its own folders, the teams of each folder can also see the meetings filed there.",
     oaErrOutside: "That email is not from the company domain", oaErrOtherCompany: "That person belongs to another company",
@@ -513,6 +518,11 @@ const EXTRA = {
     recordedByBrowser: "Grabado desde tu navegador",
     recordedByBrowserOther: "Grabado desde el navegador",
     recordedByNotetaker: "Grabado por el notetaker",
+    zoomNotConnected: "Conectá tu Zoom en Configuración para grabar reuniones de Zoom.",
+    zoomReconnectNeeded: "Volvé a conectar tu Zoom en Configuración para grabar reuniones de Zoom.",
+    zoomSdkUnavailable: "La grabación de reuniones de Zoom no está disponible en este momento.",
+    zoomSkippedBanner: "{n} reuniones de Zoom no se van a grabar hasta que conectes tu Zoom.",
+    connectZoom: "Conectar Zoom",
     oaReadOnly: "Solo lectura - reunión de {name}", oaMeetingUnavailable: "Esta reunión no está disponible.", oaBack: "Volver",
     oaAdminsSee: "Los administradores de {org} pueden ver tus reuniones. Cuando la empresa usa sus propias carpetas, los equipos de cada carpeta también ven las reuniones archivadas ahí.",
     oaErrOutside: "Ese email no es del dominio de la empresa", oaErrOtherCompany: "Esa persona pertenece a otra empresa",
@@ -901,9 +911,14 @@ function MeetingDuration({ meeting }) {
   if (!(sec > 0)) return null;
   return <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-1.5 py-0.5 text-[12px] font-semibold text-slate-500" title="Meeting duration"><Clock size={11} className="text-slate-400" />{fmtDur(sec)}</span>;
 }
-function statusSummary(status, captureMode) {
+// Zoom meetings nothing can record (no SDK-ready Zoom connection): the server keeps them 'skipped' with the reason.
+const ZOOM_SKIP_TEXT = { zoom_not_connected: "zoomNotConnected", zoom_reconnect_required: "zoomReconnectNeeded", zoom_sdk_unavailable: "zoomSdkUnavailable" };
+const zoomSkipText = (reason) => (ZOOM_SKIP_TEXT[reason] ? tr(ZOOM_SKIP_TEXT[reason]) : null);
+const zoomNeedsConnect = (reason) => reason === "zoom_not_connected" || reason === "zoom_reconnect_required";
+function statusSummary(status, captureMode, error) {
   if (captureDisplayStatus(status, captureMode) === "awaiting_authorization") return zoomAuthorizationSummary(CUR_LANG);
   switch (status) {
+    case "skipped": return zoomSkipText(error) || "";
     case "scheduled": return tr("statusScheduled");
     case "joining": return tr("statusJoining");
     case "in_call": return tr("statusInCall");
@@ -998,7 +1013,7 @@ export function adaptReal(m) {
     scores: { overall, engagement, sentiment, balance, clarity, charisma: sc.charisma || 0 },
     sentimentLabel: r.sentiment_label || "Neutral",
     sentimentTimeline: (Array.isArray(r.sentiment_timeline) && r.sentiment_timeline.length) ? r.sentiment_timeline : [],
-    summary: r.summary || (done ? "" : statusSummary(m.status, m.capture_mode)),
+    summary: r.summary || (done ? "" : statusSummary(m.status, m.capture_mode, m.error)),
     topics: r.topics || [],
     keyQuestions: kq.map((k) => k.q),
     keyQA: kq,
@@ -3522,6 +3537,8 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
   // (<13 min; worker beats every 5 min) drops any row a dead worker left behind.
   const live = useMemo(() => meetings.filter((m) => m.real && ["in_call", "recording"].includes(m.status) && (Date.now() - (m.syncedAt || 0)) < 13 * 60000), [meetings]);
   const proc = useMemo(() => meetings.filter((m) => m.real && m.status === "processing"), [meetings]);
+  // Zoom meetings from now on that nothing can record until the person connects Zoom (server reason on the row).
+  const zoomSkipped = useMemo(() => meetings.filter((m) => m.real && m.status === "skipped" && zoomNeedsConnect(m.error) && whenMs(m) > Date.now() - 3600000), [meetings]);
   const processingDelayed = delayedProcessingCount(proc) > 0;
   const selectedMeetings = filtered.filter((m) => sel.has(m.id));
   const allSelected = filtered.length > 0 && filtered.every((m) => sel.has(m.id));
@@ -3573,6 +3590,13 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
       <div className="flex-1 overflow-y-auto px-6 py-5">
           <PendingDeletions items={pendingDeletions} lang={CUR_LANG} onComplete={onDelete ? id => onDelete({ id, real: true }) : null} />
           <>
+            {zoomSkipped.length > 0 && fType !== "failed" && (
+              <div role="status" className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                <AlertTriangle size={16} className="shrink-0 text-amber-600" />
+                <span className="flex-1 text-sm text-slate-700">{zoomSkipped.length === 1 ? zoomSkipText(zoomSkipped[0].error) : tf("zoomSkippedBanner", { n: zoomSkipped.length })}</span>
+                <a href={ZOOM_CONNECT_URL} className="inline-flex min-h-11 items-center rounded-lg bg-violet-600 px-3 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("connectZoom")}</a>
+              </div>
+            )}
             {(live.length > 0 || proc.length > 0) && (
               <div role="status" className={"mb-5 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 " + (live.length ? "border-rose-200 bg-rose-50" : "border-violet-200 bg-violet-50")}>
                 {live.length ? (
@@ -4028,7 +4052,7 @@ function PersonalFoldersView({ onAsk, meetings, onOpenFolder, user }) {
 
 /* ============================ CALENDAR ============================ */
 function calendarBotUnavailable(reason) {
-  const zoomMessage = zoomCaptureErrorMessage(reason, CUR_LANG);
+  const zoomMessage = zoomSkipText(reason) || zoomCaptureErrorMessage(reason, CUR_LANG);
   if (zoomMessage) return zoomMessage;
   return ({ platform_disabled: "Bot not enabled for this platform", no_meeting_link: "No meeting link", invalid_meeting_url: "Meeting link not supported", bot_backend_unavailable: "Bot service unavailable", event_unavailable: "Invitation unavailable" })[reason] || "Bot availability not confirmed";
 }
@@ -7915,7 +7939,8 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
           {meeting.status === "recording"
             ? <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" /></span>
             : <StatusBadge status={meeting.status} captureMode={meeting.captureMode} />}
-          <span className="text-sm font-medium text-slate-700">{statusSummary(meeting.status, meeting.captureMode)}</span>
+          <span className="text-sm font-medium text-slate-700">{statusSummary(meeting.status, meeting.captureMode, meeting.error)}</span>
+          {meeting.status === "skipped" && zoomNeedsConnect(meeting.error) && <a href={ZOOM_CONNECT_URL} className="ml-auto shrink-0 rounded-lg bg-violet-600 px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("connectZoom")}</a>}
         </div>
       )}
 

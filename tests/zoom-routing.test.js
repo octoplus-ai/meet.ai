@@ -29,11 +29,13 @@ function fixture(rows = [], { race, allow = true, controlError } = {}) {
 }
 const row = extra => ({id:'old',user_id:'owner',calendar_event_id:'event',capture_mode:'zoom_rtms',status:'scheduled',start_time:options.joinAt,meeting_url:url,...extra});
 
-test('unselected users and other platforms retain the browser route; missing schema cannot silently bypass selected routing', async () => {
+test('other platforms keep the browser route; unselected Zoom users never get the web bot unless ZOOM_WEB_BOT=1; missing schema cannot silently bypass selected routing', async () => {
   let reads=0; const getState=async()=>{reads++;return {selected:true,ready:true};};
   for (const platform of ['google_meet','teams']) assert.equal((await resolveZoomCaptureRoute('owner',platform,{env:{ZOOM_RTMS_ROUTING:'true'},getState})).mode,'browser');
-  assert.equal((await resolveZoomCaptureRoute('owner','zoom',{env:{},getState})).mode,'browser'); assert.equal(reads,0);
-  assert.equal((await resolveZoomCaptureRoute('owner','zoom',{env:{ZOOM_RTMS_ROUTING:'true'},getState:async()=>({selected:false})})).mode,'browser');
+  assert.deepEqual(await resolveZoomCaptureRoute('owner','zoom',{env:{},getState}),{mode:'unavailable',error:'zoom_sdk_unavailable'}); assert.equal(reads,0);
+  assert.equal((await resolveZoomCaptureRoute('owner','zoom',{env:{ZOOM_WEB_BOT:'1'},getState})).mode,'browser'); assert.equal(reads,0);
+  assert.equal((await resolveZoomCaptureRoute('owner','zoom',{env:{ZOOM_RTMS_ROUTING:'true'},getState:async()=>({selected:false})})).mode,'unavailable');
+  assert.equal((await resolveZoomCaptureRoute('owner','zoom',{env:{ZOOM_RTMS_ROUTING:'true',ZOOM_WEB_BOT:'1'},getState:async()=>({selected:false})})).mode,'browser');
   const failed = await resolveZoomCaptureRoute('owner','zoom',{env:{ZOOM_RTMS_ROUTING:'true'},getState:async()=>{throw new Error('private database diagnostic');}});
   assert.deepEqual(failed,{mode:'rtms',ready:false,error:'zoom_configuration_unavailable'});
 });

@@ -40,6 +40,7 @@ async function availability(userId, meetingUrl, event) {
     if (!reason) {
       const route = await resolveZoomCaptureRoute(userId, platform);
       if (route.mode === 'rtms') { captureMode = 'zoom_rtms'; if (!route.ready) reason = route.error; }
+      else if (route.mode === 'unavailable') reason = route.error; // Zoom without the official SDK bot: no web bot
       else if (!process.env.BOT_ORCHESTRATOR_URL) reason = 'bot_backend_unavailable';
     }
   }
@@ -160,7 +161,7 @@ export default async function handler(req, res) {
     const state = await availability(uid, meetingUrl, ev);
     if (!state.botAvailable) {
       const status = state.botUnavailableReason === "bot_backend_unavailable" ? 503
-        : ["platform_disabled", "event_unavailable", "zoom_not_connected", "zoom_rtms_not_ready", "zoom_configuration_unavailable"].includes(state.botUnavailableReason) ? 409 : 400;
+        : ["platform_disabled", "event_unavailable", "zoom_not_connected", "zoom_reconnect_required", "zoom_sdk_unavailable", "zoom_rtms_not_ready", "zoom_configuration_unavailable"].includes(state.botUnavailableReason) ? 409 : 400;
       return res.status(status).json({ ok: false, enabled: false, ...state, error: state.botUnavailableReason });
     }
     if (m && m.status === "skipped" && state.captureMode !== 'zoom_rtms') {

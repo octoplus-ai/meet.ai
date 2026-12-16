@@ -58,6 +58,8 @@ async function syncOne(m) {
   }
 }
 
+const ZOOM_SKIP_REASON = /^zoom_(not_connected|reconnect_required|sdk_unavailable)$/;
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store, max-age=0");
   try {
@@ -67,7 +69,9 @@ export default async function handler(req, res) {
     // Disabled placeholders stay hidden; a deletion tombstone still needs an owner completion handle.
     const allRows = await sb(`meetings?user_id=eq.${s[0].user_id}&select=*,reports(*)&order=created_at.desc`);
     const pendingDeletions = allRows.filter(isRtmsDeleting).map(row => ({ id: row.id }));
-    const m = allRows.filter(row => row.status !== 'skipped' && !isRtmsDeleting(row));
+    // A Zoom meeting skipped because nothing can record it (no SDK-ready Zoom connection) stays visible, so the app
+    // can say why and offer "Connect Zoom".
+    const m = allRows.filter(row => (row.status !== 'skipped' || ZOOM_SKIP_REASON.test(row.error || '')) && !isRtmsDeleting(row));
     // PostgREST embeds `reports` as a single OBJECT (reports.meeting_id is unique → to-one),
     // not an array. Normalize to an array so the client (m.reports[0]) and the checks below work.
     for (const x of m) x.reports = x.reports ? (Array.isArray(x.reports) ? x.reports : [x.reports]) : [];

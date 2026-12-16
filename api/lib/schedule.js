@@ -88,6 +88,14 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
   // Capture mode 'extension' (the person's or their company's): no notetaker on any platform.
   const mode = captureMode || (await loadCaptureModes(sb, [userId]))[userId];
   if (!sendsBot(mode)) return { error: "capture_mode_extension", status: 409 };
+  // Zoom without the official SDK bot (and without ZOOM_WEB_BOT=1): Zoom turns the web bot away every time, so
+  // none is sent. A calendar meeting is kept as 'skipped' with the reason, so the list and the calendar explain it.
+  if (captureRoute.mode === "unavailable") {
+    if (captureRoute.transient) return { error: captureRoute.error, status: 503 };
+    const colleague = await findOrgPrimary(userId, meetingUrl, joinDate).catch(() => null);
+    if (!colleague) return skipZoomMeeting(userId, { meetingUrl, title, joinDate, endDate, calendarEventId, calendarTitle, manualRetry }, captureRoute.error);
+    // a colleague's notetaker covers it: the follower path below joins it without sending a bot
+  }
   // The calendar window controls admission retries, never an admitted recording's duration.
   const windowOpen = (start, end) => {
     const startMs = start?.getTime();
@@ -125,7 +133,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
       const rearm = OWN && (
         (m0.status === "error" && !retryBlocked && (manualRetry || (withinWindow && (futureEv || cooledDown || timeChanged || urlChanged)))) ||
         ((m0.status === "scheduled" || m0.status === "joining") && withinWindow && (timeChanged || urlChanged)) ||
-        (m0.status === "skipped" && /cancelled or declined|capture mode extension/i.test(m0.error || "") && futureEv)
+        (m0.status === "skipped" && /cancelled or declined|capture mode extension|^zoom_(not_connected|reconnect_required|sdk_unavailable)$/i.test(m0.error || "") && futureEv)
       );
       // REUSED EVENT: the meeting already recorded (done) and the user re-scheduled the SAME
       // calendar event to a new present/future time -> keep the finished report intact, archive
@@ -161,6 +169,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
           const followed = await convertToFollower(m0, colleague, parsed.platform).catch(() => null);
           if (followed) { await stopOrchestratorJob(m0.id).catch(() => {}); return { already: true, shared: true, meeting: followed }; }
         }
+        if (captureRoute.mode === "unavailable") return skipZoomMeeting(userId, { meetingUrl, title, joinDate, endDate, calendarEventId, calendarTitle, manualRetry }, captureRoute.error);
         // Plan limits still apply; every admitted recording is capped at two hours.
         const gate = await recordingGate(userId);
         if (!gate.allow) return { error: "recording_limit", limit: true, plan: gate.plan, usedMin: gate.usedMin, capMin: gate.capMin };
@@ -207,6 +216,7 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
     };
     const colleague = await findOrgPrimary(userId, meetingUrl, joinDate).catch(() => null);
     if (colleague) { const followed = await followColleague(colleague); if (followed) return followed; }
+    if (captureRoute.mode === "unavailable") return skipZoomMeeting(userId, { meetingUrl, title, joinDate, endDate, calendarEventId, calendarTitle, manualRetry }, captureRoute.error);
     // Plan limits still apply; every admitted recording is capped at two hours.
     // Fails open (recordingGate returns allow:true on any lookup error) so a paid user is never blocked.
     const gate = await recordingGate(userId);
@@ -304,4 +314,37 @@ export async function disarmForExtension(userId, { database = sb, stopJob = stop
     n++;
   }
   return n;
+}
+
+// A Zoom meeting nothing can record (no SDK-ready Zoom connection): never send the web bot. Calendar meetings get a
+// 'skipped' row with the reason (an armed one is disarmed); connecting Zoom later re-arms future ones.
+async function skipZoomMeeting(userId, { meetingUrl, title, joinDate, endDate, calendarEventId, calendarTitle, manualRetry }, reason) {
+  const out = { error: reason, status: 409, skipped: true };
+  if (!calendarEventId) return out; // a manual request: the message is enough, no row
+  const enc = encodeURIComponent, nowIso = new Date().toISOString();
+  const windowEnd = (endDate?.getTime() > joinDate?.getTime() ? endDate.getTime() : (joinDate?.getTime() ?? Date.now()) + 120 * 60000) + 5 * 60000;
+  if (!manualRetry && joinDate && Date.now() >= windowEnd) return { error: "meeting_not_armed", status: 409 };
+  const ex = (await sb(`meetings?user_id=eq.${enc(userId)}&calendar_event_id=eq.${enc(calendarEventId)}&select=id,status,error,org_primary_id,recording_url,status_synced_at&limit=1`))?.[0];
+  if (ex) {
+    if (ex.org_primary_id) return { already: true, shared: true, meeting: ex };
+    // Already recorded or recording (e.g. before the Zoom connection was lost): keep it, it is not a skip.
+    if (ex.recording_url || ["in_call", "recording", "processing", "done"].includes(ex.status)) return { already: true, meeting: ex };
+    if (["scheduled", "joining", "error"].includes(ex.status) && !ex.recording_url) {
+      const changed = await sb(`meetings?id=eq.${enc(ex.id)}&status=eq.${enc(ex.status)}`, { method: "PATCH", prefer: "return=representation", body: { status: "skipped", error: reason, status_synced_at: nowIso } });
+      if (changed?.length && ex.status !== "error") await stopOrchestratorJob(ex.id).catch(() => {});
+      return { ...out, meeting: changed?.[0] || ex };
+    }
+    if (ex.status === "skipped" && /^zoom_/.test(ex.error || "") && ex.error !== reason) {
+      await sb(`meetings?id=eq.${enc(ex.id)}&status=eq.skipped`, { method: "PATCH", body: { error: reason } });
+    }
+    return { ...out, meeting: ex };
+  }
+  const m = await sb("meetings", { method: "POST", prefer: "return=representation", body: {
+    user_id: userId, title: title || "Zoom meeting", source: "OctoMeet Bot", meeting_url: meetingUrl,
+    bot_id: "own_" + Math.random().toString(36).slice(2) + Date.now().toString(36), status: "skipped", error: reason,
+    capture_mode: "inhouse_bot", stage_info: { platform: "zoom" }, status_synced_at: nowIso,
+    start_time: joinDate ? joinDate.toISOString() : nowIso, end_time: endDate?.toISOString() || null, calendar_event_id: calendarEventId,
+    ...(typeof calendarTitle === "string" ? { calendar_title: calendarTitleOf(calendarTitle) } : {}),
+  } });
+  return { ...out, meeting: m?.[0] || null };
 }

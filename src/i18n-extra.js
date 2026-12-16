@@ -640,7 +640,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Modo de gravação salvo",
     "recordedByBrowser": "Gravado pelo seu navegador",
     "recordedByBrowserOther": "Gravado pelo navegador",
-    "recordedByNotetaker": "Gravado pelo assistente de notas"
+    "recordedByNotetaker": "Gravado pelo assistente de notas",
+    "zoomNotConnected": "Conecte seu Zoom em Configurações para gravar reuniões do Zoom.",
+    "zoomReconnectNeeded": "Reconecte seu Zoom em Configurações para gravar reuniões do Zoom.",
+    "zoomSdkUnavailable": "A gravação de reuniões do Zoom não está disponível no momento.",
+    "zoomSkippedBanner": "{n} reuniões do Zoom não serão gravadas até você conectar seu Zoom.",
+    "connectZoom": "Conectar Zoom"
   },
   "fr": {
     "failedCapturesTitle": "Réunions qui n’ont pas pu être terminées",
@@ -1280,7 +1285,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Mode d'enregistrement enregistré",
     "recordedByBrowser": "Enregistré depuis votre navigateur",
     "recordedByBrowserOther": "Enregistré depuis le navigateur",
-    "recordedByNotetaker": "Enregistré par le preneur de notes"
+    "recordedByNotetaker": "Enregistré par le preneur de notes",
+    "zoomNotConnected": "Connectez votre Zoom dans Paramètres pour enregistrer les réunions Zoom.",
+    "zoomReconnectNeeded": "Reconnectez votre Zoom dans Paramètres pour enregistrer les réunions Zoom.",
+    "zoomSdkUnavailable": "L'enregistrement des réunions Zoom n'est pas disponible pour le moment.",
+    "zoomSkippedBanner": "{n} réunions Zoom ne seront pas enregistrées tant que vous n'aurez pas connecté votre Zoom.",
+    "connectZoom": "Connecter Zoom"
   },
   "hi": {
     "failedCapturesTitle": "वे मीटिंग जो पूरी नहीं हो सकीं",
@@ -1920,7 +1930,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "रिकॉर्डिंग मोड सेव हो गया",
     "recordedByBrowser": "आपके ब्राउज़र से रिकॉर्ड किया गया",
     "recordedByBrowserOther": "ब्राउज़र से रिकॉर्ड किया गया",
-    "recordedByNotetaker": "नोटटेकर ने रिकॉर्ड किया"
+    "recordedByNotetaker": "नोटटेकर ने रिकॉर्ड किया",
+    "zoomNotConnected": "Zoom मीटिंग रिकॉर्ड करने के लिए सेटिंग्स में अपना Zoom कनेक्ट करें।",
+    "zoomReconnectNeeded": "Zoom मीटिंग रिकॉर्ड करने के लिए सेटिंग्स में अपना Zoom फिर से कनेक्ट करें।",
+    "zoomSdkUnavailable": "Zoom मीटिंग की रिकॉर्डिंग अभी उपलब्ध नहीं है।",
+    "zoomSkippedBanner": "जब तक आप अपना Zoom कनेक्ट नहीं करते, {n} Zoom मीटिंग रिकॉर्ड नहीं होंगी।",
+    "connectZoom": "Zoom कनेक्ट करें"
   },
   "it": {
     "failedCapturesTitle": "Riunioni che non è stato possibile completare",
@@ -2560,7 +2575,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Modalità di registrazione salvata",
     "recordedByBrowser": "Registrato dal tuo browser",
     "recordedByBrowserOther": "Registrato dal browser",
-    "recordedByNotetaker": "Registrato dal notetaker"
+    "recordedByNotetaker": "Registrato dal notetaker",
+    "zoomNotConnected": "Collega il tuo Zoom in Impostazioni per registrare le riunioni Zoom.",
+    "zoomReconnectNeeded": "Ricollega il tuo Zoom in Impostazioni per registrare le riunioni Zoom.",
+    "zoomSdkUnavailable": "La registrazione delle riunioni Zoom non è disponibile al momento.",
+    "zoomSkippedBanner": "{n} riunioni Zoom non verranno registrate finché non colleghi il tuo Zoom.",
+    "connectZoom": "Collega Zoom"
   },
   "ru": {
     "failedCapturesTitle": "Встречи, которые не удалось завершить",
@@ -3200,7 +3220,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Режим записи сохранён",
     "recordedByBrowser": "Записано в вашем браузере",
     "recordedByBrowserOther": "Записано в браузере",
-    "recordedByNotetaker": "Записано ботом"
+    "recordedByNotetaker": "Записано ботом",
+    "zoomNotConnected": "Подключите Zoom в настройках, чтобы записывать встречи Zoom.",
+    "zoomReconnectNeeded": "Переподключите Zoom в настройках, чтобы записывать встречи Zoom.",
+    "zoomSdkUnavailable": "Запись встреч Zoom сейчас недоступна.",
+    "zoomSkippedBanner": "Встречи Zoom ({n}) не будут записаны, пока вы не подключите Zoom.",
+    "connectZoom": "Подключить Zoom"
   },
   "de": {
     "failedCapturesTitle": "Besprechungen, die nicht abgeschlossen werden konnten",
@@ -3840,7 +3865,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Aufzeichnungsmodus gespeichert",
     "recordedByBrowser": "In Ihrem Browser aufgezeichnet",
     "recordedByBrowserOther": "Im Browser aufgezeichnet",
-    "recordedByNotetaker": "Vom Notetaker aufgezeichnet"
+    "recordedByNotetaker": "Vom Notetaker aufgezeichnet",
+    "zoomNotConnected": "Verbinden Sie Ihr Zoom in den Einstellungen, um Zoom-Besprechungen aufzuzeichnen.",
+    "zoomReconnectNeeded": "Verbinden Sie Ihr Zoom in den Einstellungen erneut, um Zoom-Besprechungen aufzuzeichnen.",
+    "zoomSdkUnavailable": "Die Aufzeichnung von Zoom-Besprechungen ist derzeit nicht verfügbar.",
+    "zoomSkippedBanner": "{n} Zoom-Besprechungen werden erst aufgezeichnet, wenn Sie Ihr Zoom verbinden.",
+    "connectZoom": "Zoom verbinden"
   },
   "zh": {
     "failedCapturesTitle": "未能完成的会议",
@@ -4480,7 +4510,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "录制方式已保存",
     "recordedByBrowser": "由你的浏览器录制",
     "recordedByBrowserOther": "由浏览器录制",
-    "recordedByNotetaker": "由记录助手录制"
+    "recordedByNotetaker": "由记录助手录制",
+    "zoomNotConnected": "在设置中连接你的 Zoom，即可录制 Zoom 会议。",
+    "zoomReconnectNeeded": "在设置中重新连接你的 Zoom，即可录制 Zoom 会议。",
+    "zoomSdkUnavailable": "目前无法录制 Zoom 会议。",
+    "zoomSkippedBanner": "在你连接 Zoom 之前，{n} 个 Zoom 会议不会被录制。",
+    "connectZoom": "连接 Zoom"
   },
   "ja": {
     "failedCapturesTitle": "完了できなかった会議",
@@ -5120,7 +5155,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "録画方法を保存しました",
     "recordedByBrowser": "ブラウザで録画",
     "recordedByBrowserOther": "ブラウザで録画",
-    "recordedByNotetaker": "議事録アシスタントが録画"
+    "recordedByNotetaker": "議事録アシスタントが録画",
+    "zoomNotConnected": "Zoom 会議を録画するには、設定で Zoom を接続してください。",
+    "zoomReconnectNeeded": "Zoom 会議を録画するには、設定で Zoom を再接続してください。",
+    "zoomSdkUnavailable": "現在、Zoom 会議の録画は利用できません。",
+    "zoomSkippedBanner": "Zoom を接続するまで、{n} 件の Zoom 会議は録画されません。",
+    "connectZoom": "Zoom を接続"
   },
   "nl": {
     "failedCapturesTitle": "Vergaderingen die niet konden worden voltooid",
@@ -5760,7 +5800,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Opnamemodus opgeslagen",
     "recordedByBrowser": "Opgenomen in je browser",
     "recordedByBrowserOther": "Opgenomen in de browser",
-    "recordedByNotetaker": "Opgenomen door de notulist"
+    "recordedByNotetaker": "Opgenomen door de notulist",
+    "zoomNotConnected": "Koppel je Zoom in Instellingen om Zoom-meetings op te nemen.",
+    "zoomReconnectNeeded": "Koppel je Zoom opnieuw in Instellingen om Zoom-meetings op te nemen.",
+    "zoomSdkUnavailable": "Zoom-meetings opnemen is op dit moment niet beschikbaar.",
+    "zoomSkippedBanner": "{n} Zoom-meetings worden pas opgenomen als je je Zoom koppelt.",
+    "connectZoom": "Zoom koppelen"
   },
   "da": {
     "failedCapturesTitle": "Møder, der ikke kunne gennemføres",
@@ -6400,7 +6445,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Optagetilstand gemt",
     "recordedByBrowser": "Optaget i din browser",
     "recordedByBrowserOther": "Optaget i browseren",
-    "recordedByNotetaker": "Optaget af notetageren"
+    "recordedByNotetaker": "Optaget af notetageren",
+    "zoomNotConnected": "Forbind din Zoom i Indstillinger for at optage Zoom-møder.",
+    "zoomReconnectNeeded": "Forbind din Zoom igen i Indstillinger for at optage Zoom-møder.",
+    "zoomSdkUnavailable": "Optagelse af Zoom-møder er ikke tilgængelig lige nu.",
+    "zoomSkippedBanner": "{n} Zoom-møder bliver ikke optaget, før du forbinder din Zoom.",
+    "connectZoom": "Forbind Zoom"
   },
   "fi": {
     "failedCapturesTitle": "Kokoukset, joita ei voitu saattaa loppuun",
@@ -7040,7 +7090,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Tallennustapa tallennettu",
     "recordedByBrowser": "Tallennettu selaimessasi",
     "recordedByBrowserOther": "Tallennettu selaimessa",
-    "recordedByNotetaker": "Muistiinpanijan tallentama"
+    "recordedByNotetaker": "Muistiinpanijan tallentama",
+    "zoomNotConnected": "Yhdistä Zoom asetuksissa, jotta Zoom-kokoukset voidaan tallentaa.",
+    "zoomReconnectNeeded": "Yhdistä Zoom uudelleen asetuksissa, jotta Zoom-kokoukset voidaan tallentaa.",
+    "zoomSdkUnavailable": "Zoom-kokousten tallennus ei ole juuri nyt käytettävissä.",
+    "zoomSkippedBanner": "{n} Zoom-kokousta ei tallenneta, ennen kuin yhdistät Zoomin.",
+    "connectZoom": "Yhdistä Zoom"
   },
   "sv": {
     "failedCapturesTitle": "Möten som inte kunde slutföras",
@@ -7680,7 +7735,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Inspelningsläge sparat",
     "recordedByBrowser": "Inspelat i din webbläsare",
     "recordedByBrowserOther": "Inspelat i webbläsaren",
-    "recordedByNotetaker": "Inspelat av anteckningsboten"
+    "recordedByNotetaker": "Inspelat av anteckningsboten",
+    "zoomNotConnected": "Anslut ditt Zoom i Inställningar för att spela in Zoom-möten.",
+    "zoomReconnectNeeded": "Anslut ditt Zoom igen i Inställningar för att spela in Zoom-möten.",
+    "zoomSdkUnavailable": "Inspelning av Zoom-möten är inte tillgänglig just nu.",
+    "zoomSkippedBanner": "{n} Zoom-möten spelas inte in förrän du ansluter ditt Zoom.",
+    "connectZoom": "Anslut Zoom"
   },
   "no": {
     "failedCapturesTitle": "Møter som ikke kunne fullføres",
@@ -8320,7 +8380,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Opptaksmodus lagret",
     "recordedByBrowser": "Tatt opp i nettleseren din",
     "recordedByBrowserOther": "Tatt opp i nettleseren",
-    "recordedByNotetaker": "Tatt opp av referenten"
+    "recordedByNotetaker": "Tatt opp av referenten",
+    "zoomNotConnected": "Koble til Zoom i Innstillinger for å ta opp Zoom-møter.",
+    "zoomReconnectNeeded": "Koble til Zoom på nytt i Innstillinger for å ta opp Zoom-møter.",
+    "zoomSdkUnavailable": "Opptak av Zoom-møter er ikke tilgjengelig akkurat nå.",
+    "zoomSkippedBanner": "{n} Zoom-møter blir ikke tatt opp før du kobler til Zoom.",
+    "connectZoom": "Koble til Zoom"
   },
   "ca": {
     "failedCapturesTitle": "Reunions que no s’han pogut completar",
@@ -8960,7 +9025,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Mode de gravació desat",
     "recordedByBrowser": "Gravat des del teu navegador",
     "recordedByBrowserOther": "Gravat des del navegador",
-    "recordedByNotetaker": "Gravat pel prenedor de notes"
+    "recordedByNotetaker": "Gravat pel prenedor de notes",
+    "zoomNotConnected": "Connecta el teu Zoom a Configuració per gravar reunions de Zoom.",
+    "zoomReconnectNeeded": "Torna a connectar el teu Zoom a Configuració per gravar reunions de Zoom.",
+    "zoomSdkUnavailable": "La gravació de reunions de Zoom no està disponible ara mateix.",
+    "zoomSkippedBanner": "{n} reunions de Zoom no es gravaran fins que connectis el teu Zoom.",
+    "connectZoom": "Connecta Zoom"
   },
   "ko": {
     "failedCapturesTitle": "완료하지 못한 회의",
@@ -9600,7 +9670,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "녹화 방식이 저장되었습니다",
     "recordedByBrowser": "내 브라우저에서 녹화됨",
     "recordedByBrowserOther": "브라우저에서 녹화됨",
-    "recordedByNotetaker": "노트테이커가 녹화함"
+    "recordedByNotetaker": "노트테이커가 녹화함",
+    "zoomNotConnected": "Zoom 회의를 녹화하려면 설정에서 Zoom을 연결하세요.",
+    "zoomReconnectNeeded": "Zoom 회의를 녹화하려면 설정에서 Zoom을 다시 연결하세요.",
+    "zoomSdkUnavailable": "지금은 Zoom 회의 녹화를 사용할 수 없습니다.",
+    "zoomSkippedBanner": "Zoom을 연결할 때까지 Zoom 회의 {n}개는 녹화되지 않습니다.",
+    "connectZoom": "Zoom 연결"
   },
   "pl": {
     "failedCapturesTitle": "Spotkania, których nie udało się ukończyć",
@@ -10240,7 +10315,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Tryb nagrywania zapisany",
     "recordedByBrowser": "Nagrane w Twojej przeglądarce",
     "recordedByBrowserOther": "Nagrane w przeglądarce",
-    "recordedByNotetaker": "Nagrane przez notetakera"
+    "recordedByNotetaker": "Nagrane przez notetakera",
+    "zoomNotConnected": "Połącz swój Zoom w Ustawieniach, aby nagrywać spotkania Zoom.",
+    "zoomReconnectNeeded": "Połącz ponownie swój Zoom w Ustawieniach, aby nagrywać spotkania Zoom.",
+    "zoomSdkUnavailable": "Nagrywanie spotkań Zoom jest teraz niedostępne.",
+    "zoomSkippedBanner": "Spotkania Zoom ({n}) nie zostaną nagrane, dopóki nie połączysz swojego Zoom.",
+    "connectZoom": "Połącz Zoom"
   },
   "uk": {
     "failedCapturesTitle": "Зустрічі, які не вдалося завершити",
@@ -10880,7 +10960,12 @@ export const EXTRA_LANGS = {
     "captureSaved": "Режим запису збережено",
     "recordedByBrowser": "Записано у вашому браузері",
     "recordedByBrowserOther": "Записано в браузері",
-    "recordedByNotetaker": "Записано ботом"
+    "recordedByNotetaker": "Записано ботом",
+    "zoomNotConnected": "Підключіть Zoom у налаштуваннях, щоб записувати зустрічі Zoom.",
+    "zoomReconnectNeeded": "Повторно підключіть Zoom у налаштуваннях, щоб записувати зустрічі Zoom.",
+    "zoomSdkUnavailable": "Запис зустрічей Zoom зараз недоступний.",
+    "zoomSkippedBanner": "Зустрічі Zoom ({n}) не буде записано, доки ви не підключите Zoom.",
+    "connectZoom": "Підключити Zoom"
   },
   "he": {
     "failedCapturesTitle": "פגישות שלא ניתן היה להשלים",
@@ -11520,6 +11605,11 @@ export const EXTRA_LANGS = {
     "captureSaved": "מצב ההקלטה נשמר",
     "recordedByBrowser": "הוקלט בדפדפן שלכם",
     "recordedByBrowserOther": "הוקלט בדפדפן",
-    "recordedByNotetaker": "הוקלט על ידי רושם הסיכומים"
+    "recordedByNotetaker": "הוקלט על ידי רושם הסיכומים",
+    "zoomNotConnected": "חברו את ה-Zoom שלכם בהגדרות כדי להקליט פגישות Zoom.",
+    "zoomReconnectNeeded": "חברו מחדש את ה-Zoom שלכם בהגדרות כדי להקליט פגישות Zoom.",
+    "zoomSdkUnavailable": "הקלטת פגישות Zoom אינה זמינה כרגע.",
+    "zoomSkippedBanner": "{n} פגישות Zoom לא יוקלטו עד שתחברו את ה-Zoom שלכם.",
+    "connectZoom": "חיבור Zoom"
   }
 };

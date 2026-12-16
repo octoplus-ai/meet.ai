@@ -6,7 +6,8 @@ import { sb } from "../lib/supa.js";
 import { effectivePlanForUser } from "../lib/internal-plan.js";
 import { limitsForPlan } from "../lib/plan.js";
 import { requireEnabledMeeting, meetingLimitMinutes } from "../../shared/meeting-platform.js";
-import { zoomSdkCaptureMode } from "../lib/zoom-routing.js";
+import { zoomSdkRoute } from "../lib/zoom-routing.js";
+import { stopOrchestratorJob } from "../lib/orch.js";
 import { loadCaptureModes, pendingPlan } from "../lib/capture-mode.js";
 
 export default async function handler(req, res) {
@@ -55,6 +56,14 @@ export default async function handler(req, res) {
     // Capture mode (api/lib/capture-mode.js): 'extension' owners never get a notetaker; a hybrid hold keeps
     // the row out until shortly before its countdown ends, then re-arms it to knock right at the end.
     const modes = await loadCaptureModes(sb, (raw || []).map((r) => r.user_id));
+    // Zoom: only the official Meeting SDK bot (owner's Zoom connection grants user:read:token). Zoom turns the web
+    // bot away every time, so without the SDK nothing is armed (ZOOM_WEB_BOT=1 restores the web bot). A definitive
+    // "not connected" also marks the row skipped with the reason and cancels any job already armed; a lookup failure
+    // only skips this round.
+    const zoomOf = (r) => { try { return requireEnabledMeeting(r.meeting_url, process.env).platform === "zoom"; } catch { return false; } };
+    const zoomRoutes = Object.create(null);
+    for (const uid of new Set((raw || []).filter(zoomOf).map((r) => r.user_id).filter(Boolean))) zoomRoutes[uid] = await zoomSdkRoute(uid);
+    const zoomBlocked = [];
     const plans = new Map();
     const rows = (raw || []).filter((r) => {
       let platform;
@@ -62,6 +71,10 @@ export default async function handler(req, res) {
       if (!inWindow(r)) return false; // the whole meeting window has passed -> stop attending (never loop a bot into a dead room)
       const plan = pendingPlan(r, { mode: modes[r.user_id], platform, now });
       if (!plan.include) return false;
+      if (platform === "zoom" && zoomRoutes[r.user_id]?.mode !== "zoom_sdk" && process.env.ZOOM_WEB_BOT !== "1") {
+        if (!zoomRoutes[r.user_id]?.transient && r.status !== "error") zoomBlocked.push(r);
+        return false;
+      }
       plans.set(r.id, plan);
       const syncMs = r.status_synced_at ? new Date(r.status_synced_at).getTime() : 0;
       if (r.status === "scheduled") return true; // future + ongoing scheduled meetings (arms/keeps the boot timer)
@@ -98,10 +111,14 @@ export default async function handler(req, res) {
       });
     }
 
-    // Zoom rows of owners routed to the official Meeting SDK bot (same decision as scheduleBot).
-    const sdkOwners = new Set();
-    const zoomOwners = [...new Set(rows.filter((r) => requireEnabledMeeting(r.meeting_url, process.env).platform === "zoom").map((r) => r.user_id).filter(Boolean))];
-    for (const uid of zoomOwners) if (await zoomSdkCaptureMode(uid) === "zoom_sdk") sdkOwners.add(uid);
+    for (const r of zoomBlocked) {
+      const reason = zoomRoutes[r.user_id]?.error || "zoom_not_connected";
+      const changed = await sb(`meetings?id=eq.${encodeURIComponent(r.id)}&status=eq.${encodeURIComponent(r.status)}`,
+        { method: "PATCH", prefer: "return=representation", body: { status: "skipped", error: reason, status_synced_at: new Date().toISOString() } }).catch(() => null);
+      if (changed?.length) await stopOrchestratorJob(r.id).catch(() => {});
+    }
+    // Zoom rows still in the feed are the official Meeting SDK bot's (same decision as scheduleBot).
+    const sdkOwners = new Set(Object.keys(zoomRoutes).filter((uid) => zoomRoutes[uid].mode === "zoom_sdk"));
 
     res.status(200).json({
       pending: rows.map((r) => {

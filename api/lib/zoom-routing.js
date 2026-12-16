@@ -5,19 +5,44 @@ import { zoomSdkEnabled, zoomSdkReady } from './zoom-sdk.js';
 import { controlRTMSMeeting } from './zoom-rtms.js';
 import { parseMeetingUrl, meetingLimitMinutes } from '../../shared/meeting-platform.js';
 
-// Enable only after the private Zoom schema and the RTMS service are installed.
-// Once selected, an unavailable or revoked RTMS connection never falls back to a browser bot.
+// Zoom meetings. Zoom turns our web bot away every time ("Automated bots aren't allowed"), so a Zoom meeting is
+// recorded only by the official Meeting SDK bot (the owner's Zoom connection grants user:read:token) or by RTMS.
+//   { mode: 'rtms', ready, error }   RTMS routing on, the connection is selected for it and holds the RTMS scopes
+//                                    (once selected, an unavailable RTMS connection never falls back to a bot)
+//   { mode: 'zoom_sdk' }             the official SDK bot
+//   { mode: 'browser' }              the old web bot: only with the server flag ZOOM_WEB_BOT=1
+//   { mode: 'unavailable', error, transient? }  nothing can record it: zoom_not_connected, zoom_reconnect_required,
+//                                    zoom_sdk_unavailable (SDK switched off), or a lookup failure (transient, retry later)
+// A connection without the RTMS scopes skips RTMS ("not ready") and goes to the SDK bot instead of breaking.
 export async function resolveZoomCaptureRoute(userId, platform, { env = process.env, getState = getRtmsConnectionState, getConnection = getZoomConnection } = {}) {
   if (platform !== 'zoom') return { mode: 'browser' };
   if (env.ZOOM_RTMS_ROUTING === 'true') {
     try {
       const state = await getState(userId);
-      if (state.selected) return { mode: 'rtms', ready: state.ready === true, error: state.ready ? null : state.connected ? 'zoom_rtms_not_ready' : 'zoom_not_connected' };
+      if (state.selected) {
+        if (!state.connected || state.rtmsScopes !== false) return { mode: 'rtms', ready: state.ready === true, error: state.ready ? null : state.connected ? 'zoom_rtms_not_ready' : 'zoom_not_connected' };
+        // Connected without the RTMS scopes: RTMS is not ready, the official SDK bot records instead when it can.
+        const sdk = await zoomSdkRoute(userId, { env, getConnection });
+        if (sdk.mode === 'zoom_sdk') return sdk;
+        return { mode: 'rtms', ready: false, error: 'zoom_rtms_not_ready' };
+      }
     } catch {
       return { mode: 'rtms', ready: false, error: 'zoom_configuration_unavailable' };
     }
   }
-  return { mode: (await zoomSdkCaptureMode(userId, { env, getConnection })) || 'browser' };
+  const sdk = await zoomSdkRoute(userId, { env, getConnection });
+  if (sdk.mode === 'zoom_sdk') return sdk;
+  if (env.ZOOM_WEB_BOT === '1') return { mode: 'browser' };
+  return { mode: 'unavailable', error: sdk.error, ...(sdk.transient ? { transient: true } : {}) };
+}
+
+// The official SDK bot for this owner, or why not. Lookup failures are transient (never a definitive "not connected").
+export async function zoomSdkRoute(userId, { env = process.env, getConnection = getZoomConnection } = {}) {
+  if (!zoomSdkEnabled(env)) return { mode: null, error: 'zoom_sdk_unavailable' };
+  let connection;
+  try { connection = await getConnection(userId); } catch { return { mode: null, error: 'zoom_configuration_unavailable', transient: true }; }
+  if (zoomSdkReady(connection)) return { mode: 'zoom_sdk' };
+  return { mode: null, error: connection && !connection.revoked_at ? 'zoom_reconnect_required' : 'zoom_not_connected' };
 }
 
 // Official Zoom Meeting SDK bot (OBF): for owners whose Zoom connection grants user:read:token, once

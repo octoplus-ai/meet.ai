@@ -39,21 +39,33 @@ test('SDK readiness: on by default with credentials (ZOOM_SDK_ENABLED=false is t
   assert.equal(zoomSdkReady(null), false);
 });
 
-test('routing: zoom_sdk only for Zoom owners ready for the SDK; flag off or lookup failure keeps the browser bot; RTMS selection wins', async () => {
+test('routing: zoom_sdk only for Zoom owners ready for the SDK; otherwise no web bot (with the reason) unless ZOOM_WEB_BOT=1; RTMS selection wins', async () => {
   let reads = 0;
   const getConnection = async () => { reads++; return ready; };
   assert.deepEqual(await resolveZoomCaptureRoute('u', 'zoom', { env: ENV, getConnection }), { mode: 'zoom_sdk' });
   for (const platform of ['google_meet', 'teams']) assert.equal((await resolveZoomCaptureRoute('u', platform, { env: ENV, getConnection })).mode, 'browser');
   reads = 0;
-  assert.equal((await resolveZoomCaptureRoute('u', 'zoom', { env: { ...ENV, ZOOM_SDK_ENABLED: 'false' }, getConnection })).mode, 'browser');
+  assert.deepEqual(await resolveZoomCaptureRoute('u', 'zoom', { env: { ...ENV, ZOOM_SDK_ENABLED: 'false' }, getConnection }), { mode: 'unavailable', error: 'zoom_sdk_unavailable' });
   assert.equal(reads, 0, 'kill switch: no connection lookup');
-  assert.equal((await resolveZoomCaptureRoute('u', 'zoom', { env: { ZOOM_CLIENT_ID: 'x' }, getConnection })).mode, 'browser', 'no credentials');
-  assert.equal((await resolveZoomCaptureRoute('u', 'zoom', { env: ENV, getConnection: async () => ({ ...ready, scopes: [] }) })).mode, 'browser');
-  assert.equal((await resolveZoomCaptureRoute('u', 'zoom', { env: ENV, getConnection: async () => { throw new Error('db down'); } })).mode, 'browser');
+  assert.deepEqual(await resolveZoomCaptureRoute('u', 'zoom', { env: { ZOOM_CLIENT_ID: 'x' }, getConnection }), { mode: 'unavailable', error: 'zoom_sdk_unavailable' }, 'no credentials');
+  const cases = [
+    [async () => ({ ...ready, scopes: ['user:read:user'] }), { mode: 'unavailable', error: 'zoom_reconnect_required' }],
+    [async () => ({ ...ready, revoked_at: '2026-12-01T00:00:00Z' }), { mode: 'unavailable', error: 'zoom_not_connected' }],
+    [async () => null, { mode: 'unavailable', error: 'zoom_not_connected' }],
+    [async () => { throw new Error('db down'); }, { mode: 'unavailable', error: 'zoom_configuration_unavailable', transient: true }],
+  ];
+  for (const [lookup, expected] of cases) {
+    assert.deepEqual(await resolveZoomCaptureRoute('u', 'zoom', { env: ENV, getConnection: lookup }), expected);
+    assert.deepEqual(await resolveZoomCaptureRoute('u', 'zoom', { env: { ...ENV, ZOOM_WEB_BOT: '1' }, getConnection: lookup }), { mode: 'browser' }, 'ZOOM_WEB_BOT=1 restores the old web bot');
+  }
   const rtms = await resolveZoomCaptureRoute('u', 'zoom', { env: { ...ENV, ZOOM_RTMS_ROUTING: 'true' }, getState: async () => ({ selected: true, ready: true }), getConnection });
   assert.equal(rtms.mode, 'rtms');
   const unselected = await resolveZoomCaptureRoute('u', 'zoom', { env: { ...ENV, ZOOM_RTMS_ROUTING: 'true' }, getState: async () => ({ selected: false }), getConnection });
   assert.equal(unselected.mode, 'zoom_sdk');
+  // RTMS selected but the RTMS scopes were removed from the Zoom app: RTMS reports "not ready", the SDK bot records.
+  const noRtmsScopes = async () => ({ selected: true, connected: true, rtmsScopes: false, ready: false });
+  assert.deepEqual(await resolveZoomCaptureRoute('u', 'zoom', { env: { ...ENV, ZOOM_RTMS_ROUTING: 'true' }, getState: noRtmsScopes, getConnection }), { mode: 'zoom_sdk' });
+  assert.deepEqual(await resolveZoomCaptureRoute('u', 'zoom', { env: { ...ENV, ZOOM_RTMS_ROUTING: 'true' }, getState: noRtmsScopes, getConnection: async () => null }), { mode: 'rtms', ready: false, error: 'zoom_rtms_not_ready' });
   assert.equal(await zoomSdkCaptureMode('u', { env: ENV, getConnection }), 'zoom_sdk');
 });
 

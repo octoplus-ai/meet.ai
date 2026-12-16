@@ -20,7 +20,7 @@ beforeEach(async()=>{
     const value=String(url);requests.push({url:value,options});
     if(value.includes('/rest/v1/')){try{const result=await database(value.split('/rest/v1/')[1],{method:options.method,body:options.body?JSON.parse(options.body):undefined,prefer:options.headers?.Prefer});return new Response(JSON.stringify(result));}catch(error){return new Response(JSON.stringify({error:error.message}),{status:400});}}
     if(provider){const result=await provider(value,options);if(result)return result;}
-    if(value==='https://zoom.us/oauth/token')return Response.json({access_token:'access-fixture',refresh_token:'refresh-fixture',expires_in:3600,token_type:'bearer',scope:zoom.ZOOM_SCOPES.join(' ')});
+    if(value==='https://zoom.us/oauth/token')return Response.json({access_token:'access-fixture',refresh_token:'refresh-fixture',expires_in:3600,token_type:'bearer',scope:[...zoom.ZOOM_SCOPES,...zoom.ZOOM_RTMS_SCOPES].join(' ')});
     if(value==='https://api.zoom.us/v2/users/me')return Response.json({id:'operator',account_id:'account',email:'owner@example.invalid'});
     if(value==='https://zoom.us/oauth/revoke')return Response.json({});
     if(value==='https://rtms.example.invalid/v1/sessions'){const body=JSON.parse(options.body);return Response.json({ok:true,id:rtms.rtmsStreamKey(body.meetingUuid,body.streamId),state:'running'});}
@@ -140,8 +140,25 @@ test('manual start without calendar id promotes a preexisting calendar intention
 test('camera permission alone cannot masquerade as shared-screen permission',async()=>{
   await db.query("update zoom_connections set scopes=array_remove(scopes,'meeting:read:meeting_screenshare')");assert.equal((await zoom.getRtmsConnectionState(ids.user)).ready,false);
   const auth=await zoom.createZoomAuthorization(ids.user,'session'),hash=await zoom.claimZoomState(new URL(auth.url).searchParams.get('state'),auth.nonce,ids.user,'session');
-  provider=async url=>url==='https://zoom.us/oauth/token'?Response.json({access_token:'a',refresh_token:'r',token_type:'bearer',expires_in:3600,scope:zoom.ZOOM_SCOPES.filter(x=>x!=='meeting:read:meeting_screenshare').join(' ')}):null;
+  // RTMS scopes are optional now: the grant connects (the SDK bot can use it) and RTMS reports "not ready".
+  provider=async url=>url==='https://zoom.us/oauth/token'?Response.json({access_token:'a',refresh_token:'r',token_type:'bearer',expires_in:3600,scope:[...zoom.ZOOM_SCOPES,...zoom.ZOOM_RTMS_SCOPES].filter(x=>x!=='meeting:read:meeting_screenshare').join(' ')}):null;
+  await zoom.connectZoomAccount(ids.user,'code',hash);
+  const state=await zoom.getRtmsConnectionState(ids.user);
+  assert.equal(state.connected,true);assert.equal(state.rtmsScopes,false);assert.equal(state.ready,false);
+});
+test('the SDK scopes are required on connect and on every refresh; the RTMS scopes are optional',async()=>{
+  const auth=await zoom.createZoomAuthorization(ids.user,'session'),hash=await zoom.claimZoomState(new URL(auth.url).searchParams.get('state'),auth.nonce,ids.user,'session');
+  const token=(scope,access='a')=>url=>url==='https://zoom.us/oauth/token'?Response.json({access_token:access,refresh_token:'r2',token_type:'bearer',expires_in:3600,scope}):null;
+  provider=token('user:read:user');
   await assert.rejects(zoom.connectZoomAccount(ids.user,'code',hash),/zoom_missing_scopes/);
+  const expire=()=>db.query("update zoom_connections set expires_at=now()-interval '1 second',refresh_lease=null,refresh_lease_until=null,token_ciphertext=$1",[encryptZoomSecret({accessToken:'old',refreshToken:'old-refresh'},`${ids.user}:${ids.connection}`)]);
+  // The Zoom app no longer grants the RTMS scopes: an existing connection keeps refreshing.
+  await expire();provider=token(zoom.ZOOM_SCOPES.join(' '),'fresh');
+  assert.equal(await zoom.getZoomAccessToken(ids.user),'fresh');
+  // A grant that lost user:read:token cannot serve the SDK bot: reconnect required, never a silent failure.
+  await expire();provider=token('user:read:user');
+  await assert.rejects(zoom.getZoomAccessToken(ids.user),/zoom_missing_scopes/);
+  assert.equal((await db.query('select needs_reconnect from zoom_connections')).rows[0].needs_reconnect,true);
 });
 test('refresh CAS cannot resurrect credentials revoked while Zoom rotates them',async()=>{
   await db.query("update zoom_connections set expires_at=now()-interval '1 second',token_ciphertext=$1",[encryptZoomSecret({accessToken:'old',refreshToken:'old-refresh'},`${ids.user}:${ids.connection}`)]);

@@ -146,7 +146,8 @@ async function feed({ rows, users = [], orgs = [], now }) {
   const strip = (name) => fs.readFileSync(new URL(`../api/${name}`, import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/\bexport default /g, '').replace(/\bexport (?=(?:async )?function|const)/g, '');
   const RealDate = Date;
   class FixedDate extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
-  const ctx = vm.createContext({ Date: FixedDate, URL, encodeURIComponent, requireEnabledMeeting, meetingLimitMinutes, zoomSdkCaptureMode: async () => null,
+  const ctx = vm.createContext({ Date: FixedDate, URL, encodeURIComponent, requireEnabledMeeting, meetingLimitMinutes,
+    zoomSdkRoute: async (uid) => uid === 'u-hyb' ? { mode: 'zoom_sdk' } : { mode: 'unavailable', error: 'zoom_not_connected' }, stopOrchestratorJob: async () => {},
     process: { env: { BOT_INGEST_SECRET: 'fixture-only', BOT_ENABLED_PLATFORMS: 'google_meet,zoom,teams' } },
     sb: async (q, r = {}) => {
       if (q.startsWith('app_users?')) return users;
@@ -178,6 +179,7 @@ test('pending feed: extension owners are left out, held rows wait, the rest are 
   assert.deepEqual(Object.keys(byId).sort(), ['due', 'plain', 'zoom-hyb']);
   assert.equal(byId.plain.joinAt, start);
   assert.equal(byId.due.joinAt, iso(now + MIN + KNOCK_BEFORE_MS));
+  assert.equal(byId['zoom-hyb'].captureMode, 'zoom_sdk', 'hybrid owners keep the official Zoom SDK bot');
 });
 
 // ---------- meet-presence?hybrid=1 ----------
