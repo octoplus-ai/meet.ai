@@ -6,10 +6,14 @@
 //   externalSharing   members may share outside the company (recaps, per-person invites, public links); default ON
 //   folderMode        'ai' (folders from the AI meeting type, the historical behavior) or 'manual' (company list)
 //   folders           [{ id, name, teams: [teamId] }]: the manual list; team members read meetings filed there
+//                     (meetings.org_folder_id holds the folder id; the personal folder/folders columns never grant access)
 //   teams             [{ id, name, members: [email] }]
 //   members           { email: { download: bool } }: per-person overrides
 //   removed           [email]: people an admin took out; they never re-join by domain
-//   driveExport       { enabled, sharedDriveId, shareAttendees } (api/lib/drive-export.js validates it)
+//   driveExport       { enabled, sharedDriveId, shareAttendees } (api/lib/drive-export.js validates it). The drive id
+//                     is set by OctoMeet (internal /api/admin/orgs); company admins only switch enabled/shareAttendees.
+// Reads truncate to SETTINGS_LIMITS (a malformed row never breaks a request); writes use settingsForWrite, which
+// refuses instead of dropping anything.
 import { cleanText } from './org.js';
 
 export const SETTINGS_LIMITS = { name: 60, teams: 50, folders: 100, teamMembers: 500, members: 2000, removed: 2000 };
@@ -20,6 +24,7 @@ const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const arr = (v) => (Array.isArray(v) ? v : []);
 export const normEmail = (v) => { const e = String(v ?? '').trim().toLowerCase(); return EMAIL.test(e) && e.length <= 254 ? e : null; };
 const emails = (list, max) => [...new Set(arr(list).map(normEmail).filter(Boolean))].slice(0, max);
+const NO_LIMITS = Object.fromEntries(Object.keys(SETTINGS_LIMITS).map((k) => [k, k === 'name' ? SETTINGS_LIMITS.name : Infinity]));
 
 export function newId(prefix) {
   const bytes = new Uint8Array(9);
@@ -29,27 +34,28 @@ export function newId(prefix) {
 
 // The canonical settings object. Unknown keys are dropped; ids are kept when valid (references stay stable),
 // otherwise minted. Duplicate team/folder names (case-insensitive) keep the first one.
-export function normalizeSettings(raw) {
-  const s = obj(raw);
+export function normalizeSettings(raw, { limits = SETTINGS_LIMITS } = {}) {
+  const s = obj(raw), L = limits || NO_LIMITS;
   const teams = [], teamNames = new Set();
   for (const t of arr(s.teams)) {
-    const name = cleanText(obj(t).name, SETTINGS_LIMITS.name);
+    const name = cleanText(obj(t).name, L.name);
     if (name.length < 1 || teamNames.has(name.toLowerCase())) continue;
     teamNames.add(name.toLowerCase());
-    teams.push({ id: ID.test(t.id || '') && t.id.startsWith('t_') ? t.id : newId('t'), name, members: emails(t.members, SETTINGS_LIMITS.teamMembers) });
-    if (teams.length >= SETTINGS_LIMITS.teams) break;
+    teams.push({ id: ID.test(t.id || '') && t.id.startsWith('t_') ? t.id : newId('t'), name, members: emails(t.members, L.teamMembers) });
+    if (teams.length >= L.teams) break;
   }
   const teamIds = new Set(teams.map((t) => t.id));
   const folders = [], folderNames = new Set();
   for (const f of arr(s.folders)) {
-    const name = cleanText(obj(f).name, SETTINGS_LIMITS.name);
+    const name = cleanText(obj(f).name, L.name);
     if (name.length < 1 || folderNames.has(name.toLowerCase())) continue;
     folderNames.add(name.toLowerCase());
     folders.push({ id: ID.test(f.id || '') && f.id.startsWith('f_') ? f.id : newId('f'), name, teams: [...new Set(arr(f.teams).filter((id) => teamIds.has(id)))] });
-    if (folders.length >= SETTINGS_LIMITS.folders) break;
+    if (folders.length >= L.folders) break;
   }
   const members = {};
-  for (const [k, v] of Object.entries(obj(s.members)).slice(0, SETTINGS_LIMITS.members)) {
+  for (const [k, v] of Object.entries(obj(s.members))) {
+    if (Object.keys(members).length >= L.members) break;
     const email = normEmail(k);
     if (email && typeof obj(v).download === 'boolean') members[email] = { download: v.download };
   }
@@ -59,9 +65,20 @@ export function normalizeSettings(raw) {
     externalSharing: s.externalSharing !== false,
     folderMode: s.folderMode === 'manual' ? 'manual' : 'ai',
     folders, teams, members,
-    removed: emails(s.removed, SETTINGS_LIMITS.removed),
+    removed: emails(s.removed, L.removed),
     driveExport: { enabled: d.enabled === true, sharedDriveId: typeof d.sharedDriveId === 'string' ? d.sharedDriveId.slice(0, 200) : '', shareAttendees: d.shareAttendees === true },
   };
+}
+
+// For writes: the settings without truncation, and the first cap they exceed (the caller answers 400).
+export function settingsForWrite(raw) {
+  const s = normalizeSettings(raw, { limits: null }), L = SETTINGS_LIMITS;
+  const error = s.teams.length > L.teams ? 'too_many_teams'
+    : s.teams.some((t) => t.members.length > L.teamMembers) ? 'too_many_team_members'
+    : s.folders.length > L.folders ? 'too_many_folders'
+    : Object.keys(s.members).length > L.members ? 'too_many_overrides'
+    : s.removed.length > L.removed ? 'too_many_removed' : null;
+  return { settings: s, error };
 }
 
 // Company admin: listed in admin_emails or marked admin on the member row, and a member of THIS company.
@@ -95,16 +112,14 @@ export function foldersFor(settings, email, admin = false) {
   return settings.folders.filter((f) => f.teams.some((id) => mine.has(id)));
 }
 
-export function folderVisibleTo(settings, folderName, email) {
-  const name = String(folderName || '').trim().toLowerCase();
-  return !!name && foldersFor(settings, email).some((f) => f.name.toLowerCase() === name);
+// Does one of this person's teams have the company folder with this id?
+export function folderVisibleTo(settings, folderId, email) {
+  return typeof folderId === 'string' && !!folderId && foldersFor(settings, email).some((f) => f.id === folderId);
 }
 
-// The folder names a meeting is filed under (manual choice only; the AI category is not a company folder).
-export function meetingFolderNames(meeting) {
-  const list = arr(meeting?.folders).filter((f) => typeof f === 'string' && f.trim());
-  return list.length ? list : (typeof meeting?.folder === 'string' && meeting.folder.trim() ? [meeting.folder] : []);
-}
+// The company folder a meeting is filed in (meetings.org_folder_id, manual mode only). The personal
+// folder/folders columns (AI category or the owner's own labels) are never a company folder.
+export const meetingFolderId = (meeting) => (typeof meeting?.org_folder_id === 'string' && ID.test(meeting.org_folder_id) ? meeting.org_folder_id : null);
 
 // What the app needs to know about the company's rules for this person (sent with /api/me as user.org).
 export function orgPolicySummary(org, user) {
@@ -112,7 +127,10 @@ export function orgPolicySummary(org, user) {
   const admin = isOrgAdmin(org, user);
   return {
     isAdmin: admin, folderMode: settings.folderMode, externalSharing: settings.externalSharing, domains: Array.isArray(org?.domains) ? org.domains : [],
-    canDownload: canDownload(org, user), myFolders: settings.folderMode === 'manual' ? foldersFor(settings, user?.email, admin).map((f) => f.name) : [],
+    canDownload: canDownload(org, user),
+    // Manual mode: every company folder (to show a meeting's folder name) and the ones this person may file into.
+    folders: settings.folderMode === 'manual' ? settings.folders.map(({ id, name }) => ({ id, name })) : [],
+    myFolders: settings.folderMode === 'manual' ? foldersFor(settings, user?.email, admin).map(({ id, name }) => ({ id, name })) : [],
   };
 }
 

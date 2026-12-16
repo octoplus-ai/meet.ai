@@ -91,6 +91,31 @@ test('by default the recap reaches only the owner; "my company" adds colleagues;
   await seedNotifications(db,{autoRecap:false,attendees});
   const off=fixture();await off.notify(meeting);assert.deepEqual(off.sent.map(x=>x.to),['owner@example.invalid']);
 });
+test('the company lookup runs only for attendee recaps, and its failure never costs the owner email or the pushes',async()=>{
+  const attendees=[{email:'colleague@example.invalid',responseStatus:'accepted'}];
+  const run=async(prefs,orgs=null)=>{
+    await seedNotifications(db,{attendees,integrations:{hook:{autoPush:true,url:'https://hooks.example.invalid/x'}}});
+    await db.query('update app_users set sharing_prefs=$1,org_id=$2 where id=$3',[prefs,randomUUID(),ids.user]);
+    const orgQueries=[],sent=[],pushed=[];
+    const database=async(path,options)=>{if(path.startsWith('organizations?')){orgQueries.push(path);if(orgs)return orgs(path);throw new Error('db unavailable');}return rest(path,options);};
+    const f=createMeetingNotifier({database,ownerToken:async()=>'owner-token',botSender:async()=>null,backupReady:()=>false,relaySender:async()=>null,
+      token:()=>randomUUID().replaceAll('-',''),logger:{log(){},error(){}},push:async(name)=>{pushed.push(name);return{ok:true,id:'push'};},
+      send:async(_token,message)=>{sent.push(message.to);return{ok:true,status:200,id:'gmail-fixture'};}});
+    await f.notify(meeting);
+    return{orgQueries,sent,pushed};
+  };
+  const onlyMe=await run({shareLevel:'me'});
+  assert.deepEqual(onlyMe.orgQueries,[],'no attendee recaps: the company is not even looked up');
+  assert.deepEqual(onlyMe.sent,['owner@example.invalid']);assert.deepEqual(onlyMe.pushed,['hook']);
+  const broken=await run({shareLevel:'org'});
+  assert.equal(broken.orgQueries.length,1);
+  assert.deepEqual(broken.sent,['owner@example.invalid'],'attendees left out, the owner still gets theirs');
+  assert.deepEqual(broken.pushed,['hook'],'integration pushes still go');
+  // Before the settings migration (42703 on the settings column) the company still counts, without a policy.
+  const early=await run({shareLevel:'org'},(path)=>{if(path.includes('settings'))throw Object.assign(new Error('Supabase 400: 42703'),{code:'42703',status:400});return[{id:'o',domains:['example.invalid']}];});
+  assert.equal(early.orgQueries.length,4,'queue and the colleague delivery: each tries with settings, then without');
+  assert.deepEqual(early.sent.sort(),['colleague@example.invalid','owner@example.invalid']);
+});
 test('turning external access off stops external recaps that were already queued',async()=>{
   await seedNotifications(db,{attendees:[{email:'client@client.invalid'}]});await db.query('update app_users set sharing_prefs=$1 where id=$2',[{autoRecap:true,externalAccess:true},ids.user]);
   const offline=fixture({ownerToken:async()=>null});await offline.notify(meeting);await ready();

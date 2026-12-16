@@ -5,16 +5,23 @@
 //   addMember     { email, role?, download?, teams? }   company domains only; pre-provisions the account so the
 //                                                       first Google sign-in lands in the company with its plan
 //   updateMember  { email, role?, download?, teams? }
-//   removeMember  { email }                             detaches, signs out, never re-joins by domain
+//   removeMember  { email }                             detaches, signs out, never re-joins by domain; the account
+//                                                       goes back to free with auto-join off and the default bot
+//                                                       name, and their future scheduled meetings are skipped
+//                                                       (error 'removed_from_company'). NOT done: Drive files
+//                                                       already shared with them keep their Drive permission.
 //   saveTeams     { teams: [{ id?, name, members }] }
 //   saveFolders   { folderMode, folders: [{ id?, name, teams }] }
-//   savePolicies  { downloadsDefault?, externalSharing?, driveExport?: { enabled, sharedDriveId, shareAttendees } }
+//   savePolicies  { downloadsDefault?, externalSharing?, driveExport?: { enabled?, shareAttendees? } }
+//                 The Shared Drive id is set by OctoMeet only (internal /api/admin/orgs); sending another one is 403.
+// Caps (teams, folders, team members, overrides, removed people) answer 400 instead of truncating.
 import { sb } from './lib/supa.js';
 import { requireZoomMutation } from './lib/zoom-security.js';
 import { emailDomain, defaultBotName } from './lib/org.js';
 import { normalizeSettings, isOrgAdmin, canDownload, teamsOf, normEmail } from './lib/org-settings.js';
 import { sessionViewer, loadOrg, updateSettings, USER_FIELDS } from './lib/org-access.js';
 import { parseDriveId, exportEnabled } from './lib/drive-export.js';
+import { handOffFollowers } from './lib/org-meetings.js';
 
 const enc = encodeURIComponent;
 const fail = (status, error) => Object.assign(new Error(error), { status, code: error });
@@ -60,7 +67,7 @@ const withTeams = (settings, email, teamIds) => {
   return settings.teams.map((t) => ({ ...t, members: want.has(t.id) ? [...new Set([...t.members, email])] : t.members.filter((m) => m !== email) }));
 };
 
-export function createOrgAdminHandler({ database = sb, env = process.env, mutationGuard = requireZoomMutation } = {}) {
+export function createOrgAdminHandler({ database = sb, env = process.env, mutationGuard = requireZoomMutation, handOff = handOffFollowers, now = Date.now } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     try {
@@ -108,7 +115,15 @@ export function createOrgAdminHandler({ database = sb, env = process.env, mutati
           return { ...s, members, removed: [...s.removed, email], teams: s.teams.map((t) => ({ ...t, members: t.members.filter((m) => m !== email) })) };
         }, deps);
         if (user) {
-          await database(`app_users?id=eq.${enc(user.id)}&org_id=eq.${enc(org.id)}`, { method: 'PATCH', body: { org_id: null, org_role: null } });
+          // Their future scheduled meetings first (a retry still finds them in the company if a later step fails).
+          const at = new Date(now()).toISOString();
+          const skipped = (await database(`meetings?user_id=eq.${enc(user.id)}&status=eq.scheduled&start_time=gt.${enc(at)}`, {
+            method: 'PATCH', prefer: 'return=representation', body: { status: 'skipped', error: 'removed_from_company', status_synced_at: at },
+          })) || [];
+          // Colleagues following one of those meetings keep their bot: the oldest follower takes it over.
+          for (const m of skipped) if (!m.org_primary_id) await Promise.resolve().then(() => handOff(m.id)).catch(() => console.error('[org-admin] follower hand-off failed'));
+          // Out of the company: no company plan, no company bot name, no bot joining on their own calendar.
+          await database(`app_users?id=eq.${enc(user.id)}&org_id=eq.${enc(org.id)}`, { method: 'PATCH', body: { org_id: null, org_role: null, auto_join: false, plan: 'free', notetaker_name: 'OctoMeet AI' } });
           await database(`sessions?user_id=eq.${enc(user.id)}`, { method: 'DELETE' });
         }
       } else if (body.action === 'saveTeams') {
@@ -119,18 +134,22 @@ export function createOrgAdminHandler({ database = sb, env = process.env, mutati
         if (!Array.isArray(body.folders)) throw fail(400, 'invalid_folders');
         await updateSettings(org.id, (s) => ({ ...s, folderMode: body.folderMode === 'manual' ? 'manual' : 'ai', folders: body.folders.map((f) => ({ id: f?.id, name: f?.name, teams: f?.teams })) }), deps);
       } else if (body.action === 'savePolicies') {
-        let driveExport;
-        if (body.driveExport && typeof body.driveExport === 'object') {
-          const sharedDriveId = body.driveExport.sharedDriveId ? parseDriveId(body.driveExport.sharedDriveId) : '';
-          if (sharedDriveId === null || (body.driveExport.enabled && !sharedDriveId)) throw fail(400, 'invalid_drive');
-          driveExport = { enabled: !!body.driveExport.enabled, sharedDriveId, shareAttendees: !!body.driveExport.shareAttendees };
-        }
-        await updateSettings(org.id, (s) => ({
-          ...s,
-          ...(typeof body.downloadsDefault === 'boolean' ? { downloadsDefault: body.downloadsDefault } : {}),
-          ...(typeof body.externalSharing === 'boolean' ? { externalSharing: body.externalSharing } : {}),
-          ...(driveExport ? { driveExport } : {}),
-        }), deps);
+        const drive = body.driveExport && typeof body.driveExport === 'object' ? body.driveExport : null;
+        await updateSettings(org.id, (s) => {
+          let driveExport = s.driveExport;
+          if (drive) {
+            // Only OctoMeet sets the Shared Drive id; the company admin switches the copy on/off.
+            if (drive.sharedDriveId !== undefined && parseDriveId(drive.sharedDriveId) !== parseDriveId(s.driveExport.sharedDriveId)) throw fail(403, 'drive_managed_by_octomeet');
+            const enabled = typeof drive.enabled === 'boolean' ? drive.enabled : s.driveExport.enabled;
+            if (enabled && !parseDriveId(s.driveExport.sharedDriveId)) throw fail(400, 'drive_not_configured');
+            driveExport = { ...s.driveExport, enabled, shareAttendees: typeof drive.shareAttendees === 'boolean' ? drive.shareAttendees : s.driveExport.shareAttendees };
+          }
+          return {
+            ...s, driveExport,
+            ...(typeof body.downloadsDefault === 'boolean' ? { downloadsDefault: body.downloadsDefault } : {}),
+            ...(typeof body.externalSharing === 'boolean' ? { externalSharing: body.externalSharing } : {}),
+          };
+        }, deps);
       } else {
         throw fail(400, 'unknown_action');
       }

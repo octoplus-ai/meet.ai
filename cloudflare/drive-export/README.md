@@ -7,7 +7,7 @@ Copia el MP4 de cada grabación desde R2 a la **unidad compartida de Google Driv
 
 ## Cómo funciona
 
-1. El cron de la app (`api/cron/auto-join.js`) busca reuniones terminadas de empresas con la copia prendida que todavía tienen el video completo. Por cada una llama a `POST /export` de este Worker, firmado con HMAC.
+1. El cron de la app (`api/cron/auto-join.js`) busca reuniones terminadas de empresas con la copia prendida que todavía tienen el video completo. Por cada una llama a `POST /export` de este Worker, firmado con HMAC. La firma incluye la dirección (`app->worker` o `worker->app`), así que una firma de un tramo no sirve en el otro; por eso la app y el Worker se publican juntos.
 2. El Worker crea una instancia del Workflow con id = id de la reunión. Si la instancia ya existe:
    - si terminó, devuelve el archivo;
    - si falló, la reinicia;

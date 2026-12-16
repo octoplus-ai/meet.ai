@@ -70,24 +70,24 @@ export function zoomWebhookChallenge(plainToken, secret = process.env.ZOOM_WEBHO
   if (!secret || typeof plainToken !== 'string' || !plainToken || plainToken.length > 1024) throw zoomError('invalid_challenge', 400);
   return { plainToken, encryptedToken: createHmac('sha256', secret).update(plainToken).digest('hex') };
 }
-export async function zoomRawBody(req) {
+export async function zoomRawBody(req, max = 262144) {
   // Vercel restores the original bytes as data/end events and exposes a lazy JSON
   // getter separately. Never access that getter before authenticating the body.
   const raw = req.rawBody ?? Object.getOwnPropertyDescriptor(req, 'body')?.value;
   if (typeof raw === 'string' || Buffer.isBuffer(raw)) {
-    if (Buffer.byteLength(raw) > 262144) throw zoomError('body_too_large', 413);
+    if (Buffer.byteLength(raw) > max) throw zoomError('body_too_large', 413);
     return Buffer.from(raw);
   }
   if (typeof req.on === 'function') return new Promise((resolve, reject) => {
     const chunks = []; let size = 0;
-    req.on('data', chunk => { const bytes = Buffer.from(chunk); size += bytes.length; if (size > 262144) reject(zoomError('body_too_large', 413)); else chunks.push(bytes); });
+    req.on('data', chunk => { const bytes = Buffer.from(chunk); size += bytes.length; if (size > max) reject(zoomError('body_too_large', 413)); else chunks.push(bytes); });
     req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', () => reject(zoomError('raw_body_required', 400)));
     req.on('aborted', () => reject(zoomError('raw_body_required', 400)));
   });
   if (!req[Symbol.asyncIterator]) throw zoomError('raw_body_required', 400);
   const chunks = []; let size = 0;
-  for await (const chunk of req) { const bytes = Buffer.from(chunk); size += bytes.length; if (size > 262144) throw zoomError('body_too_large', 413); chunks.push(bytes); }
+  for await (const chunk of req) { const bytes = Buffer.from(chunk); size += bytes.length; if (size > max) throw zoomError('body_too_large', 413); chunks.push(bytes); }
   return Buffer.concat(chunks);
 }
 export function safeRtmsServerUrls(value) {

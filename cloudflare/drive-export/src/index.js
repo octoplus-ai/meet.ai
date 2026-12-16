@@ -2,7 +2,7 @@
 // The Workflow (DriveExport) copies the recording from R2 to the client's Google Shared Drive (export.js).
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { NonRetryableError } from 'cloudflare:workflows';
-import { verifyBody, SIGNATURE_HEADER } from './sign.js';
+import { verifyBody, SIGNATURE_HEADER, APP_TO_WORKER } from './sign.js';
 import { googleToken } from './google-auth.js';
 import { runExport, startOrStatus } from './export.js';
 
@@ -26,7 +26,7 @@ export default {
     const url = new URL(request.url);
     if (request.method !== 'POST' || url.pathname !== '/export') return json({ error: 'not_found' }, 404);
     const raw = await request.text();
-    if (raw.length > 16384 || !(await verifyBody(env.EXPORT_HMAC_SECRET, raw, request.headers.get(SIGNATURE_HEADER)))) return json({ error: 'unauthorized' }, 401);
+    if (raw.length > 16384 || !(await verifyBody(env.EXPORT_HMAC_SECRET, APP_TO_WORKER, raw, request.headers.get(SIGNATURE_HEADER)))) return json({ error: 'unauthorized' }, 401);
     let params;
     try { params = JSON.parse(raw); } catch { return json({ error: 'invalid_json' }, 400); }
     try {

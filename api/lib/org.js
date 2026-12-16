@@ -3,6 +3,8 @@
 // time /api/me sees them; admins are listed in organizations.admin_emails. The org's bot name is
 // mirrored into every member's app_users.notetaker_name, so every existing bot-dispatch path (pending,
 // auto-join, calendar, event-bot) uses it without changes.
+import { withoutColumn } from "./supa.js";
+
 const enc = encodeURIComponent;
 export const ORG_LIMITS = { name: 80, botName: 60, logoBytes: 256 * 1024, domains: 10, admins: 20 };
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -71,14 +73,16 @@ export function orgSummary(org, role) {
 export async function resolveOrg(sb, user) {
   if (!user?.id) return null;
   if (user.org_id) {
-    const org = (await sb(`organizations?id=eq.${enc(user.org_id)}&select=${ORG_FIELDS},settings`))?.[0];
+    const q = `organizations?id=eq.${enc(user.org_id)}`;
+    const org = (await withoutColumn(() => sb(`${q}&select=${ORG_FIELDS},settings`), () => sb(`${q}&select=${ORG_FIELDS}`)))?.[0];
     if (!org) return null;
     const role = roleFor(org, user.email) === "admin" ? "admin" : (user.org_role === "admin" ? "admin" : "member");
     return { org, role };
   }
   const domain = emailDomain(user.email);
   if (!domain || PUBLIC_DOMAINS.has(domain)) return null;
-  const org = (await sb(`organizations?domains=cs.${enc("{" + domain + "}")}&select=${ORG_FIELDS},settings&order=created_at.asc&limit=1`))?.[0];
+  const q = `organizations?domains=cs.${enc("{" + domain + "}")}&order=created_at.asc&limit=1`;
+  const org = (await withoutColumn(() => sb(`${q}&select=${ORG_FIELDS},settings`), () => sb(`${q}&select=${ORG_FIELDS}`)))?.[0];
   if (!org) return null;
   const removed = Array.isArray(org.settings?.removed) ? org.settings.removed.map((e) => String(e).toLowerCase()) : [];
   if (removed.includes(String(user.email || "").toLowerCase())) return null;

@@ -2,7 +2,7 @@
 // internal staff (APP_INTERNAL_EMAILS), members of a registered company (organizations.domains) and
 // the testers an internal admin adds in Configuración (table app_access: a full email or a whole
 // "@domain"). Everyone else is turned away at the Google callback. Access control fails CLOSED.
-import { sb } from "./supa.js";
+import { sb, withoutColumn } from "./supa.js";
 import { isInternalAccount } from "./internal-plan.js";
 
 const enc = encodeURIComponent;
@@ -40,7 +40,8 @@ export async function accessForEmail(rawEmail, { database = sb, env = process.en
   if (hit) return { allowed: true, source: hit.entry === email ? "email" : "domain", plan: ACCESS_PLANS.includes(hit.plan) ? hit.plan : "free" };
   if (!PUBLIC_DOMAINS.has(domain)) {
     // A person a company admin removed (Administración > Usuarios) no longer gets in through the company domain.
-    const orgs = await database(`organizations?domains=cs.${enc("{" + domain + "}")}&select=id,settings&order=created_at.asc&limit=1`);
+    const q = `organizations?domains=cs.${enc("{" + domain + "}")}&order=created_at.asc&limit=1`;
+    const orgs = await withoutColumn(() => database(`${q}&select=id,settings`), () => database(`${q}&select=id`)); // before the settings migration
     const removed = Array.isArray(orgs?.[0]?.settings?.removed) && orgs[0].settings.removed.map((e) => String(e).toLowerCase()).includes(email);
     if (orgs?.length && !removed) return { allowed: true, source: "company", plan: null };
   }

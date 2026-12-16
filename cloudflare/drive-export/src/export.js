@@ -5,7 +5,7 @@
 //   find existing file (appProperties octomeetMeeting) -> R2 size -> person's folder (find or create)
 //   -> share the folder with its owner (reader) -> resumable session -> chunks -> extra readers -> callback.
 // Every step is idempotent, so retries and restarts never duplicate the file.
-import { signBody, SIGNATURE_HEADER } from './sign.js';
+import { signBody, SIGNATURE_HEADER, WORKER_TO_APP } from './sign.js';
 
 export const CHUNK = 16 * 1024 * 1024; // multiple of 256 KiB, small enough for the Worker's memory
 export const MAX_CHUNKS = 2000; // 32 GB; a stuck session fails instead of looping forever
@@ -136,7 +136,7 @@ export async function uploadChunk(ctx, session, r2Key, size) {
 export async function sendCallback(ctx, payload) {
   const body = JSON.stringify(payload);
   const r = await ctx.fetch(ctx.env.APP_CALLBACK_URL, {
-    method: 'POST', headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: await signBody(ctx.env.EXPORT_HMAC_SECRET, body, ctx.now()) }, body,
+    method: 'POST', headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: await signBody(ctx.env.EXPORT_HMAC_SECRET, WORKER_TO_APP, body, ctx.now()) }, body,
   });
   if (!r.ok) throw new Error(`callback_${r.status}`);
   return true;

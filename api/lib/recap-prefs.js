@@ -16,8 +16,9 @@ export function shareLevel(user) {
   const p = user?.sharing_prefs || {};
   if (SHARE_LEVELS.includes(p.shareLevel)) return p.shareLevel;
   if (p.autoRecap !== true) return "me";
-  if (p.externalAccess === true) return "external";
-  return p.internalAccess === false ? "me" : "org";
+  // Older switches: internal off wins (even with external on, that person never shared with colleagues).
+  if (p.internalAccess === false) return "me";
+  return p.externalAccess === true ? "external" : "org";
 }
 
 // The three legacy switches written next to the level, so older clients and reports read the same thing.

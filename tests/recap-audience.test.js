@@ -34,4 +34,8 @@ test('share levels map back to the older switches', () => {
   assert.deepEqual(prefsForLevel('external'), { shareLevel: 'external', autoRecap: true, internalAccess: true, externalAccess: true });
   for (const level of SHARE_LEVELS) assert.equal(shareLevel({ sharing_prefs: prefsForLevel(level) }), level);
   assert.equal(shareLevel({ sharing_prefs: { shareLevel: 'bogus', autoRecap: true } }), 'org');
+  // Older accounts: internal off + external on was never "share with everyone".
+  assert.equal(shareLevel({ sharing_prefs: { autoRecap: true, internalAccess: false, externalAccess: true } }), 'me');
+  assert.equal(shareLevel({ sharing_prefs: { autoRecap: true, externalAccess: true } }), 'external');
+  assert.equal(shareLevel({}), 'me', 'never chose: only me');
 });

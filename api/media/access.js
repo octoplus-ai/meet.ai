@@ -11,10 +11,14 @@ export function createMediaAccessHandler({ authorize = authorizeLegacyMedia, may
       const query = new URL(req.url, 'https://local').searchParams;
       const auth = await authorize(req, query.get('meetingId'), query.get('share'));
       if (!auth) return res.status(401).end();
-      // "Save as" needs the company's download permission (Administración > Políticas); playing does not.
+      // Downloads need the company's permission (Administración > Políticas). Without it only ranged playback is
+      // served (a <video> always sends Range, 4 MB per answer): no "save as" redirect and no whole-file redirect for
+      // a request without Range. This is a deterrent, not DRM: a script can still collect the ranges one by one.
+      const kind = query.get('kind') || 'recording';
       const download = query.get('download') === '1';
-      if (download && !(await mayDownload(auth, auth.viewer))) return res.status(403).json({ error: 'download_not_allowed' });
-      await stream(req, res, auth.meeting, query.get('kind') || 'recording', { download });
+      const wholeFile = download || (req.method === 'GET' && !req.headers?.range);
+      if (kind !== 'cover' && wholeFile && !(await mayDownload(auth, auth.viewer))) return res.status(403).json({ error: 'download_not_allowed' });
+      await stream(req, res, auth.meeting, kind, { download });
     } catch (error) {
       if (res.headersSent) return res.destroy();
       return res.status([400, 404, 416, 502, 503].includes(error.status) ? error.status : 500).end();

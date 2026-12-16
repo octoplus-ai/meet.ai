@@ -1,7 +1,7 @@
 // Internal admin (APP_INTERNAL_EMAILS only): create and list company accounts.
 // GET  -> { orgs: [...] }
 // POST { name, domains, adminEmails } -> creates the org and attaches existing users of those domains.
-import { sb } from "../lib/supa.js";
+import { sb, withoutColumn } from "../lib/supa.js";
 import { currentUser } from "../lib/session.js";
 import { isInternalAccount } from "../lib/internal-plan.js";
 import { requireZoomMutation } from "../lib/zoom-security.js";
@@ -21,7 +21,8 @@ export default async function handler(req, res) {
     if (!isInternalAccount(user)) return res.status(403).json({ error: "forbidden" });
 
     if (req.method === "GET") {
-      const orgs = (await sb(`organizations?select=bot_name,domains,setup_done,logo_version,created_at,settings,${ORG_POOL_FIELDS}&order=created_at.desc&limit=200`)) || [];
+      const q = (extra) => sb(`organizations?select=bot_name,domains,setup_done,logo_version,created_at,${extra}${ORG_POOL_FIELDS}&order=created_at.desc&limit=200`);
+      const orgs = (await withoutColumn(() => q("settings,"), () => q(""))) || []; // before the settings migration
       // This month's hours against each company's pool (companies without a pool show none).
       for (const o of orgs) {
         try { o.usage = usageSummary(await poolStateForOrg(o)); } catch { o.usage = null; }

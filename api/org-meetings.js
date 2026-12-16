@@ -14,6 +14,8 @@ export function readOnlyMeeting(row, access) {
   rest.reports = rest.reports ? (Array.isArray(rest.reports) ? rest.reports : [rest.reports]) : [];
   const out = serializeLegacyMedia(serializeRtmsMedia(rest));
   if (access !== 'owner' && access !== 'admin') out.drive_link = null; // team readers may have no Drive access
+  // The Drive export details (file id, failed shares, attempts) are the owner's: admins and teams never get them.
+  if (access !== 'owner' && out.stage_info?.driveExport) { const { driveExport, ...stage } = out.stage_info; out.stage_info = stage; }
   return { ...out, shares: [], link_access: 'restricted' };
 }
 

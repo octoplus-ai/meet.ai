@@ -29,3 +29,14 @@ export async function sb(path, { method = "GET", body, prefer } = {}) {
   }
   return data;
 }
+
+// Deploy order: the app can run before a migration adds a column (organizations.settings, settings_version,
+// meetings.org_folder_id). PostgREST answers 400 with 42703 (unknown column in a select or filter) or PGRST204
+// (unknown column in a write). Readers then retry without it, so the column reads as absent ({} / null).
+export const missingColumn = (e) => e?.code === '42703' || e?.code === 'PGRST204';
+// PostgREST in.() lists stay short (URL length): 100 values per query.
+export const chunks = (list, size = 100) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
+
+export async function withoutColumn(read, fallback) {
+  try { return await read(); } catch (e) { if (!missingColumn(e)) throw e; return fallback(); }
+}

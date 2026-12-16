@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import * as recapPrefs from '../api/lib/recap-prefs.js';
 import { externalSharingAllowed } from '../api/lib/org-settings.js';
-const settingsGlobals = { ...recapPrefs, externalSharingAllowed };
+import { withoutColumn } from '../api/lib/supa.js';
+const settingsGlobals = { ...recapPrefs, externalSharingAllowed, withoutColumn };
 
 function loadHandler(path, globals = {}) {
   const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -104,6 +105,7 @@ test('share level: "only me" until the user chooses, explicit older choices kept
   assert.equal((await run({ id: 't2', email: 'bob@client.example', sharing_prefs: { autoRecap: true } })).level, 'org');
   assert.equal((await run({ id: 't3', email: 'bob@client.example', sharing_prefs: { autoRecap: true, externalAccess: true } })).level, 'external');
   assert.equal((await run({ id: 't4', email: 'bob@client.example', sharing_prefs: { autoRecap: true, internalAccess: false } })).level, 'me');
+  assert.equal((await run({ id: 't4b', email: 'bob@client.example', sharing_prefs: { autoRecap: true, internalAccess: false, externalAccess: true } })).level, 'me', 'internal off never became "outside my organization"');
   const chose = await run({ id: 't5', email: 'bob@client.example', sharing_prefs: {} }, { shareLevel: 'external' });
   assert.deepEqual(chose.saved, { shareLevel: 'external', autoRecap: true, internalAccess: true, externalAccess: true });
   assert.equal((await run({ id: 't6', email: 'bob@client.example', sharing_prefs: {} }, { shareLevel: 'everyone' })).code, 400);
@@ -115,4 +117,18 @@ test('share level: "only me" until the user chooses, explicit older choices kept
   const legacy = await run({ id: 't8', email: 'bob@client.example', sharing_prefs: { shareLevel: 'org' } }, { externalAccess: true, autoRecap: true });
   assert.equal(Object.hasOwn(legacy.saved, 'shareLevel'), false, 'an older client posting the switches decides through them');
   assert.equal(recapPrefs.shareLevel({ sharing_prefs: legacy.saved }), 'external');
+  // Before the settings migration the company row has no settings column: no company policy, never a failed request.
+  const missing = Object.assign(new Error('Supabase 400: 42703'), { code: '42703', status: 400 });
+  const handler = loadHandler('../api/settings.js', {
+    ...settingsGlobals, parseCookies: () => ({ om_session: 'fixture' }),
+    sb: async (path) => {
+      if (path.startsWith('sessions?')) return [{ user_id: 't9' }];
+      if (path.startsWith('organizations?')) { if (path.includes('settings')) throw missing; return [{ id: 'o', name: 'Acme', bot_name: 'Acme AI' }]; }
+      return [{ id: 't9', email: 'bob@acme.example', org_id: 'o', sharing_prefs: { shareLevel: 'external' } }];
+    },
+  });
+  const early = response(); await handler({ method: 'GET' }, early);
+  assert.equal(early.code, 200);
+  assert.equal(early.body.share_level, 'external');
+  assert.equal(early.body.notetaker_name, 'Acme AI');
 });

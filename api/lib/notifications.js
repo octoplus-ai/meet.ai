@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { sb } from './supa.js';
+import { sb, withoutColumn } from './supa.js';
 import { getValidToken } from './google.js';
 import { randomToken } from './session.js';
 import { getBotSender, getRelaySender, sendViaGmail, sendMail, reportEmail } from './email.js';
@@ -41,10 +41,12 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
     && (meeting.capture_mode !== 'zoom_rtms' || (!meeting.stage_info?.deletion && meeting.stage_info?.rtmsSessionId === job.capture_session_id));
 
   // The owner's company: its other email domains count as colleagues, and its admin may turn off sharing
-  // outside the company (Administración > Políticas). A failed lookup throws, so the job retries.
+  // outside the company (Administración > Políticas). A failed lookup throws: an attendee delivery retries, and
+  // notify() still queues the owner's own email and the integration pushes (attendees are left out).
   async function shareContext(owner) {
     if (!owner?.org_id) return { externalAllowed: true, orgDomains: [] };
-    const org = (await database(`organizations?id=eq.${enc(owner.org_id)}&select=id,domains,settings&limit=1`))?.[0];
+    const q = `organizations?id=eq.${enc(owner.org_id)}&limit=1&select=id,domains`;
+    const org = (await withoutColumn(() => database(`${q},settings`), () => database(q)))?.[0]; // before the settings migration: no policy
     return { externalAllowed: org ? externalSharingAllowed(org) : true, orgDomains: org?.domains || [] };
   }
 
@@ -148,8 +150,10 @@ export function createMeetingNotifier({ database = sb, ownerToken = getValidToke
       const owner = (await database(`app_users?id=eq.${enc(current.user_id)}&select=id,email,plan,sharing_prefs,integrations,org_id`))?.[0];
       if (!owner?.email) return { skipped: true };
       const recipients = new Set([owner.email.toLowerCase()]);
-      const ctx = await shareContext(owner);
-      if (recapToAttendees(owner)) {
+      // Company rules only matter when attendee recaps are on; a failed lookup never costs the owner their email.
+      let ctx = null;
+      if (recapToAttendees(owner)) ctx = await shareContext(owner).catch(() => { logger.error('[recap] company policy unavailable, attendees skipped for', meeting.id); return null; });
+      if (ctx) {
         let attendees = list(current.attendees);
         if (current.calendar_event_id) {
           const googleToken = await ownerToken(current.user_id).catch(() => null);

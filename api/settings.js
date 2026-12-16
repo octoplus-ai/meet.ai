@@ -1,5 +1,5 @@
 // GET/POST user settings (auto_join, notetaker_name) on app_users.
-import { sb } from "./lib/supa.js";
+import { sb, withoutColumn } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
 import { defaultBotName } from "./lib/org.js";
 import { SHARE_LEVELS, prefsForLevel, effectiveShareLevel } from "./lib/recap-prefs.js";
@@ -29,7 +29,11 @@ export default async function handler(req, res) {
     // Report Sharing defaults. Who gets the recap is one level (api/lib/recap-prefs.js): "me" until the user
     // chooses; defaults are shown, never written, so "never chose" stays distinguishable.
     const prefDefaults = { oneClick: true, internalRole: "Editor", updateCalendar: true };
-    const companyOf = async (orgId) => (orgId ? (await sb(`organizations?id=eq.${encodeURIComponent(orgId)}&select=id,name,bot_name,settings`))[0] || null : null);
+    const companyOf = async (orgId) => {
+      if (!orgId) return null;
+      const q = `organizations?id=eq.${encodeURIComponent(orgId)}&select=id,name,bot_name`;
+      return (await withoutColumn(() => sb(`${q},settings`), () => sb(q)))?.[0] || null; // before the settings migration: no company policy
+    };
     if (req.method === "GET") {
       const u = await sb(`app_users?id=eq.${uid}&select=id,email,plan,auto_join,notetaker_name,recall_calendar_id,recall_calendar_status,sharing_prefs,policy,org_id`);
       const row = u[0] || {};

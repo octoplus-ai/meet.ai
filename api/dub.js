@@ -51,8 +51,10 @@ export default async function handler(req, res) {
       if (!m) return res.status(401).end();
       const dub = (m.dubs && m.dubs[lang]) || null;
       if (!dub || !dub.id) return res.status(404).end();
-      // "Save as" (download=1) needs the owner's company download permission; playing does not.
-      if (url.searchParams.get("download") === "1" && !(await downloadAllowed({ access: "owner", meeting: m }, null))) return res.status(403).end();
+      // Downloads need the owner's company permission: without it, no "save as" (download=1) and no request
+      // without Range (a whole file); ranged playback is unchanged. A deterrent, not DRM (see api/media/access.js).
+      const wholeFile = url.searchParams.get("download") === "1" || !req.headers.range;
+      if (wholeFile && !(await downloadAllowed({ access: "owner", meeting: m }, null))) return res.status(403).end();
       // Pass through the browser's Range header so the dubbed video seeks smoothly (a plain full
       // download would re-fetch the whole file on every scrub).
       const range = req.headers.range;

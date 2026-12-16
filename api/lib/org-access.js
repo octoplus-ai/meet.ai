@@ -1,25 +1,29 @@
 // Who may READ a meeting. The one rule every read path shares (company meetings list/detail, report, transcript,
 // media): the owner; an admin of the owner's company; or, in manual folder mode, a member of a team assigned to
-// a folder the meeting is filed in. Viewers and the owner must belong to the same company. Editing stays with
+// the company folder the meeting is filed in (meetings.org_folder_id; never the personal folder/folders).
+// Viewers and the owner must belong to the same company. Editing stays with
 // the owner (and folder changes with company admins): see api/meeting-folder.js. Share links (shared-report,
 // share tokens) keep their own rules and are not part of this.
-import { sb } from './supa.js';
+import { sb, withoutColumn, chunks } from './supa.js';
 import { ORG_FIELDS } from './org.js';
-import { normalizeSettings, isOrgAdmin, canDownload, folderVisibleTo, meetingFolderNames, foldersFor, externalSharingAllowed } from './org-settings.js';
+import { normalizeSettings, settingsForWrite, isOrgAdmin, canDownload, folderVisibleTo, meetingFolderId, foldersFor, externalSharingAllowed } from './org-settings.js';
 import { isCompanyRecipient } from './recap-prefs.js';
 import { parseCookies } from './session.js';
 
 const enc = encodeURIComponent;
 const fail = (status, error) => Object.assign(new Error(error), { status, code: error });
 
-// Compare-and-set on the settings jsonb: a concurrent admin edit is never lost.
+// Compare-and-set on organizations.settings_version: a concurrent admin edit is never lost. A change that would
+// pass a cap (teams, folders, members of a team, overrides, removed people) is refused with 400, never truncated.
 export async function updateSettings(orgId, change, { database = sb } = {}) {
+  if (!UUID.test(orgId || '')) throw fail(404, 'not_found');
   for (let attempt = 0; attempt < 3; attempt++) {
-    const org = (await database(`organizations?id=eq.${enc(orgId)}&select=id,settings`))?.[0];
+    const org = (await database(`organizations?id=eq.${enc(orgId)}&select=id,settings,settings_version`))?.[0];
     if (!org) throw fail(404, 'not_found');
-    const prior = org.settings && typeof org.settings === 'object' ? org.settings : {};
-    const next = normalizeSettings(change(normalizeSettings(prior)));
-    const saved = await database(`organizations?id=eq.${enc(org.id)}&settings=eq.${enc(JSON.stringify(prior))}`, { method: 'PATCH', prefer: 'return=representation', body: { settings: next, updated_at: new Date().toISOString() } });
+    const version = Number.isSafeInteger(org.settings_version) ? org.settings_version : 0;
+    const { settings: next, error } = settingsForWrite(change(normalizeSettings(org.settings, { limits: null })));
+    if (error) throw fail(400, error);
+    const saved = await database(`organizations?id=eq.${enc(org.id)}&settings_version=eq.${version}`, { method: 'PATCH', prefer: 'return=representation', body: { settings: next, settings_version: version + 1, updated_at: new Date().toISOString() } });
     if (saved?.length) return next;
   }
   throw fail(409, 'busy_try_again');
@@ -36,13 +40,15 @@ export function meetingAccess({ viewer, meeting, owner, org }) {
   if (!org?.id || !owner?.id || owner.id !== meeting.user_id || owner.org_id !== org.id || viewer.org_id !== org.id) return null;
   if (isOrgAdmin(org, viewer)) return 'admin';
   const settings = normalizeSettings(org.settings);
-  if (settings.folderMode === 'manual' && meetingFolderNames(meeting).some((name) => folderVisibleTo(settings, name, viewer.email))) return 'team';
+  if (settings.folderMode === 'manual' && folderVisibleTo(settings, meetingFolderId(meeting), viewer.email)) return 'team';
   return null;
 }
 
 export async function loadOrg(orgId, { database = sb } = {}) {
   if (!UUID.test(orgId || '')) return null;
-  return (await database(`organizations?id=eq.${enc(orgId)}&select=${ORG_SELECT}`))?.[0] || null;
+  // Before the settings migration: the company without settings ({}), never a failed request.
+  const rows = await withoutColumn(() => database(`organizations?id=eq.${enc(orgId)}&select=${ORG_SELECT}`), () => database(`organizations?id=eq.${enc(orgId)}&select=${ORG_FIELDS}`));
+  return rows?.[0] || null;
 }
 export async function loadUser(userId, { database = sb } = {}) {
   if (!UUID.test(userId || '')) return null;
@@ -97,12 +103,12 @@ export async function ownerSharePolicy(ownerId, { database = sb } = {}) {
   return { externalAllowed, outside: (emails) => (externalAllowed ? [] : emails.filter((e) => !isCompanyRecipient(owner.email, e, org?.domains))) };
 }
 
-const inList = (values) => `(${values.map((v) => `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')})`;
-const LIST_KEYS = ['id', 'user_id', 'title', 'start_time', 'end_time', 'duration_min', 'status', 'folder', 'folders', 'source', 'platform', 'capture_mode'];
-const LIST_FIELDS = `${LIST_KEYS.join(',')},stage_info,reports(category)`;
+const LIST_KEYS = ['id', 'user_id', 'title', 'start_time', 'end_time', 'duration_min', 'status', 'folder', 'folders', 'org_folder_id', 'source', 'platform', 'capture_mode'];
+const listFields = (keys) => `${keys.join(',')},stage_info,reports(category)`;
 
 // Company meetings this viewer may read, besides their own list: admins get every member's; team members (manual
-// folder mode) get those filed in their teams' folders. Optional filters: userId, folder. Light rows only.
+// folder mode) get those filed in their teams' company folders (org_folder_id). Optional filters: userId, folder
+// (a company folder id). Light rows only, with folder_name for the company folder.
 export async function listOrgMeetings(viewer, { database = sb, userId = null, folder = null, limit = 300 } = {}) {
   const empty = { meetings: [], members: [], admin: false, folders: [] };
   if (!viewer?.org_id) return empty;
@@ -110,29 +116,44 @@ export async function listOrgMeetings(viewer, { database = sb, userId = null, fo
   if (!org) return empty;
   const admin = isOrgAdmin(org, viewer);
   const settings = normalizeSettings(org.settings);
-  const folders = foldersFor(settings, viewer.email, admin).map((f) => f.name);
+  const manual = settings.folderMode === 'manual';
+  const mine = foldersFor(settings, viewer.email, admin);
+  const folders = manual ? mine.map(({ id, name }) => ({ id, name })) : [];
   const members = (await database(`app_users?org_id=eq.${enc(org.id)}&select=${USER_FIELDS}&order=email.asc`)) || [];
   let ids = members.map((m) => m.id).filter((id) => UUID.test(id || ''));
   if (userId) ids = UUID.test(userId) ? ids.filter((id) => id === userId) : [];
-  let folderFilter = '';
+  let folderIds = null; // null: no folder filter (admins)
   if (folder) {
-    const name = String(folder).trim().slice(0, 60);
-    if (!admin && !folders.some((f) => f.toLowerCase() === name.toLowerCase())) return { ...empty, admin, members: [], folders };
-    folderFilter = `&folder=eq.${enc(name)}`;
+    if (!manual || !mine.some((f) => f.id === folder)) return { ...empty, admin, folders };
+    folderIds = [folder];
   } else if (!admin) {
-    if (settings.folderMode !== 'manual' || !folders.length) return { ...empty, folders };
-    folderFilter = `&folder=in.${enc(inList(folders))}`;
+    if (!manual || !mine.length) return { ...empty, folders };
+    folderIds = mine.map((f) => f.id);
   }
   if (!ids.length) return { meetings: [], members: admin ? members : [], admin, folders };
-  const rows = (await database(`meetings?user_id=in.(${ids.join(',')})&status=neq.skipped${folderFilter}&select=${LIST_FIELDS}&order=start_time.desc.nullslast&limit=${Math.max(1, Math.min(limit, 500))}`)) || [];
+  const cap = Math.max(1, Math.min(limit, 500));
+  const folderFilter = folderIds ? `&org_folder_id=in.(${folderIds.map(enc).join(',')})` : '';
+  const rows = [];
+  for (const part of chunks(ids)) {
+    const base = `meetings?user_id=in.(${part.join(',')})&status=neq.skipped`, tail = `&order=start_time.desc.nullslast&limit=${cap}`;
+    // Before the org_folder_id migration nothing is filed in a company folder: admins still list everything.
+    rows.push(...((await withoutColumn(
+      () => database(`${base}${folderFilter}&select=${listFields(LIST_KEYS)}${tail}`),
+      () => (folderIds ? [] : database(`${base}&select=${listFields(LIST_KEYS.filter((k) => k !== 'org_folder_id'))}${tail}`)),
+    )) || []));
+  }
+  rows.sort((a, b) => String(b.start_time || '').localeCompare(String(a.start_time || '')));
   const byId = new Map(members.map((m) => [m.id, m]));
+  const names = new Map(settings.folders.map((f) => [f.id, f.name]));
   const meetings = rows.filter((row) => !row.stage_info?.deletion).filter((row) => meetingAccess({ viewer, meeting: row, owner: byId.get(row.user_id), org }))
+    .slice(0, cap)
     .map((row) => {
       const owner = byId.get(row.user_id) || {};
       const report = Array.isArray(row.reports) ? row.reports[0] : row.reports;
       // Light rows, named fields only (never share tokens or report content).
       const light = Object.fromEntries(LIST_KEYS.map((k) => [k, row[k] ?? null]));
-      return { ...light, category: report?.category || null, owner: { id: owner.id, name: owner.name || '', email: owner.email || '' }, mine: row.user_id === viewer.id };
+      const folderId = manual ? meetingFolderId(row) : null;
+      return { ...light, org_folder_id: folderId, folder_name: folderId ? names.get(folderId) || null : null, category: report?.category || null, owner: { id: owner.id, name: owner.name || '', email: owner.email || '' }, mine: row.user_id === viewer.id };
     });
   return { meetings, members: admin ? members.map(({ id, email, name, picture }) => ({ id, email, name, picture })) : [], admin, folders };
 }
