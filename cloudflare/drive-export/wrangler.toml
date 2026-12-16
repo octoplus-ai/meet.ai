@@ -1,0 +1,18 @@
+# OctoMeet: copies each recording MP4 from R2 to the client's Google Shared Drive (README.md).
+# Secrets (wrangler secret put, never in this file): GOOGLE_SA_KEY, EXPORT_HMAC_SECRET, APP_CALLBACK_URL.
+name = "octomeet-drive-export"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "RECORDINGS"
+bucket_name = "octomeet-recordings"
+
+[[workflows]]
+name = "octomeet-drive-export"
+binding = "DRIVE_EXPORT"
+class_name = "DriveExport"
+
+[observability]
+enabled = true

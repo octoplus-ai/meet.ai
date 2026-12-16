@@ -7,6 +7,7 @@ import { isInternalAccount } from "../lib/internal-plan.js";
 import { requireZoomMutation } from "../lib/zoom-security.js";
 import { cleanText, normalizeDomains, normalizeEmails, roleFor, ORG_LIMITS, UUID_RE } from "../lib/org.js";
 import { ORG_POOL_FIELDS, poolStateForOrg, usageSummary, monthKey, prevMonthKey } from "../lib/org-usage.js";
+import { driveSettings, parseDriveId } from "../lib/drive-export.js";
 
 const enc = encodeURIComponent;
 const MEMBER_PLANS = new Set(["starter", "pro", "business", "enterprise"]);
@@ -23,6 +24,7 @@ export default async function handler(req, res) {
       // This month's hours against each company's pool (companies without a pool show none).
       for (const o of orgs) {
         try { o.usage = usageSummary(await poolStateForOrg(o)); } catch { o.usage = null; }
+        o.drive_export = driveSettings(o);
         delete o.usage_alerts;
       }
       return res.status(200).json({ orgs });
@@ -31,6 +33,22 @@ export default async function handler(req, res) {
     requireZoomMutation(req);
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
 
+    // Copy of every recording to the company's Google Shared Drive (drive-export.js). Stored under
+    // usage_alerts.driveExport with a compare-and-set, so a usage alert written at the same time is not lost.
+    if (body.action === "drive") {
+      if (!UUID_RE.test(String(body.orgId || ""))) return res.status(400).json({ error: "invalid_org" });
+      const sharedDriveId = body.sharedDriveId ? parseDriveId(body.sharedDriveId) : "";
+      if (sharedDriveId === null || (body.enabled && !sharedDriveId)) return res.status(400).json({ error: "invalid_drive" });
+      const driveExport = { enabled: !!body.enabled, sharedDriveId, shareAttendees: !!body.shareAttendees };
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const org = (await sb(`organizations?id=eq.${enc(body.orgId)}&select=id,usage_alerts`))?.[0];
+        if (!org) return res.status(404).json({ error: "not_found" });
+        const prior = org.usage_alerts && typeof org.usage_alerts === "object" ? org.usage_alerts : {};
+        const saved = await sb(`organizations?id=eq.${enc(org.id)}&usage_alerts=eq.${enc(JSON.stringify(prior))}`, { method: "PATCH", prefer: "return=representation", body: { usage_alerts: { ...prior, driveExport }, updated_at: new Date().toISOString() } });
+        if (saved?.length) return res.status(200).json({ ok: true, drive_export: driveSettings(saved[0]) });
+      }
+      return res.status(409).json({ error: "busy_try_again" });
+    }
     // Contract terms of an existing company: hour pool, extra hours for this month, what happens past
     // the pool, and the plan every member gets (applied to current members now and to new ones on join).
     if (body.action === "terms") {

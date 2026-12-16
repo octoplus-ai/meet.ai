@@ -281,6 +281,19 @@ test('usage alerts go out once at 80% and once at 100%, to company admins and Oc
   assert.ok(w.mail.every((m) => !/[–—]/.test(m.subject + m.html + m.text)), 'no long dashes in customer email');
 });
 
+test('usage alerts prune old months but keep the company Drive setting stored next to them', async () => {
+  const w = await world({ pool: 10 });
+  const drive = { enabled: true, sharedDriveId: '0AFixtureSharedDrive9', shareAttendees: false };
+  const old = { '2026-01': 80, '2026-02': 80, '2026-03': 80, '2026-04': 80, '2026-05': 80, '2026-06': 100 };
+  await w.db.query('update organizations set usage_alerts = $1', [JSON.stringify({ ...old, driveExport: drive })]);
+  await recorded(w, U.a, 500);
+  assert.equal(await w.orgUsage.checkOrgUsageAlerts(U.a), 80);
+  const alerts = (await w.db.query('select usage_alerts from organizations')).rows[0].usage_alerts;
+  assert.deepEqual(alerts.driveExport, drive);
+  // Same month rule as before: the last five months already alerted plus this one.
+  assert.deepEqual(Object.keys(alerts).filter((k) => /^\d{4}-\d{2}$/.test(k)).sort(), ['2026-02', '2026-03', '2026-04', '2026-05', '2026-06', w.orgUsage.monthKey()].sort());
+});
+
 test('the monthly report covers last month once, with the extra blocks to bill', async () => {
   const w = await world({ pool: 10 });
   await recorded(w, U.a, 700, { start: lastMonth() });

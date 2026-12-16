@@ -346,6 +346,7 @@ test('autonomous sweep includes default-on members and legacy calendar members w
     drainMeetingNotifications: async () => [],
     drainMediaPurges: async () => [],
     expireOldVideos: async () => ({ enabled: false, expired: 0 }),
+    queueDriveExports: async () => ({ enabled: false, queued: 0 }),
   });
   vm.runInContext(source('cron/auto-join.js'), context);
   const res = response();

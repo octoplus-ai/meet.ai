@@ -27,3 +27,9 @@ export function videoExpiresAt(meeting, env = process.env) {
   const start = clockStart(meeting);
   return start === null ? null : new Date(start + hours * 3600000).toISOString();
 }
+
+// The company's Google Drive copy of the video (drive-export.js), or null.
+export function driveLink(meeting) {
+  const link = meeting?.stage_info?.driveExport?.link;
+  return typeof link === 'string' && link.startsWith('https://drive.google.com/') ? link : null;
+}

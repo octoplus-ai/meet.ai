@@ -104,6 +104,7 @@ const EXTRA = {
     videoExpired: "This video was kept for the period set by your plan and is no longer stored. The transcript and the full report are still here.",
     audioOnly: "The full video was kept for the period set by your plan. The audio, the transcript and the full report are still here.",
     videoExpires: "The full video stays here until {when}. Download it to keep it; the audio, transcript and report stay.", downloadVideo: "Download video (MP4)",
+    videoInDrive: "A copy of the full video is in your company's Google Drive.", openInDrive: "Open in Drive",
     // report tabs
     notes: "Notes", transcript: "Transcript", deepDive: "Deep Dive", coachingTab: "Coaching", highlightsTab: "Highlights", chaptersTopics: "Chapters & Topics", pitchAnalysis: "Pitch Analysis",
     // notes
@@ -252,6 +253,9 @@ const EXTRA = {
     orgUsageRenews: "The pool renews on the 1st of each month.", orgTerms: "Contract terms", orgEditTerms: "Edit terms", orgNoPool: "No hour pool",
     orgHoursPool: "Hours per month (pool)", orgExtraHours: "Extra hours this month", orgOverage: "Past the pool", orgOverageAllow: "Keep recording, bill extra blocks", orgOverageBlock: "Stop recording",
     orgMemberPlan: "Members' plan", orgMemberPlanNone: "Don't change", orgTermsSave: "Save terms", orgTermsSaved: "Terms saved",
+    orgDrive: "Video copy in Google Drive", orgDriveDesc: "Each recording's MP4 is uploaded to the company's shared drive, in a private folder per person.",
+    orgDriveEnabled: "Upload every recording", orgDriveId: "Shared drive (ID or link)", orgDriveAttendees: "Also share each video with the company's attendees",
+    orgDriveSave: "Save Drive", orgDriveSaved: "Drive saved", orgDriveInvalid: "Paste the shared drive's ID or link",
   },
   es: {
     audioTranslation: "Traducción de audio", translatingAudio: "Traduciendo el audio a", dubKeepsVoices: "Voces con IA, mantiene cada orador", original: "Original",
@@ -261,6 +265,7 @@ const EXTRA = {
     videoExpired: "Este video se guardó durante el plazo de tu plan y ya no está almacenado. La transcripción y el informe completo siguen acá.",
     audioOnly: "El video completo se guardó durante el plazo de tu plan. El audio, la transcripción y el informe completo siguen acá.",
     videoExpires: "El video completo queda acá hasta el {when}. Descargalo para guardarlo; el audio, la transcripción y el informe quedan.", downloadVideo: "Descargar video (MP4)",
+    videoInDrive: "Hay una copia del video completo en el Google Drive de tu empresa.", openInDrive: "Ver en Drive",
     notes: "Notas", transcript: "Transcripción", deepDive: "Análisis profundo", coachingTab: "Coaching", highlightsTab: "Destacados", chaptersTopics: "Capítulos y temas", pitchAnalysis: "Análisis de pitch",
     summary: "Resumen", actionItems: "Tareas", nextSteps: "Próximos pasos", keyQuestions: "Preguntas clave", standard: "estándar", short: "corto",
     noSummary: "No hay resumen disponible para esta reunión.", noActionItems: "No se detectaron tareas.", noNextSteps: "No se detectaron próximos pasos.", noKeyQuestions: "No se detectaron preguntas clave.",
@@ -402,6 +407,9 @@ const EXTRA = {
     orgUsageRenews: "La bolsa se renueva el día 1 de cada mes.", orgTerms: "Condiciones del contrato", orgEditTerms: "Editar condiciones", orgNoPool: "Sin bolsa de horas",
     orgHoursPool: "Horas por mes (bolsa)", orgExtraHours: "Horas adicionales este mes", orgOverage: "Al superar la bolsa", orgOverageAllow: "Seguir grabando y facturar bloques extra", orgOverageBlock: "Dejar de grabar",
     orgMemberPlan: "Plan de los miembros", orgMemberPlanNone: "No cambiar", orgTermsSave: "Guardar condiciones", orgTermsSaved: "Condiciones guardadas",
+    orgDrive: "Copia del video en Google Drive", orgDriveDesc: "El MP4 de cada grabación se sube a la unidad compartida de la empresa, en una carpeta privada por persona.",
+    orgDriveEnabled: "Subir todas las grabaciones", orgDriveId: "Unidad compartida (ID o link)", orgDriveAttendees: "Compartir también cada video con los participantes de la empresa",
+    orgDriveSave: "Guardar Drive", orgDriveSaved: "Drive guardado", orgDriveInvalid: "Pegá el ID o el link de la unidad compartida",
   },
 };
 // Merge order: base table, machine-generated languages (i18n-extra.js), then the
@@ -877,6 +885,7 @@ export function adaptReal(m) {
     videoExpired: !!(m.stage_info && m.stage_info.videoExpired),
     audioOnly: !!(m.stage_info && m.stage_info.videoTrimmed), // full video expired, the audio copy plays (cost-v2 v3)
     videoExpiresAt: m.video_expires_at || null, // when the full video goes (VIDEO_FULL_HOURS); download before that
+    driveLink: typeof m.drive_link === "string" && m.drive_link.startsWith("https://drive.google.com/") ? m.drive_link : null, // company Drive copy (owner only)
     captureMode: m.capture_mode || null,
     savedRecording: savedRecordingUrl(m.recording_url),
     // Owner's Link Access choice; legacy rows with a minted token default to public (their
@@ -1800,6 +1809,8 @@ const fmtHours = (h) => (Number(h) || 0).toLocaleString(LOC(), { maximumFraction
 // Recording download through the app's media route: download=1 makes R2 answer "Save as" (signed file name).
 const videoDownloadUrl = (src) => (typeof src === "string" && src.startsWith("/api/media/access?") ? src + "&download=1" : src);
 const fmtExpiry = (iso) => { try { return new Date(iso).toLocaleString(LOC(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }); } catch (e) { return iso; } };
+// The company's Google Drive copy of the recording (drive-export); Drive itself checks who may open it.
+const DriveLink = ({ href }) => <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"><Folder size={13} /> {tr("openInDrive")}</a>;
 function OrgUsageMeter({ usage }) {
   if (!usage) return null;
   const pct = Math.min(100, Math.max(0, usage.pct || 0));
@@ -1845,6 +1856,35 @@ function OrgBrandingSettings({ org, onSaved }) {
         <div className="flex justify-end"><button type="button" disabled={busy || d.name.trim().length < 2} onClick={save} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{tr("orgSave")}</button></div>
       </div>
     </>
+  );
+}
+// Internal admins: copy of every recording to the company's Google Shared Drive (api/lib/drive-export.js).
+function OrgDriveEditor({ org, onSaved }) {
+  const cur = org.drive_export || {};
+  const [f, setF] = useState({ enabled: !!cur.enabled, sharedDriveId: cur.sharedDriveId || "", shareAttendees: !!cur.shareAttendees });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch("/api/admin/orgs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "drive", orgId: org.id, ...f }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error === "invalid_drive" ? tr("orgDriveInvalid") : d.error || "error");
+      toast(tr("orgDriveSaved")); onSaved();
+    } catch (e) { setErr(e.message); setBusy(false); }
+  };
+  const id = `org-${org.id}-drive`;
+  return (
+    <div className="mt-3 rounded-lg bg-slate-50 p-4">
+      <div className="text-[13px] font-semibold text-slate-700">{tr("orgDrive")}</div>
+      <p className="mb-3 text-[12px] text-slate-500">{tr("orgDriveDesc")}</p>
+      <label className="mb-2 flex items-center gap-2 text-[13px] text-slate-700"><input type="checkbox" checked={f.enabled} onChange={(e) => setF((x) => ({ ...x, enabled: e.target.checked }))} /> {tr("orgDriveEnabled")}</label>
+      <label htmlFor={id} className="block text-[12px] font-semibold text-slate-600">{tr("orgDriveId")}
+        <input id={id} value={f.sharedDriveId} onChange={(e) => setF((x) => ({ ...x, sharedDriveId: e.target.value }))} placeholder="https://drive.google.com/drive/folders/..." className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-violet-400" /></label>
+      <label className="mt-2 flex items-center gap-2 text-[13px] text-slate-700"><input type="checkbox" checked={f.shareAttendees} onChange={(e) => setF((x) => ({ ...x, shareAttendees: e.target.checked }))} /> {tr("orgDriveAttendees")}</label>
+      {err && <p className="mt-2 text-[12px] text-rose-600">{err}</p>}
+      <div className="mt-3 flex justify-end"><button type="button" disabled={busy || (f.enabled && !f.sharedDriveId.trim())} onClick={save} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-60">{busy ? <Loader2 size={14} className="mr-1 inline animate-spin" /> : null}{tr("orgDriveSave")}</button></div>
+    </div>
   );
 }
 // Internal admins only: create and list company accounts.
@@ -2007,6 +2047,7 @@ function OrgAdminPanel() {
                 <button type="button" onClick={() => setEditing(editing === o.id ? null : o.id)} aria-expanded={editing === o.id} className="rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-violet-700 hover:bg-violet-50">{tr("orgEditTerms")}</button>
               </div>
               {editing === o.id && <OrgTermsEditor org={o} onSaved={() => { setEditing(null); load(); }} />}
+              {editing === o.id && <OrgDriveEditor org={o} onSaved={() => { setEditing(null); load(); }} />}
             </div>
           ))}
       </div>
@@ -7084,18 +7125,24 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
         {!shared && <LiveCoachPanel meeting={meeting} user={user} />}
         {meeting.video ? (
           <div className="mb-5">
-            {meeting.audioOnly && <p className="mb-2 text-[12px] text-slate-500">{tr("audioOnly")}</p>}
+            {meeting.audioOnly && !meeting.driveLink && <p className="mb-2 text-[12px] text-slate-500">{tr("audioOnly")}</p>}
             {!meeting.audioOnly && meeting.videoExpiresAt && (
               <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
                 <span>{tr("videoExpires").replace("{when}", fmtExpiry(meeting.videoExpiresAt))}</span>
                 <a href={videoDownloadUrl(meeting.video)} className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"><Download size={13} /> {tr("downloadVideo")}</a>
+                {meeting.driveLink && <DriveLink href={meeting.driveLink} />}
+              </p>
+            )}
+            {meeting.driveLink && (meeting.audioOnly || !meeting.videoExpiresAt) && (
+              <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
+                <span>{tr("videoInDrive")}</span><DriveLink href={meeting.driveLink} />
               </p>
             )}
             <MeetingVideo audioOnly={meeting.audioOnly} videoRef={videoRef} src={meeting.video} coverAt={meeting.coverAt} markers={markers} turns={meeting.transcript} subtitles={meeting.subtitles} meetingId={meeting.id} shareTok={shared ? shareTok : null} coverDone={!!meeting.cover_url} coverUrl={meeting.cover_url || null} durationMin={meeting.durationMin} dubs={meeting.dubs} nameMap={fullNameMap} speakerTimeline={(meeting.coaching && meeting.coaching.speakerTimeline) || []} />
           </div>
         ) : (
           <div className="mb-5 flex aspect-video w-full items-center justify-center rounded-2xl border border-slate-200 bg-gradient-to-br from-violet-50 to-violet-50 text-center text-sm text-slate-500">
-            <div className="px-6">{meeting.status && meeting.status !== "done" ? <span className="inline-flex items-center gap-2"><StatusBadge status={meeting.status} captureMode={meeting.captureMode} /> {statusSummary(meeting.status, meeting.captureMode)}</span> : <><Video size={28} className="mx-auto mb-2 text-violet-300" />{tr(meeting.videoExpired ? "videoExpired" : "recordingWillAppear")}</>}</div>
+            <div className="px-6">{meeting.status && meeting.status !== "done" ? <span className="inline-flex items-center gap-2"><StatusBadge status={meeting.status} captureMode={meeting.captureMode} /> {statusSummary(meeting.status, meeting.captureMode)}</span> : <><Video size={28} className="mx-auto mb-2 text-violet-300" />{tr(meeting.videoExpired ? "videoExpired" : "recordingWillAppear")}{meeting.driveLink && <div className="mt-2"><DriveLink href={meeting.driveLink} /></div>}</>}</div>
           </div>
         )}
 

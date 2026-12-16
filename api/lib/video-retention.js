@@ -11,6 +11,7 @@
 import { sb } from './supa.js';
 import { deleteR2Keys } from './media-purge.js';
 import { fullVideoHours } from './video-window.js';
+import { exportEnabled, driveExportMembers, exportHoldsVideo } from './drive-export.js';
 
 export { fullVideoHours };
 
@@ -28,14 +29,14 @@ export const audioKey = (owner, meetingId) => `recordings/${owner}/${meetingId}-
 
 const BASE = 'meetings?capture_mode=eq.inhouse_bot&status=eq.done&recording_url=not.is.null';
 
-export async function expireOldVideos({ database = sb, deleteKeys = deleteR2Keys, env = process.env, now = Date.now, limit = 10, budgetMs = 8000 } = {}) {
+export async function expireOldVideos({ database = sb, deleteKeys = deleteR2Keys, env = process.env, now = Date.now, limit = 10, budgetMs = 8000, exportMembers = driveExportMembers } = {}) {
   const all = retentionDays(env), full = fullVideoHours(env);
   if (!all && !full) return { enabled: false, expired: 0 };
   const started = now();
   const cap = Math.max(1, Math.min(limit, 50));
   const cutoff = (d) => enc(new Date(started - d * 86400000).toISOString());
   const cutoffHours = (h) => enc(new Date(started - h * 3600000).toISOString());
-  const select = `&select=id,user_id,stage_info,recording_url&order=start_time.asc&limit=${cap}`;
+  const select = `&select=id,user_id,stage_info,recording_url,start_time,end_time&order=start_time.asc&limit=${cap}`;
 
   // One meeting and its colleague copies get the same patch.
   const apply = async (row, patch) => {
@@ -75,10 +76,15 @@ export async function expireOldVideos({ database = sb, deleteKeys = deleteR2Keys
       ...((await database(`${q}&end_time=lt.${cut}${select}`)) || []),
       ...((await database(`${q}&end_time=is.null&start_time=lt.${cut}${select}`)) || []),
     ];
+    // Companies copying their videos to Google Drive (drive-export.js): a pending copy keeps the video a little longer.
+    // If that lookup fails, nothing is trimmed this run (the next cron run retries).
+    let members = null, lookupFailed = false;
+    if (rows.length && exportEnabled(env)) members = await exportMembers({ database }).catch(() => { lookupFailed = true; return null; });
     for (const row of rows) {
-      if (now() - started >= budgetMs) break;
+      if (lookupFailed || now() - started >= budgetMs) break;
       const audio = row.stage_info?.audioArchive;
       if (!eligible(row) || row.stage_info?.videoTrimmed || typeof audio !== 'string' || !audio.startsWith('https://')) continue;
+      if (exportHoldsVideo(row, members, full, now())) continue;
       try {
         await deleteKeys(videoKeys(row.user_id, row.id), { env });
         const at = new Date(now()).toISOString();

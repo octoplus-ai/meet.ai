@@ -111,7 +111,9 @@ export async function checkOrgUsageAlerts(userId) {
   const level = ALERT_LEVELS.find((l) => pct >= l) || 0;
   const prior = state.org.usage_alerts && typeof state.org.usage_alerts === "object" ? state.org.usage_alerts : {};
   if (!level || level <= Number(prior[state.key] || 0)) return null;
-  const keep = Object.keys(prior).sort().slice(-5); // a few months of history is enough
+  // A few months of history is enough. Other keys (driveExport, drive-export.js) are company settings: kept.
+  const months = Object.keys(prior).filter((k) => /^\d{4}-\d{2}$/.test(k));
+  const keep = [...Object.keys(prior).filter((k) => !months.includes(k)), ...months.sort().slice(-5)];
   const next = Object.fromEntries([...keep.map((k) => [k, prior[k]]), [state.key, level]]);
   const claimed = await sb(`organizations?id=eq.${enc(state.org.id)}&usage_alerts=eq.${enc(JSON.stringify(prior))}`, { method: "PATCH", prefer: "return=representation", body: { usage_alerts: next } });
   if (!claimed?.length) return null;

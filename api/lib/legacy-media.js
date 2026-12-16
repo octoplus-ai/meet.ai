@@ -7,7 +7,7 @@ import { sb } from './supa.js';
 import { parseCookies } from './session.js';
 import { authorizedShare, resolveShareToken } from './share.js';
 import { MEDIA_CHUNK, rtmsMediaRange } from './rtms-media.js';
-import { videoExpiresAt } from './video-window.js';
+import { videoExpiresAt, driveLink } from './video-window.js';
 
 const enc = encodeURIComponent;
 const ID = /^[a-f0-9-]{36}$/i;
@@ -48,7 +48,11 @@ export function serializeLegacyMedia(meeting, share, options) {
     ? `/api/media/access?meetingId=${enc(meeting.id)}&kind=${kind}${share ? `&share=${enc(share)}` : ''}`
     : kind === 'recording' ? meeting.recording_url : meeting.cover_url;
   // video_expires_at: when the full video goes and only the audio copy stays (video-window.js), for the player notice.
-  return { ...meeting, recording_url: local('recording'), cover_url: local('cover'), video_expires_at: videoExpiresAt(meeting, options?.env) };
+  // drive_link: the company's Google Drive copy, for the meeting's own user only; share-link viewers (who have no
+  // Drive access) get neither the link nor the export details.
+  const { driveExport, ...stageRest } = meeting.stage_info || {};
+  const stage_info = share && driveExport ? stageRest : meeting.stage_info;
+  return { ...meeting, stage_info, recording_url: local('recording'), cover_url: local('cover'), video_expires_at: videoExpiresAt(meeting, options?.env), drive_link: share ? null : driveLink(meeting) };
 }
 
 export async function authorizedLegacyMedia(req, meetingId, share, { database = sb, resolveShare = resolveShareToken } = {}) {

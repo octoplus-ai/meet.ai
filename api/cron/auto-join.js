@@ -7,6 +7,7 @@ import { sweepRtmsDeletions } from '../lib/rtms-cleanup.js';
 import { drainMeetingNotifications } from '../lib/notifications.js';
 import { drainMediaPurges } from '../lib/media-purge.js';
 import { expireOldVideos } from '../lib/video-retention.js';
+import { queueDriveExports } from '../lib/drive-export.js';
 
 export const config = { maxDuration: 60 };
 
@@ -50,6 +51,8 @@ export default async function handler(req, res) {
     await drainMediaPurges({ limit: 2, budgetMs: 10000 }).catch(() => {});
     // Video retention (cost-v2): no-op unless VIDEO_RETENTION_DAYS is set.
     await expireOldVideos({ limit: 10, budgetMs: 8000 }).catch(() => {});
+    // Company copies to Google Drive (drive-export.js): no-op unless DRIVE_EXPORT_URL is set.
+    await queueDriveExports({ limit: 5, budgetMs: 6000 }).catch(() => {});
     res.status(200).json({ ok: true, users: users.length, results });
   } catch (e) {
     res.status(500).json({ error: String(e.message || e) });
