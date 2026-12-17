@@ -197,6 +197,16 @@ test('stop persists even when native service is unreachable and OAuth has been r
   const res=response();await status(callback({status:'joining'},dispatch),res);assert.equal(res.body.stop,true);
   assert.equal((await db.query('select status from meetings')).rows[0].status,'processing');
 });
+test('disconnect and deauthorization succeed while the RTMS service is unreachable or RTMS is off',async()=>{
+  provider=async url=>{if(url.startsWith('https://rtms.example.invalid/'))throw new Error('service offline');return null;};
+  assert.equal(await rtms.disconnectRtmsUser(ids.user),true);assert.equal((await zoom.getRtmsConnectionState(ids.user)).connected,false);
+  await seed(db);requests=[];
+  const event={event:'app_deauthorized',event_ts:Date.now()+1000,payload:{client_id:'fixture-client',account_id:'account',user_id:'operator'}};
+  assert.deepEqual(await rtms.handleRtmsEvent(event),{ok:true});assert.equal((await zoom.getRtmsConnectionState(ids.user)).connected,false);
+  await seed(db);requests=[];const enabled=process.env.ZOOM_RTMS_ENABLED;process.env.ZOOM_RTMS_ENABLED='false';
+  try{assert.equal(await rtms.disconnectRtmsUser(ids.user),true);}finally{process.env.ZOOM_RTMS_ENABLED=enabled;}
+  assert.equal(requests.some(x=>x.url.startsWith('https://rtms.example.invalid/')),false);
+});
 test('the existing stop endpoint recognizes Zoom canonical meeting identity and never discards native media',async()=>{
   const dispatch=await start();await db.query("insert into sessions values('owner-session',$1,now()+interval '1 hour'),('other-session',$2,now()+interval '1 hour')",[ids.user,ids.other]);
   const body={meetingUrl:'https://us02web.zoom.us/wc/89985000930/join?pwd=different'};

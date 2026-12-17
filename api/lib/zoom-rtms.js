@@ -18,9 +18,14 @@ export async function rtmsService(path, body) {
   return data;
 }
 export async function disconnectRtmsUser(userId, options = {}) {
-  // Persist stop intent before making requests; worker heartbeat also receives stop:true.
-  const revoked = await revokeZoomConnection(userId, { ...options, revokeProvider: !options.deauthorized,
-    stopStreams: () => rtmsService(`/v1/users/${enc(userId)}/revoke`, { reason: options.deauthorized ? 'revoked' : 'user_requested' }) });
+  // Persist stop intent before making requests; worker heartbeat also receives stop:true, so telling the RTMS
+  // service is only a shortcut. It is skipped when RTMS is off, and a failure never fails the disconnect or the
+  // deauthorization webhook (the Zoom connection is already revoked locally at that point).
+  const stopStreams = rtmsConfigured() ? async () => {
+    try { await rtmsService(`/v1/users/${enc(userId)}/revoke`, { reason: options.deauthorized ? 'revoked' : 'user_requested' }); }
+    catch (error) { console.warn('zoom disconnect: RTMS stop not delivered', error?.code || 'error'); }
+  } : undefined;
+  const revoked = await revokeZoomConnection(userId, { ...options, revokeProvider: !options.deauthorized, stopStreams });
   if (!revoked && !options.deauthorized) throw zoomError('zoom_disconnect_changed', 409);
   return revoked;
 }
