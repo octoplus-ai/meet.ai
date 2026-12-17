@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { createGoogleOAuthState, consumeGoogleOAuthState, clearGoogleOAuthCookie, googleRedirectUri, googleRequestOrigin, GOOGLE_OAUTH_COOKIE } from '../api/lib/google-oauth-state.js';
-import { GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES } from '../api/lib/google-scopes.js';
+import { GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES, GOOGLE_INVITE_SCOPES } from '../api/lib/google-scopes.js';
 import { accessForEmail } from '../api/lib/access.js';
 
 const canonical = 'meet.octoplusteam.com', legacy = 'meet-ai-three-beige.vercel.app', shareToken = 'a'.repeat(48);
@@ -21,7 +21,7 @@ const startSource = await readSource('start'), callbackSource = await readSource
 function handlers({ providerFailure = false, verified = true, email = 'santiago@octoplusteam.com', access = null } = {}) {
   const calls = [], writes = [];
   const bindings = { URL, URLSearchParams, Date, encodeURIComponent, console: { error() {} }, process: { env },
-    createGoogleOAuthState, clearGoogleOAuthCookie, googleRequestOrigin, GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES,
+    createGoogleOAuthState, clearGoogleOAuthCookie, googleRequestOrigin, GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES, GOOGLE_INVITE_SCOPES,
     accessForEmail: access || ((who) => accessForEmail(who, { database: async () => { throw new Error('built-in accounts never query the database'); } })),
     googleRedirectUri,
     consumeGoogleOAuthState: (req, query) => consumeGoogleOAuthState(req, query, { env }),
@@ -159,6 +159,22 @@ test('everyone signs in with the minimum Google scopes; only ?perm=full adds cal
   const f = handlers(), res = response();
   await f.start({ method: 'GET', headers: { host: legacy }, url: '/api/auth/google/start?perm=full' }, res);
   assert.equal(new URL(res.headers.location).searchParams.get('perm'), 'full');
+});
+
+test('?perm=invite (modo Read.ai) adds only calendar event writes, incrementally; bad combinations fail closed', async () => {
+  const invite = await startScopes('?perm=invite');
+  assert.deepEqual(invite, [...GOOGLE_BASE_SCOPES, 'https://www.googleapis.com/auth/calendar.events']);
+  assert.deepEqual(invite, [...GOOGLE_INVITE_SCOPES]);
+  assert.equal(invite.some(s => /gmail/.test(s)), false, 'no gmail.send');
+  const f = handlers(), res = response();
+  await f.start({ method: 'GET', headers: { host: canonical }, url: '/api/auth/google/start?perm=invite' }, res);
+  const loc = new URL(res.headers.location);
+  assert.equal(loc.searchParams.get('include_granted_scopes'), 'true', 'keeps what the account already granted');
+  assert.equal(loc.searchParams.get('access_type'), 'offline');
+  for (const bad of ['?perm=invite&perm=invite', '?perm=invite&perm=full', '?perm=invite&share=' + shareToken, '?perm=INVITE']) assert.equal(await startScopes(bad), '?auth_error=oauth_start_failed', bad);
+  const g = handlers(), bounced = response();
+  await g.start({ method: 'GET', headers: { host: legacy }, url: '/api/auth/google/start?perm=invite' }, bounced);
+  assert.equal(new URL(bounced.headers.location).searchParams.get('perm'), 'invite', 'the old-host bounce keeps it');
 });
 
 test('pilot access: an email without access gets a clear error and no account, session or token is written', async () => {

@@ -16,6 +16,13 @@ export const GOOGLE_FULL_SCOPES = Object.freeze([
   "https://www.googleapis.com/auth/gmail.send",
 ]);
 
+// ?perm=invite ("modo Read.ai", api/lib/bot-guest.js): an INCREMENTAL grant of calendar.events only, so OctoMeet can add
+// the notetaker as a guest to the meetings the person organizes. No gmail.send. include_granted_scopes keeps the rest.
+export const GOOGLE_INVITE_SCOPES = Object.freeze([
+  ...GOOGLE_BASE_SCOPES,
+  "https://www.googleapis.com/auth/calendar.events",
+]);
+
 // Any of these lets OctoMeet list the user's events, which auto-join needs. Google's consent screen lets people
 // leave the Calendar box unticked: the sign-in still works, but no meeting is ever detected or joined.
 const CALENDAR_READ_SCOPES = new Set([

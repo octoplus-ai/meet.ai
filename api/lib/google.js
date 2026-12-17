@@ -2,6 +2,7 @@
 import { sb } from "./supa.js";
 import { extractMeetingUrl } from "../../shared/meeting-platform.js";
 import { octoMeetNote, withOctoBlock } from "./calendar-note.js";
+import { guestFieldsOf } from "./calendar-guests.js";
 
 export async function getValidToken(userId, { timeoutMs = 8000 } = {}) {
   const r = await sb(`oauth_tokens?user_id=eq.${userId}&provider=eq.google&select=*`);
@@ -152,6 +153,7 @@ export async function listUpcomingEvents(userId, { days = 7 } = {}) {
     organizer: e.organizer?.email || null,
     status: e.status || "confirmed",
     selfDeclined: (e.attendees || []).some((a) => a.self && a.responseStatus === "declined"),
+    ...guestFieldsOf(e), // organizerSelf, guests, hangoutLink, guestMark: the notetaker-as-guest rules (bot-guest.js)
   }));
   // truncated = the cap cut a pending page: the list is INCOMPLETE. Arming can proceed, but
   // the disarm pass must not treat missing-from-list as cancelled (mass-skip hazard).

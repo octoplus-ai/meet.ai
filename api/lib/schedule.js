@@ -11,6 +11,7 @@ import { disableRtmsMeeting } from './zoom-rtms.js';
 import { httpsServiceOrigin } from './service-url.js';
 import { findOrgPrimary, createFollower, convertToFollower, handOffFollowers } from './org-meetings.js';
 import { loadCaptureModes, sendsBot } from './capture-mode.js';
+import { loadBotGuestContext, ensureBotGuests } from './bot-guest.js';
 
 // Rows disarmed because their owner records from the browser only (capture mode 'extension'). Switching back
 // to hybrid or bot re-arms them like a cancelled-then-restored calendar event.
@@ -253,6 +254,10 @@ export async function scheduleBot(userId, { meetingUrl, title, joinAt, endAt, ca
 // Schedule hosted AND invited events, including tentative/unanswered invitations.
 // Organizer identity and calendar write permission are not prerequisites to attend.
 export async function armUserCalendar(userId, { botName, days = 7 } = {}) {
+  // The notetaker's own Google account never arms its own calendar: it is a GUEST of the meetings it records
+  // (bot-guest.js), so arming its calendar would send a second notetaker to the same meeting.
+  const guest = await loadBotGuestContext(userId);
+  if (guest.botAccount) return { armed: 0, already: 0, skipped: 0, disarmed: 0, total: 0, botAccount: true };
   const captureMode = (await loadCaptureModes(sb, [userId]))[userId];
   if (!sendsBot(captureMode)) return { armed: 0, extensionOnly: true, disarmed: await disarmForExtension(userId) };
   const { events, error, truncated, fetchedAt } = await listUpcomingEvents(userId, { days });
@@ -268,6 +273,9 @@ export async function armUserCalendar(userId, { botName, days = 7 } = {}) {
     else if (res.already) already++;
     else skipped++;
   }
+  // "Modo Read.ai": the notetaker as a guest of the Meet meetings this person organizes, so it enters without
+  // knocking. Best effort and independent of the arming above (never throws, never changes a meeting row).
+  const guests = await ensureBotGuests(userId, events, guest);
 
   // DISARM pass: armed rows whose calendar event vanished (cancelled/deleted) or was declined
   // must not send a bot into a dead room. Skipped entirely when the fetch was TRUNCATED (cap
@@ -298,7 +306,7 @@ export async function armUserCalendar(userId, { botName, days = 7 } = {}) {
       disarmed++;
     }
   }
-  return { armed, already, skipped, disarmed, total: events.length };
+  return { armed, already, skipped, disarmed, total: events.length, botGuestInvited: guests.invited };
 }
 
 // Capture mode 'extension': the owner's notetakers that have not started yet are cancelled (their colleagues share

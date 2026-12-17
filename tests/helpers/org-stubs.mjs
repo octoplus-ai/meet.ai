@@ -3,6 +3,7 @@
 // notetaker paths are no-ops. Spread FIRST into the context so a test's own stubs still win.
 import { cleanTakeaways, saveReportRow } from "../../api/lib/key-takeaways.js";
 import * as captureMode from "../../api/lib/capture-mode.js";
+import { guestFieldsOf } from "../../api/lib/calendar-guests.js";
 
 export const orgStubs = {
   cleanTakeaways, saveReportRow, // api/lib/key-takeaways.js (pure): the real ones
@@ -11,4 +12,8 @@ export const orgStubs = {
   handOffFollowers: async () => null, mirrorFollowers: async () => 0, deliverToFollowers: async () => 0,
   stopSharedBot: async () => {}, adoptPrimary: async () => false, checkOrgUsageAlerts: async () => null,
   annotateReportReady: async () => {},
+  guestFieldsOf, // api/lib/calendar-guests.js (pure): the real one
+  // api/lib/bot-guest.js: nobody here is the notetaker's account and nobody granted calendar writes
+  loadBotGuestContext: async () => ({ botAccount: false, enabled: false, granted: false }),
+  ensureBotGuests: async () => ({ invited: 0, failed: 0 }),
 };

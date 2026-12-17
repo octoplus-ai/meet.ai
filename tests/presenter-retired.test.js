@@ -6,7 +6,8 @@ import * as recapPrefs from '../api/lib/recap-prefs.js';
 import { externalSharingAllowed } from '../api/lib/org-settings.js';
 import { withoutColumn } from '../api/lib/supa.js';
 import * as captureMode from '../api/lib/capture-mode.js';
-const settingsGlobals = { ...recapPrefs, externalSharingAllowed, withoutColumn, ...captureMode, process: { env: {} } };
+import * as calendarGuests from '../api/lib/calendar-guests.js';
+const settingsGlobals = { ...recapPrefs, externalSharingAllowed, withoutColumn, ...captureMode, ...calendarGuests, process: { env: {} } };
 
 function loadHandler(path, globals = {}) {
   const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8')

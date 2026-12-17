@@ -16,6 +16,7 @@ import { requireEnabledMeeting, meetingLimitMinutes } from '../shared/meeting-pl
 import * as recapPrefs from '../api/lib/recap-prefs.js';
 import { externalSharingAllowed } from '../api/lib/org-settings.js';
 import { withoutColumn } from '../api/lib/supa.js';
+import * as calendarGuests from '../api/lib/calendar-guests.js';
 
 const MIN = 60000;
 const NOW = Date.parse('2026-12-16T20:00:00.000Z');
@@ -29,16 +30,18 @@ const row = (extra = {}) => ({
 });
 
 // ---------- mode ----------
-test('mode: the company policy wins, else the person, else hybrid; invalid values never count', () => {
+test('mode: the company policy wins, else the person, else bot (modo Read.ai); invalid values never count', () => {
   const org = { id: ORG, settings: { captureMode: 'extension' } };
   assert.equal(effectiveCaptureMode({ org_id: ORG, policy: { captureMode: 'bot' } }, org), 'extension');
   assert.equal(captureModeSource({ org_id: ORG }, org), 'org');
-  assert.equal(effectiveCaptureMode({ org_id: ORG, policy: { captureMode: 'bot' } }, { id: ORG, settings: {} }), 'hybrid', 'company without a choice = hybrid');
+  assert.equal(effectiveCaptureMode({ org_id: ORG, policy: { captureMode: 'bot' } }, { id: ORG, settings: {} }), 'bot', 'company without a choice = bot');
   assert.equal(effectiveCaptureMode({ org_id: null, policy: { captureMode: 'bot' } }, null), 'bot');
   assert.equal(effectiveCaptureMode({ org_id: 'other', policy: { captureMode: 'bot' } }, org), 'bot', 'another company never applies');
   assert.equal(captureModeSource({ org_id: null }, null), 'user');
-  assert.equal(effectiveCaptureMode({ policy: { captureMode: 'robot' } }, null), 'hybrid');
-  assert.equal(effectiveCaptureMode(null, null), 'hybrid');
+  assert.equal(effectiveCaptureMode({ policy: { captureMode: 'robot' } }, null), 'bot');
+  assert.equal(effectiveCaptureMode(null, null), 'bot');
+  assert.equal(effectiveCaptureMode({ org_id: null, policy: { captureMode: 'hybrid' } }, null), 'hybrid', 'an explicit choice is kept');
+  assert.equal(effectiveCaptureMode({ org_id: ORG }, { id: ORG, settings: { captureMode: 'hybrid' } }), 'hybrid', 'a company choice is kept');
   assert.equal(sendsBot('hybrid'), true); assert.equal(sendsBot('bot'), true); assert.equal(sendsBot('extension'), false);
 });
 
@@ -49,8 +52,9 @@ test('wait minutes: company 1-10, else HYBRID_WAIT_MIN, else 2', () => {
   assert.equal(hybridWaitMin({ org_id: ORG }, org, { HYBRID_WAIT_MIN: '4' }), 5);
   assert.equal(hybridWaitMin({ org_id: null }, null, { HYBRID_WAIT_MIN: '4' }), 4);
   assert.equal(hybridWaitMin({ org_id: null }, null, {}), 2);
-  assert.deepEqual([normalizeSettings({}).captureMode, normalizeSettings({}).hybridWaitMin], ['hybrid', 2]);
-  assert.deepEqual([normalizeSettings({ captureMode: 'nope', hybridWaitMin: 50 }).captureMode, normalizeSettings({ hybridWaitMin: 50 }).hybridWaitMin], ['hybrid', 10]);
+  assert.deepEqual([normalizeSettings({}).captureMode, normalizeSettings({}).hybridWaitMin], ['bot', 2]);
+  assert.deepEqual([normalizeSettings({ captureMode: 'nope', hybridWaitMin: 50 }).captureMode, normalizeSettings({ hybridWaitMin: 50 }).hybridWaitMin], ['bot', 10]);
+  assert.equal(normalizeSettings({ captureMode: 'hybrid' }).captureMode, 'hybrid');
 });
 
 // ---------- the hold decision (meet-presence?hybrid=1) ----------
@@ -136,8 +140,8 @@ test('pending: modes are loaded per owner and company; a failed lookup keeps the
     if (q.startsWith('organizations?')) return [{ id: ORG, settings: { captureMode: 'extension' } }];
     throw new Error('unexpected ' + q);
   };
-  assert.deepEqual({ ...(await loadCaptureModes(db, ['a', 'b', 'c', 'd', 'a'])) }, { a: 'extension', b: 'extension', c: 'hybrid', d: 'hybrid' });
-  assert.deepEqual({ ...(await loadCaptureModes(async () => { throw new Error('down'); }, ['a'])) }, { a: 'hybrid' });
+  assert.deepEqual({ ...(await loadCaptureModes(db, ['a', 'b', 'c', 'd', 'a'])) }, { a: 'extension', b: 'extension', c: 'bot', d: 'bot' });
+  assert.deepEqual({ ...(await loadCaptureModes(async () => { throw new Error('down'); }, ['a'])) }, { a: 'bot' });
   assert.deepEqual({ ...(await loadCaptureModes(db, [])) }, {});
 });
 
@@ -172,7 +176,7 @@ test('pending feed: extension owners are left out, held rows wait, the rest are 
     row({ id: 'zoom-ext', user_id: 'u-org', meeting_url: ZOOM, start_time: start, stage_info: { platform: 'zoom' } }),
     row({ id: 'zoom-hyb', user_id: 'u-hyb', meeting_url: ZOOM, start_time: start, stage_info: { platform: 'zoom' } }),
   ];
-  const users = [{ id: 'u-ext', policy: { captureMode: 'extension' } }, { id: 'u-hyb', policy: {} }, { id: 'u-org', org_id: ORG, policy: { captureMode: 'bot' } }];
+  const users = [{ id: 'u-ext', policy: { captureMode: 'extension' } }, { id: 'u-hyb', policy: { captureMode: 'hybrid' } }, { id: 'u-org', org_id: ORG, policy: { captureMode: 'bot' } }];
   const res = await feed({ rows, users, orgs: [{ id: ORG, settings: { captureMode: 'extension' } }], now });
   assert.equal(res.code, 200);
   const byId = Object.fromEntries(res.body.pending.map((p) => [p.meetingId, p]));
@@ -199,7 +203,7 @@ test('presence: hybrid and not knocked yet -> hold written (guarded), notetaker 
   const m = row();
   const { database, writes } = presenceDb(m);
   const stops = [];
-  const out = await applyHybrid({ id: 'u1', org_id: null, policy: {} }, m, { database, stopJob: async (id) => { stops.push(id); }, env: {}, now: NOW });
+  const out = await applyHybrid({ id: 'u1', org_id: null, policy: { captureMode: 'hybrid' } }, m, { database, stopJob: async (id) => { stops.push(id); }, env: {}, now: NOW });
   assert.equal(out.mode, 'hybrid'); assert.equal(out.waitMin, 2);
   assert.deepEqual(out.hold, { kind: 'hold', until: iso(NOW + 7 * MIN), active: true, remainingMs: 7 * MIN });
   assert.equal(writes.length, 1);
@@ -213,14 +217,14 @@ test('presence: hybrid and not knocked yet -> hold written (guarded), notetaker 
 test('presence: a notetaker in the lobby is not cancelled; a changed row is left alone', async () => {
   const lobby = row({ status: 'joining', start_time: iso(NOW - MIN) });
   const a = presenceDb(lobby); const stops = [];
-  const out = await applyHybrid({ id: 'u1', policy: {} }, lobby, { database: a.database, stopJob: async (id) => stops.push(id), env: { HYBRID_WAIT_MIN: '3' }, now: NOW });
+  const out = await applyHybrid({ id: 'u1', policy: { captureMode: 'hybrid' } }, lobby, { database: a.database, stopJob: async (id) => stops.push(id), env: { HYBRID_WAIT_MIN: '3' }, now: NOW });
   assert.equal(out.hold.kind, 'lobby'); assert.equal(out.hold.remainingMs, 3 * MIN);
   assert.equal(a.writes[0].body.status, undefined, 'status untouched');
   assert.deepEqual(stops, []);
   // The notetaker was admitted between the read and the write: the guarded PATCH matches nothing.
   const raced = row();
   const b = presenceDb({ ...raced, status: 'in_call' });
-  const out2 = await applyHybrid({ id: 'u1', policy: {} }, raced, { database: b.database, stopJob: async (id) => stops.push(id), env: {}, now: NOW });
+  const out2 = await applyHybrid({ id: 'u1', policy: { captureMode: 'hybrid' } }, raced, { database: b.database, stopJob: async (id) => stops.push(id), env: {}, now: NOW });
   assert.equal(out2.hold, null); assert.deepEqual(stops, []);
 });
 
@@ -233,10 +237,26 @@ test('presence: bot and extension modes, an existing hold and a company policy n
   const ext = await applyHybrid({ id: 'u1', org_id: ORG, policy: { captureMode: 'hybrid' } }, row(), { database: fail, stopJob: noStop, getOrg: async () => org, env: {}, now: NOW });
   assert.deepEqual(ext, { mode: 'extension', waitMin: 4, hold: null });
   const hold = { kind: 'hold', until: iso(NOW + MIN), start: row().start_time };
-  const again = await applyHybrid({ id: 'u1', policy: {} }, row({ stage_info: { hybridHold: hold } }), { database: fail, stopJob: noStop, env: {}, now: NOW });
+  const again = await applyHybrid({ id: 'u1', policy: { captureMode: 'hybrid' } }, row({ stage_info: { hybridHold: hold } }), { database: fail, stopJob: noStop, env: {}, now: NOW });
   assert.equal(again.hold.remainingMs, MIN);
-  const none = await applyHybrid({ id: 'u1', policy: {} }, null, { database: fail, stopJob: noStop, env: {}, now: NOW });
+  const none = await applyHybrid({ id: 'u1', policy: { captureMode: 'hybrid' } }, null, { database: fail, stopJob: noStop, env: {}, now: NOW });
   assert.equal(none.hold, null);
+});
+
+test('presence (modo Read.ai): with no choice at all the mode is bot, nothing is held or cancelled, no banner', async () => {
+  const fail = async () => { throw new Error('no write expected'); };
+  const noStop = async () => { throw new Error('no stop expected'); };
+  for (const r of [row(), row({ status: 'joining', start_time: iso(NOW - MIN) })]) {
+    const out = await applyHybrid({ id: 'u1', org_id: null, policy: {} }, r, { database: fail, stopJob: noStop, env: {}, now: NOW });
+    assert.deepEqual(out, { mode: 'bot', waitMin: 2, hold: null });
+  }
+  const org = { id: ORG, settings: {} };
+  const member = await applyHybrid({ id: 'u1', org_id: ORG, policy: {} }, row(), { database: fail, stopJob: noStop, getOrg: async () => org, env: {}, now: NOW });
+  assert.deepEqual(member, { mode: 'bot', waitMin: 2, hold: null });
+  // The extension shows its countdown banner (and holds back the auto-admit) only while a hold is active.
+  const meet = fs.readFileSync(new URL('../extension/meet.js', import.meta.url), 'utf8');
+  assert.match(meet, /const hybridWaiting = \(\) => !!\(hybrid && hybrid\.hold && holdEndsAt > Date\.now\(\)\);/);
+  assert.match(meet, /if \(hybridWaiting\(\) && ACTIVE\.has\(state\.status\) && !recActive\(\)\) showBar\("hybrid"\);/);
 });
 
 test('presence: only the 3.1 extension asks for the hold (hybrid=1); older clients get the same answer as before', () => {
@@ -280,7 +300,7 @@ test('scheduling: switching to extension cancels future notetakers only (guarded
 function loadSettings(sb) {
   const source = fs.readFileSync(new URL('../api/settings.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace('export default async function handler', 'async function handler');
-  const ctx = vm.createContext({ ...recapPrefs, externalSharingAllowed, withoutColumn, ...captureMode, process: { env: {} }, parseCookies: () => ({ om_session: 'fixture' }), sb });
+  const ctx = vm.createContext({ ...recapPrefs, externalSharingAllowed, withoutColumn, ...captureMode, ...calendarGuests, process: { env: {} }, parseCookies: () => ({ om_session: 'fixture' }), sb });
   vm.runInContext(source, ctx);
   return ctx.handler;
 }
@@ -298,7 +318,7 @@ test('settings: people without a company choose their mode; members follow the c
   };
   const handler = loadSettings(sb);
   let r = res(); await handler({ method: 'GET', headers: {} }, r);
-  assert.deepEqual([r.body.capture_mode, r.body.capture_mode_source, r.body.hybrid_wait_min], ['hybrid', 'user', 2]);
+  assert.deepEqual([r.body.capture_mode, r.body.capture_mode_source, r.body.hybrid_wait_min], ['bot', 'user', 2]);
   r = res(); await handler({ method: 'POST', headers: {}, body: { policy: { captureMode: 'robot' } } }, r);
   assert.equal(r.code, 400); assert.equal(r.body.error, 'invalid_capture_mode'); assert.equal(patches.length, 0);
   r = res(); await handler({ method: 'POST', headers: {}, body: { policy: { captureMode: 'extension' } } }, r);
@@ -339,5 +359,5 @@ test('app: capture mode texts exist in English, Spanish and the 18 other languag
     if (k === 'captureByCompany') assert.match(dict[k], /\{mode\}/, `${l}.${k}`);
   }
   assert.match(app, /recordedVia: m\.capture_mode === "inhouse_bot"/);
-  assert.match(app, /<CaptureModeCard mode=\{s\.captureMode \|\| "hybrid"\}/, 'company policy in Administración');
+  assert.match(app, /<CaptureModeCard mode=\{s\.captureMode \|\| "bot"\}/, 'company policy in Administración (default bot)');
 });

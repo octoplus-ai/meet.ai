@@ -12,7 +12,7 @@
 //   removed           [email]: people an admin took out; they never re-join by domain
 //   driveExport       { enabled, sharedDriveId, shareAttendees } (api/lib/drive-export.js validates it). The drive id
 //                     is set by OctoMeet (internal /api/admin/orgs); company admins only switch enabled/shareAttendees.
-//   captureMode       who records: 'hybrid' (default), 'extension' or 'bot' (api/lib/capture-mode.js)
+//   captureMode       who records: 'bot' (default), 'hybrid' or 'extension' (api/lib/capture-mode.js)
 //   hybridWaitMin     minutes the notetaker waits for a click on the extension icon in hybrid mode (1-10, default 2)
 // Reads truncate to SETTINGS_LIMITS (a malformed row never breaks a request); writes use settingsForWrite, which
 // refuses instead of dropping anything.

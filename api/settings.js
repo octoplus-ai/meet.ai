@@ -5,6 +5,7 @@ import { defaultBotName } from "./lib/org.js";
 import { SHARE_LEVELS, prefsForLevel, effectiveShareLevel } from "./lib/recap-prefs.js";
 import { externalSharingAllowed } from "./lib/org-settings.js";
 import { effectiveCaptureMode, captureModeSource, hybridWaitMin, normalizeCaptureMode } from "./lib/capture-mode.js";
+import { botGuestEmail, grantsEventWrite, botGuestEnabled } from "./lib/calendar-guests.js";
 
 // Retired recording options are ignored for older clients, without changing
 // unrelated sharing preferences or deleting any existing meeting media.
@@ -47,7 +48,11 @@ export default async function handler(req, res) {
       if (org) policy.notetakerName = row.notetaker_name;
       // Who records (api/lib/capture-mode.js): the company's policy when there is one, else the person's own.
       const capture = { capture_mode: effectiveCaptureMode(row, org), capture_mode_source: captureModeSource(row, org), hybrid_wait_min: hybridWaitMin(row, org, process.env) };
-      return res.status(200).json({ share_level: level, external_sharing_allowed: externalAllowed, org_locked: !!org, org_name: org ? org.name : null, auto_join: row.auto_join !== false, notetaker_name: row.notetaker_name || "OctoMeet AI", recall_connected: !!row.recall_calendar_id, recall_status: row.recall_calendar_status || null, sharing_prefs: prefs, policy, ...capture });
+      // "Modo Read.ai" (api/lib/bot-guest.js): may OctoMeet add the notetaker as a guest to the meetings this person
+      // organizes? granted = the calendar.events consent (?perm=invite); enabled = policy.botGuest !== false.
+      const tok = (await sb(`oauth_tokens?user_id=eq.${uid}&provider=eq.google&select=scope`).catch(() => []))?.[0];
+      const botGuest = { granted: grantsEventWrite(tok?.scope), enabled: botGuestEnabled(row.policy), email: botGuestEmail(process.env) };
+      return res.status(200).json({ bot_guest: botGuest, share_level: level, external_sharing_allowed: externalAllowed, org_locked: !!org, org_name: org ? org.name : null, auto_join: row.auto_join !== false, notetaker_name: row.notetaker_name || "OctoMeet AI", recall_connected: !!row.recall_calendar_id, recall_status: row.recall_calendar_status || null, sharing_prefs: prefs, policy, ...capture });
     }
     if (req.method === "POST") {
       const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
@@ -71,6 +76,7 @@ export default async function handler(req, res) {
       // Meeting Policy: store the whole object AND sync the auto_join + notetaker_name columns
       // the cron/calendar arming already reads, so policy actually drives the bot.
       if (body.policy && typeof body.policy === "object") {
+        if ("botGuest" in body.policy && typeof body.policy.botGuest !== "boolean") return res.status(400).json({ error: "invalid_bot_guest" });
         if ("captureMode" in body.policy) {
           const me = (await sb(`app_users?id=eq.${uid}&select=org_id`))[0] || {};
           // Company members follow the company's policy: their own value is dropped (an older copy of the whole

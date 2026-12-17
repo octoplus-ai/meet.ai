@@ -1,9 +1,10 @@
 // Who records a meeting (pure functions; the endpoints load the rows and write the results).
 //
-//   hybrid     (default) Google Meet: the person's Chrome extension records when they click its icon, and the
-//              notetaker joins only as a fallback. Zoom and Teams: the notetaker, as before.
+//   bot        (default, "modo Read.ai") the notetaker joins every meeting by itself; nobody has to click anything.
+//              The extension, when installed, only shows the OctoMeet button in Meet and admits the notetaker.
+//   hybrid     Google Meet: the person's Chrome extension records when they click its icon, and the notetaker
+//              joins only as a fallback. Zoom and Teams: the notetaker, as before.
 //   extension  never send the notetaker. Zoom and Teams are not recorded (the extension only knows Google Meet).
-//   bot        always the notetaker (the behaviour before hybrid).
 //
 // A company's policy (organizations.settings.captureMode) wins over the person's own (app_users.policy.captureMode).
 //
@@ -19,7 +20,7 @@
 // so a meeting moved in the calendar never inherits an old hold.
 
 export const CAPTURE_MODES = ['hybrid', 'extension', 'bot'];
-export const DEFAULT_CAPTURE_MODE = 'hybrid';
+export const DEFAULT_CAPTURE_MODE = 'bot';
 export const WAIT_MIN = { min: 1, max: 10, def: 2 };
 export const KNOCK_BEFORE_MS = 60 * 1000;   // the worker asks to join 60 s before joinAt
 export const KNOCK_GUARD_MS = 75 * 1000;    // a 'joining' row this close to its start may already be knocking
@@ -40,7 +41,7 @@ export function normalizeWaitMin(v) {
 
 const inOrg = (user, org) => !!org?.id && !!user && user.org_id === org.id;
 
-// The mode that applies to this person: their company's, else their own, else hybrid.
+// The mode that applies to this person: their company's, else their own, else the default (bot).
 export function effectiveCaptureMode(user, org) {
   if (inOrg(user, org)) return normalizeCaptureMode(obj(org.settings).captureMode) || DEFAULT_CAPTURE_MODE;
   return normalizeCaptureMode(obj(user?.policy).captureMode) || DEFAULT_CAPTURE_MODE;
@@ -107,7 +108,7 @@ export function holdView(hold, now = Date.now()) {
 }
 
 // Modes for several owners at once (the pending feed, calendar arming). `database` is api/lib/supa.js sb.
-// Fails open: an unreadable owner or company keeps the default (hybrid), which without a hold behaves like 'bot',
+// Fails open: an unreadable owner or company keeps the default ('bot'),
 // so a lookup error can only ever send a notetaker, never lose a recording.
 export async function loadCaptureModes(database, userIds) {
   const enc = encodeURIComponent;

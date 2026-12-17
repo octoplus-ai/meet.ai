@@ -281,15 +281,21 @@ const EXTRA = {
     oaExternalDesc: "When off, nobody can send reports or links to people outside {domains}, and reports already shared outside stop opening.",
     captureHead: "How meetings are recorded",
     captureDesc: "Choose who records your meetings: the OctoMeet Chrome extension in your browser, the notetaker, or both.",
-    captureHybrid: "Hybrid (recommended)",
+    captureHybrid: "Hybrid",
     captureHybridDesc: "In Google Meet, click the OctoMeet icon to record from your browser. If you don't within {n} min, the notetaker joins. Meetings you don't attend, and Zoom or Teams, are recorded by the notetaker. Without the extension, the notetaker records as always.",
     captureExtension: "Browser only",
     captureExtensionDesc: "The notetaker never joins. Only Google Meet calls you record with the extension are saved: Zoom, Teams and meetings you don't attend are not recorded.",
-    captureBot: "Notetaker only",
-    captureBotDesc: "The notetaker joins every meeting, as before.",
+    captureBot: "Notetaker (recommended)",
+    captureBotDesc: "The notetaker joins your meetings by itself. Nobody has to do anything.",
     captureByCompany: "Your company decides how meetings are recorded: {mode}.",
     captureWait: "Minutes to wait for the click before the notetaker joins",
     captureSaved: "Recording mode saved",
+    botGuestCard: "So the notetaker joins without waiting in the lobby, allow OctoMeet to add it as a guest to the meetings you organize.",
+    botGuestAllow: "Allow",
+    botGuestLater: "Not now",
+    botGuestSwitch: "Add the notetaker as a guest to my meetings",
+    botGuestDesc: "In the Google Meet meetings you organize, OctoMeet adds {email} as a guest so it joins without asking. The other guests get no email.",
+    botGuestNeedsGrant: "OctoMeet needs your permission to edit your calendar events.",
     recordedByBrowser: "Recorded from your browser",
     recordedByBrowserOther: "Recorded from the browser",
     recordedByNotetaker: "Recorded by the notetaker",
@@ -506,15 +512,21 @@ const EXTRA = {
     oaExternalDesc: "Si está apagado, nadie puede enviar reportes ni links a personas fuera de {domains}, y los reportes ya compartidos afuera dejan de abrirse.",
     captureHead: "Cómo se graban las reuniones",
     captureDesc: "Elegí quién graba tus reuniones: la extensión de OctoMeet en tu Chrome, el notetaker o los dos.",
-    captureHybrid: "Híbrido (recomendado)",
+    captureHybrid: "Híbrido",
     captureHybridDesc: "En Google Meet, hacé clic en el ícono de OctoMeet para grabar desde tu navegador. Si no lo hacés en {n} min, entra el notetaker. Las reuniones a las que no entrás, y las de Zoom o Teams, las graba el notetaker. Sin la extensión, graba el notetaker como siempre.",
     captureExtension: "Solo navegador",
     captureExtensionDesc: "El notetaker no entra nunca. Solo se guardan las llamadas de Google Meet que grabes con la extensión: Zoom, Teams y las reuniones a las que no entrás no se graban.",
-    captureBot: "Solo notetaker",
-    captureBotDesc: "El notetaker entra a todas las reuniones, como antes.",
+    captureBot: "Notetaker (recomendado)",
+    captureBotDesc: "El notetaker entra solo a tus reuniones. Nadie tiene que hacer nada.",
     captureByCompany: "Tu empresa define cómo se graban las reuniones: {mode}.",
     captureWait: "Minutos de espera para el clic antes de que entre el notetaker",
     captureSaved: "Modo de grabación guardado",
+    botGuestCard: "Para que el notetaker entre sin esperar en la sala, permití que OctoMeet lo agregue como invitado a las reuniones que organizás.",
+    botGuestAllow: "Permitir",
+    botGuestLater: "Ahora no",
+    botGuestSwitch: "Agregar al notetaker como invitado en mis reuniones",
+    botGuestDesc: "En las reuniones de Google Meet que organizás, OctoMeet agrega a {email} como invitado para que entre sin pedir permiso. Los demás invitados no reciben ningún mail.",
+    botGuestNeedsGrant: "OctoMeet necesita tu permiso para editar los eventos de tu calendario.",
     recordedByBrowser: "Grabado desde tu navegador",
     recordedByBrowserOther: "Grabado desde el navegador",
     recordedByNotetaker: "Grabado por el notetaker",
@@ -915,6 +927,29 @@ function MeetingDuration({ meeting }) {
 const ZOOM_SKIP_TEXT = { zoom_not_connected: "zoomNotConnected", zoom_reconnect_required: "zoomReconnectNeeded", zoom_sdk_unavailable: "zoomSdkUnavailable" };
 const zoomSkipText = (reason) => (ZOOM_SKIP_TEXT[reason] ? tr(ZOOM_SKIP_TEXT[reason]) : null);
 const zoomNeedsConnect = (reason) => reason === "zoom_not_connected" || reason === "zoom_reconnect_required";
+// "Modo Read.ai" (api/lib/bot-guest.js): the one-time consent that lets OctoMeet add the notetaker as a guest to the
+// meetings the person organizes, so it enters without waiting in the lobby.
+const BOTGUEST_GRANT_URL = "/api/auth/google/start?perm=invite";
+const BOTGUEST_CARD_KEY = "om_botguest_card_v1";
+function BotGuestCard() {
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(BOTGUEST_CARD_KEY) === "1"; } catch (e) { return false; } });
+  const [st, setSt] = useState(null);
+  useEffect(() => {
+    if (hidden) return;
+    fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d) setSt(d); }).catch(() => {});
+  }, [hidden]);
+  const g = st && st.bot_guest;
+  if (hidden || !g || g.granted || !g.enabled || st.capture_mode === "extension") return null;
+  const dismiss = () => { try { localStorage.setItem(BOTGUEST_CARD_KEY, "1"); } catch (e) { /* private mode */ } setHidden(true); };
+  return (
+    <div role="status" className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3">
+      <UserPlus size={16} className="shrink-0 text-violet-600" />
+      <span className="flex-1 text-sm text-slate-700">{tr("botGuestCard")}</span>
+      <a href={BOTGUEST_GRANT_URL} className="inline-flex min-h-11 items-center rounded-lg bg-violet-600 px-3 py-2 text-[13px] font-semibold text-white hover:bg-violet-500">{tr("botGuestAllow")}</a>
+      <button onClick={dismiss} className="inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-[13px] text-slate-500 hover:text-slate-700">{tr("botGuestLater")}</button>
+    </div>
+  );
+}
 function statusSummary(status, captureMode, error) {
   if (captureDisplayStatus(status, captureMode) === "awaiting_authorization") return zoomAuthorizationSummary(CUR_LANG);
   switch (status) {
@@ -2264,7 +2299,7 @@ function OaPolicies({ state, act, busy }) {
     <div className="space-y-3">
       <ToggleRow title={tr("oaDownloads")} desc={tr("oaDownloadsDesc")} on={!!s.downloadsDefault} onChange={(v) => act({ action: "savePolicies", downloadsDefault: v })} />
       <ToggleRow title={tr("oaExternal")} desc={tf("oaExternalDesc", { domains })} on={!!s.externalSharing} onChange={(v) => act({ action: "savePolicies", externalSharing: v })} />
-      <CaptureModeCard mode={s.captureMode || "hybrid"} waitMin={s.hybridWaitMin || 2} disabled={busy}
+      <CaptureModeCard mode={s.captureMode || "bot"} waitMin={s.hybridWaitMin || 2} disabled={busy}
         onChange={(v) => act({ action: "savePolicies", captureMode: v }, tr("captureSaved"))}
         onWait={(n) => act({ action: "savePolicies", hybridWaitMin: n }, tr("captureSaved"))} />
       {state.driveAvailable && (
@@ -3590,6 +3625,7 @@ export function ReportsList({ meetings, pendingDeletions = [], onOpen, onUpload,
       <div className="flex-1 overflow-y-auto px-6 py-5">
           <PendingDeletions items={pendingDeletions} lang={CUR_LANG} onComplete={onDelete ? id => onDelete({ id, real: true }) : null} />
           <>
+            {fType !== "failed" && <BotGuestCard />}
             {zoomSkipped.length > 0 && fType !== "failed" && (
               <div role="status" className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
                 <AlertTriangle size={16} className="shrink-0 text-amber-600" />
@@ -5234,12 +5270,13 @@ function MeetingPolicyView({ onAsk, user }) {
   const domain = String(user?.email || "").split("@")[1] || "your domain";
   const [orgLock, setOrgLock] = useState(null);
   const [p, setP] = useState(DEFAULT_POLICY);
-  const [capture, setCapture] = useState({ mode: "hybrid", source: "user", waitMin: 2 });
+  const [capture, setCapture] = useState({ mode: "bot", source: "user", waitMin: 2 });
+  const [botGuest, setBotGuest] = useState(null); // { granted, enabled, email } from /api/settings
   // Single source of truth = the DB (so the auto-join cron + bot honor it). Falls back to the
   // local copy while the request is in flight.
   useEffect(() => {
     (async () => { const saved = await store.get(POLICY_KEY, null); if (saved) setP((s) => ({ ...s, ...saved })); })();
-    fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.capture_mode) setCapture({ mode: d.capture_mode, source: d.capture_mode_source || "user", waitMin: d.hybrid_wait_min || 2 }); if (d && d.org_locked) setOrgLock({ name: d.notetaker_name || "", org: d.org_name || "" }); if (d && d.policy && Object.keys(d.policy).length) setP((s) => ({ ...DEFAULT_POLICY, ...s, ...d.policy })); else if (d) setP((s) => ({ ...s, autoJoin: d.auto_join !== false, notetakerName: d.notetaker_name || s.notetakerName })); }).catch(() => {});
+    fetch("/api/settings").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.bot_guest) setBotGuest(d.bot_guest); if (d && d.capture_mode) setCapture({ mode: d.capture_mode, source: d.capture_mode_source || "user", waitMin: d.hybrid_wait_min || 2 }); if (d && d.org_locked) setOrgLock({ name: d.notetaker_name || "", org: d.org_name || "" }); if (d && d.policy && Object.keys(d.policy).length) setP((s) => ({ ...DEFAULT_POLICY, ...s, ...d.policy })); else if (d) setP((s) => ({ ...s, autoJoin: d.auto_join !== false, notetakerName: d.notetaker_name || s.notetakerName })); }).catch(() => {});
   }, []);
   const set1 = (k, v) => setP((s) => {
     const next = { ...s, [k]: v };
@@ -5277,6 +5314,20 @@ function MeetingPolicyView({ onAsk, user }) {
           <div className="text-sm font-bold text-slate-800">{tr("captureHead")}</div>
           <CaptureModeCard mode={capture.source === "org" ? capture.mode : (p.captureMode || capture.mode)} waitMin={capture.waitMin} lockedBy={capture.source === "org"}
             onChange={(v) => { set1("captureMode", v); setCapture((c) => ({ ...c, mode: v })); }} />
+          {botGuest && (
+            <ToggleRow title={tr("botGuestSwitch")} desc={tf("botGuestDesc", { email: botGuest.email })} on={botGuest.granted && botGuest.enabled}
+              onChange={(v) => {
+                if (v && !botGuest.granted) { // turning it on needs the calendar consent first: save, then go ask Google
+                  const next = { ...p, botGuest: true }; setP(next); store.set(POLICY_KEY, next);
+                  fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ policy: next }) })
+                    .catch(() => {}).finally(() => { window.location.href = BOTGUEST_GRANT_URL; });
+                  return;
+                }
+                set1("botGuest", v); setBotGuest((g) => ({ ...g, enabled: v }));
+              }}>
+              {!botGuest.granted && <p className="mt-1.5 text-[12px] text-slate-500">{tr("botGuestNeedsGrant")} <a href={BOTGUEST_GRANT_URL} className="font-semibold text-violet-600 hover:underline">{tr("botGuestAllow")}</a></p>}
+            </ToggleRow>
+          )}
 
           <div className="text-sm font-bold text-slate-800">{tr("recordingData")}</div>
           <ToggleRow title={tr("allowRecordingTranscription")} desc="Let Octomeet record and transcribe meetings for reports." on={p.recording} onChange={(v) => set1("recording", v)} />
@@ -6080,7 +6131,7 @@ function Field({ label, value, muted, edit }) {
     </div>
   );
 }
-// Who records (api/lib/capture-mode.js): hybrid (default), browser only, notetaker only. Used by a person without a
+// Who records (api/lib/capture-mode.js): notetaker (default), hybrid, browser only. Used by a person without a
 // company (Settings) and by company admins (Administración > Políticas, with the minutes to wait for the click).
 function CaptureModeCard({ mode, waitMin, onChange, onWait, lockedBy, disabled }) {
   const name = { hybrid: tr("captureHybrid"), extension: tr("captureExtension"), bot: tr("captureBot") };
@@ -6088,12 +6139,12 @@ function CaptureModeCard({ mode, waitMin, onChange, onWait, lockedBy, disabled }
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="mb-2 text-[13px] leading-relaxed text-slate-500">{tr("captureDesc")}</p>
       {lockedBy
-        ? <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-600">{tf("captureByCompany", { mode: name[mode] || name.hybrid })}</p>
+        ? <p className="rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-slate-600">{tf("captureByCompany", { mode: name[mode] || name.bot })}</p>
         : (
           <div className={disabled ? "pointer-events-none opacity-60" : ""}>
+            <Radio label={name.bot} desc={tr("captureBotDesc")} checked={mode === "bot"} onClick={() => mode !== "bot" && onChange("bot")} />
             <Radio label={name.hybrid} desc={tf("captureHybridDesc", { n: waitMin || 2 })} checked={mode === "hybrid"} onClick={() => mode !== "hybrid" && onChange("hybrid")} />
             <Radio label={name.extension} desc={tr("captureExtensionDesc")} checked={mode === "extension"} onClick={() => mode !== "extension" && onChange("extension")} />
-            <Radio label={name.bot} desc={tr("captureBotDesc")} checked={mode === "bot"} onClick={() => mode !== "bot" && onChange("bot")} />
             {onWait && mode === "hybrid" && (
               <label className="mt-2 flex items-center justify-between gap-4 text-[13px] text-slate-700">{tr("captureWait")}
                 <select value={waitMin || 2} onChange={(e) => onWait(Number(e.target.value))} className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm outline-none focus:border-violet-400">

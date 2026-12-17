@@ -1,6 +1,7 @@
 // Step 1 of Google OAuth: redirect the user to Google's consent screen.
 // Everyone: profile + read-only Calendar (GOOGLE_BASE_SCOPES). ?perm=full (internal staff and the bot
-// mailbox only, from their own buttons) adds calendar event writes and gmail.send. include_granted_scopes
+// mailbox only, from their own buttons) adds calendar event writes and gmail.send. ?perm=invite (anyone, from the
+// "let the notetaker in" card) adds calendar event writes only (api/lib/bot-guest.js). include_granted_scopes
 // keeps whatever the account already granted, so a normal sign-in never drops an earlier full grant.
 // Share mode (?share=<token>): identity-only sign-in for RESTRICTED shared reports. Uses this
 // same server-side redirect flow because the redirect_uri is already registered in GCP -
@@ -9,7 +10,7 @@
 // account is already signed into the browser, the report opens with ZERO clicks.
 import { resolveShareToken } from "../../lib/share.js";
 import { createGoogleOAuthState, googleRedirectUri, googleRequestOrigin } from '../../lib/google-oauth-state.js';
-import { GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES } from '../../lib/google-scopes.js';
+import { GOOGLE_BASE_SCOPES, GOOGLE_FULL_SCOPES, GOOGLE_INVITE_SCOPES } from '../../lib/google-scopes.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -21,7 +22,7 @@ export default async function handler(req, res) {
   const shareTok = q.get("share");
   const perm = q.get("perm");
   if (['addon', 'share', 'auto', 'perm'].some(key => q.getAll(key).length > 1) || (addon && shareTok)) throw new Error('invalid_oauth_request');
-  if (perm !== null && (perm !== 'full' || shareTok)) throw new Error('invalid_oauth_request');
+  if (perm !== null && (!['full', 'invite'].includes(perm) || shareTok)) throw new Error('invalid_oauth_request');
   if (shareTok && !/^[A-Za-z0-9_-]{24,128}$/.test(shareTok)) throw new Error('invalid_oauth_request');
   const redirectUri = googleRedirectUri();
   const callbackOrigin = new URL(redirectUri).origin;
@@ -62,7 +63,7 @@ export default async function handler(req, res) {
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
-    scope: (perm === "full" ? GOOGLE_FULL_SCOPES : GOOGLE_BASE_SCOPES).join(" "),
+    scope: (perm === "full" ? GOOGLE_FULL_SCOPES : perm === "invite" ? GOOGLE_INVITE_SCOPES : GOOGLE_BASE_SCOPES).join(" "),
   });
   if (addon) params.delete("prompt"); // silent re-auth for the add-on once already authorized
   res.writeHead(302, { Location: "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString() });

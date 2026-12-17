@@ -36,6 +36,8 @@ export default async function handler(req, res) {
       try {
         if (u.auto_join === false) continue;
         const r = await armUserCalendar(u.id, { botName: u.notetaker_name || "OctoMeet AI", days: 7 });
+        // The notetaker's own account: no arming and no push channel (it is a guest, not a recorder).
+        if (r.botAccount) { results.push({ user: u.id, botAccount: true }); continue; }
         // Keep a live Google Calendar push channel so new meetings arm INSTANTLY (not just on the
         // next sweep). Cheap no-op unless the channel is missing or about to expire.
         const w = await ensureWatch(u.id);

@@ -99,6 +99,7 @@ async function world({ pool = null, policy = 'allow', extra = 0, extraMonth = nu
     applyCalendarTitle: async (m) => m.title, calendarTitleOf: (t) => t,
     listUpcomingEvents: async () => ({ events: [] }), scheduleRtmsMeeting: async () => ({}), expireRtmsIntents: async () => {}, disableRtmsMeeting: async () => ({}),
     findOrgPrimary: orgMeetings.findOrgPrimary, createFollower: orgMeetings.createFollower, convertToFollower: orgMeetings.convertToFollower, handOffFollowers: orgMeetings.handOffFollowers,
+    loadBotGuestContext: async () => ({ botAccount: false, enabled: false, granted: false }), ensureBotGuests: async () => ({ invited: 0, failed: 0 }),
   });
   vm.runInContext(strip(read('../api/lib/schedule.js')), schedule);
   const row = async (id) => (await sb(`meetings?id=eq.${id}&select=*`))[0];
