@@ -64,7 +64,7 @@ test("the report prompt asks for keyTakeaways in the meeting language, and the a
   try { report = await P.analyzeTranscript("[00:01] Ana: hola equipo", "Weekly", ["Ana"]); } finally { globalThis.fetch = real; }
   const system = (Array.isArray(sent.system) ? sent.system.map((b) => b.text).join("\n") : String(sent.system));
   assert.match(system, /"keyTakeaways": string\[\] \(3-5 key takeaways/);
-  assert.match(system, /human-readable text value \(summary, keyTakeaways, topics/);
+  assert.match(system, /human-readable text value \(summaryShort, summary, keyTakeaways, topics/);
   assert.deepEqual(report.keyTakeaways, ["Se aprobó el piloto", "beto define el precio"]);
 });
 

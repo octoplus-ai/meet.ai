@@ -30,7 +30,7 @@ export function createReportDelivery({ send = sendIntegrationJson } = {}) {
       } else if (target === 'discord') {
         payload = { content: `**${title}** · OctoMeet Score ${score}\n${summary}\n\nAction items:\n${actions || '-'}\n${link}` };
       } else {
-        payload = { title, date: data.date, score, summary, action_items: actionItems, next_steps: data.nextSteps || [], link };
+        payload = { title, date: data.date, score, summary, action_items: actionItems, next_steps: (data.nextSteps || []).map((s) => typeof s === "string" ? s : (s && (s.task || s.text || s.step)) || "").filter(Boolean), link };
       }
       const response = await send(url, { timeoutMs, headers, body: JSON.stringify(payload) });
       if (response.status >= 300 && response.status < 400) return { ok: false, error: 'integration_redirect_not_allowed', status: response.status };

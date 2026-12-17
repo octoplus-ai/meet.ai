@@ -8,7 +8,7 @@ export function translatedMeeting(original, raw, translation, adapt) {
     coaching: { ...(report.coaching || {}), ...(translation.report.coaching || {}) },
   } });
   const result = { ...original };
-  for (const field of ['title', 'summary', 'keyTakeaways', 'keyQA', 'keyQuestions', 'actionItems', 'nextSteps', 'chapters', 'highlights', 'topics']) {
+  for (const field of ['title', 'summary', 'summaryShort', 'keyTakeaways', 'keyQA', 'keyQuestions', 'actionItems', 'nextSteps', 'chapters', 'highlights', 'topics']) {
     result[field] = view[field];
   }
   result.coaching = { ...(original.coaching || {}) };

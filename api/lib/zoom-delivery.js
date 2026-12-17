@@ -1,5 +1,6 @@
 import { zoomError } from './zoom-security.js';
 import { cleanTakeaways } from './key-takeaways.js';
+import { shortSummary } from './process.js';
 
 // Private object references only. The media gateway authorizes the viewer before signing access.
 export function rtmsMedia(body, session) {
@@ -50,7 +51,7 @@ export function rtmsReport(ai, turns, roster, speakerMap, version) {
   });
   for (const name of roster) if (!participants.some(p => p.name.toLowerCase() === name.toLowerCase())) participants.push({ name, role: 'Participant', talkPct: 0, sentiment: 'Neutral', isHost: false });
   const scores = Object.fromEntries(['overall','engagement','sentiment','balance','clarity','charisma'].map(key => [key, Number.isFinite(ai.scores?.[key]) ? Math.max(0, Math.min(100, ai.scores[key])) : 0]));
-  return { summary: ai.summary, key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: array(ai.actionItems), next_steps: array(ai.nextSteps), key_questions: array(ai.keyQuestions), topics: array(ai.topics), chapters: array(ai.chapters), highlights: array(ai.highlights),
+  return { summary: ai.summary, summary_short: shortSummary(ai), key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: array(ai.actionItems), next_steps: array(ai.nextSteps), key_questions: array(ai.keyQuestions), topics: array(ai.topics), chapters: array(ai.chapters), highlights: array(ai.highlights),
     coaching: { ...(ai.coaching && typeof ai.coaching === 'object' && !Array.isArray(ai.coaching) ? ai.coaching : {}), pitch: ai.pitchAnalysis || null }, participants,
     // JSONB stores this as a scalar string, matching the existing transcript consumers.
     sentiment_timeline: array(ai.sentimentTimeline), sentiment_label: ai.sentimentLabel || 'Neutral', transcript: rtmsTranscript(mapped), scores, read_score: Math.round(scores.overall), category: ai.category || null, report_version: version };

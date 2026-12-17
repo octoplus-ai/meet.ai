@@ -42,10 +42,11 @@ export function reportTranslationSource(meeting) {
     report: {
       summary: string(report.summary), topics: strings(report.topics),
       // Only when present: older reports keep the same source hash, so their cached translations stay valid.
+      ...(string(report.summary_short).trim() ? { summary_short: string(report.summary_short) } : {}),
       ...(strings(report.key_takeaways).length ? { key_takeaways: strings(report.key_takeaways) } : {}),
-      key_questions: array(report.key_questions).map(item => typeof item === 'string' ? item : { ...identity(item), q: string(item?.q), a: string(item?.a), t: string(item?.t) }),
+      key_questions: array(report.key_questions).map(item => typeof item === 'string' ? item : { ...identity(item), q: string(item?.q), a: string(item?.a), t: string(item?.t), ta: string(item?.ta) }),
       action_items: array(report.action_items).map(item => ({ ...identity(item), owner: string(item?.owner), task: string(item?.task), due: string(item?.due), t: string(item?.t), done: !!item?.done })),
-      next_steps: strings(report.next_steps),
+      next_steps: array(report.next_steps).map(item => typeof item === 'string' ? item : ({ ...identity(item), task: string(item?.task), t: string(item?.t) })),
       chapters: array(report.chapters).map(item => typeof item === 'string' ? item : { ...identity(item), title: string(item?.title), summary: string(item?.summary), t: string(item?.t), points: strings(item?.points) }),
       highlights: array(report.highlights).map(item => typeof item === 'string' ? item : { ...identity(item), text: string(item?.text || item?.quote), t: string(item?.t) }),
       coaching: { strengths: strings(coaching.strengths), improvements: strings(coaching.improvements), tips: strings(coaching.tips) },
@@ -57,7 +58,7 @@ export function reportTranslationSource(meeting) {
   const items = [];
   const visit = (value, path = []) => {
     if (typeof value === 'string') {
-      if (value.trim() && !['id', 't', 'owner', 'due', 'name'].includes(path.at(-1))) items.push({ id: 's' + items.length, path, text: value });
+      if (value.trim() && !['id', 't', 'ta', 'owner', 'due', 'name'].includes(path.at(-1))) items.push({ id: 's' + items.length, path, text: value });
     } else if (Array.isArray(value)) value.forEach((child, index) => visit(child, [...path, index]));
     else if (value && typeof value === 'object') Object.entries(value).forEach(([key, child]) => visit(child, [...path, key]));
   };

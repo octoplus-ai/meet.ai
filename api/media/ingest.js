@@ -5,7 +5,7 @@
 // Builds the SAME rich AI report the bot paths produce, so the whole app works identically.
 import { sb } from "../lib/supa.js";
 import { parseCookies } from "../lib/session.js";
-import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants } from "../lib/process.js";
+import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants, shortSummary } from "../lib/process.js";
 import { cleanTakeaways, saveReportRow } from "../lib/key-takeaways.js";
 
 const enc = encodeURIComponent;
@@ -151,7 +151,7 @@ export default async function handler(req, res) {
 
     const reportRow = {
       meeting_id: meeting.id, user_id: uid,
-      summary: ai.summary || "", key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: ai.actionItems || [], next_steps: ai.nextSteps || [],
+      summary: ai.summary || "", summary_short: shortSummary(ai), key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: ai.actionItems || [], next_steps: ai.nextSteps || [],
       key_questions: ai.keyQuestions || [], topics: ai.topics || [], chapters: ai.chapters || [],
       highlights: ai.highlights || [], coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null }, participants,
       sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",

@@ -1007,7 +1007,7 @@ export function adaptReal(m) {
   const richParts = (Array.isArray(r.participants) && r.participants.length)
     ? r.participants
     : (Array.isArray(m.participants) ? m.participants.map((n) => ({ name: typeof n === "string" ? n : (n && n.name), talkPct: 0, role: "", sentiment: "Neutral" })) : []);
-  const kq = (r.key_questions || []).map((k) => (typeof k === "string" ? { q: k, a: "", t: "", at: null } : { q: k.q || "", a: k.a || "", t: k.t || "", at: tsToSeconds(k.t) }));
+  const kq = (r.key_questions || []).map((k) => (typeof k === "string" ? { q: k, a: "", t: "", at: null, ta: "", atAnswer: null } : { q: k.q || "", a: k.a || "", t: k.t || "", at: tsToSeconds(k.t), ta: k.ta || "", atAnswer: tsToSeconds(k.ta) }));
   let balance = sc.balance || 0;
   // Only derive balance from talk-time when participation data is real (shares sum ~100),
   // so we never show a perfect "100" when there's no talk-time data at all.
@@ -1049,6 +1049,7 @@ export function adaptReal(m) {
     sentimentLabel: r.sentiment_label || "Neutral",
     sentimentTimeline: (Array.isArray(r.sentiment_timeline) && r.sentiment_timeline.length) ? r.sentiment_timeline : [],
     summary: r.summary || (done ? "" : statusSummary(m.status, m.capture_mode, m.error)),
+    summaryShort: (typeof r.summary_short === "string" && r.summary_short.trim()) ? r.summary_short.trim() : null,
     topics: r.topics || [],
     keyQuestions: kq.map((k) => k.q),
     keyQA: kq,
@@ -1060,7 +1061,9 @@ export function adaptReal(m) {
     coverAt,
     coaching: r.coaching || null,
     pitchAnalysis: (r.coaching && r.coaching.pitch) || null,
-    nextSteps: r.next_steps || [],
+    nextSteps: (r.next_steps || []).map((s) => (typeof s === "string"
+      ? { task: s, t: "", at: null }
+      : { task: s && (s.task || s.text || s.step) || "", t: (s && s.t) || "", at: tsToSeconds(s && s.t) })).filter((s) => s.task && s.task.trim()),
     // Key takeaways (3-5 bullets). Reports from before this field have none: the section stays hidden.
     keyTakeaways: Array.isArray(r.key_takeaways) ? r.key_takeaways.filter((x) => typeof x === "string" && x.trim()) : [],
     participants: richParts.map((p) => ({ name: p.name || "Speaker", role: p.role || "", talkPct: p.talkPct || 0, wpm: p.wpm || 0, sentiment: p.sentiment || "Neutral", isHost: !!p.isHost, initials: (p.name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase() })),
@@ -7533,7 +7536,9 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
     const k = cfg.key, name = cfg.name; setCfg(null); setCfgA(""); setCfgB("");
     toast(name + " connected"); doPush(k);
   };
-  const shortSummary = (meeting.summary || "").split(/(?<=[.!?])\s+/).slice(0, 2).join(" ");
+  // Prefer the truly distilled short summary the model now returns (v14+). Older reports keep the
+  // legacy behaviour of surfacing the first sentences of the long summary so they stay readable.
+  const shortSummary = meeting.summaryShort || (meeting.summary || "").split(/(?<=[.!?])\s+/).slice(0, 2).join(" ");
   // People you can share with: known attendee/share EMAILS (participant names are useless -
   // doShare's email filter silently dropped them) + a few company teammates.
   const COMPANY = /@octoplusteam\.com$/i.test(user?.email || "") ? ["santiago@octoplusteam.com", "nicolas@octoplusteam.com", "team@octoplusteam.com"] : [];
@@ -7572,7 +7577,7 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
     const lines = (typeof raw === "string" ? raw.split("\n") : (raw || [])).map((s) => String(s).trim()).filter(Boolean);
     let value, local;
     if (field === "summary") { value = (typeof raw === "string" ? raw : lines.join("\n")).trim(); local = { summary: value }; }
-    else if (field === "next_steps") { value = lines; local = { nextSteps: lines }; }
+    else if (field === "next_steps") { value = lines.map((task, i) => ({ task, t: (meeting.nextSteps[i] && meeting.nextSteps[i].t) || "" })); local = { nextSteps: value.map((s) => ({ ...s, at: tsToSeconds(s.t) })) }; }
     else if (field === "action_items") { value = lines.map((task, i) => ({ owner: (meeting.actionItems[i] || {}).owner || "", task, due: (meeting.actionItems[i] || {}).due || "", t: (meeting.actionItems[i] || {}).t || "" })); local = { actionItems: value.map((a) => ({ ...a, at: tsToSeconds(a.t), done: false })) }; }
     else if (field === "key_questions") { value = lines.map((qq, i) => ({ q: qq, a: (meeting.keyQA[i] || {}).a || "", t: (meeting.keyQA[i] || {}).t || "" })); local = { keyQA: value.map((k) => ({ ...k, at: tsToSeconds(k.t) })), keyQuestions: value.map((k) => k.q) }; }
     else return;
@@ -8097,11 +8102,24 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
               </div>
             </Card>
             <Card title={tr("nextSteps")} icon={Target}
-              copyText={(meeting.nextSteps || []).join("\n")} editText={(meeting.nextSteps || []).join("\n")} onSaveEdit={canEdit ? (v) => editField("next_steps", v) : undefined}>
+              copyText={(meeting.nextSteps || []).map((s) => (typeof s === "string" ? s : s.task || "")).join("\n")}
+              editText={(meeting.nextSteps || []).map((s) => (typeof s === "string" ? s : s.task || "")).join("\n")}
+              onSaveEdit={canEdit ? (v) => editField("next_steps", v) : undefined}>
               <ul className="space-y-2">
-                {(meeting.nextSteps || []).map((s, i) => (
-                  <li key={i} className="flex gap-2 text-sm text-slate-600"><ChevronRight size={16} className="mt-0.5 shrink-0 text-violet-400" />{s}</li>
-                ))}
+                {(meeting.nextSteps || []).map((s, i) => {
+                  const task = typeof s === "string" ? s : (s.task || "");
+                  const at = typeof s === "object" ? s.at : null;
+                  const t = typeof s === "object" ? s.t : "";
+                  return (
+                    <li key={i} className="flex items-start gap-2 text-sm text-slate-600">
+                      <ChevronRight size={16} className="mt-0.5 shrink-0 text-violet-400" />
+                      <div className="flex-1">
+                        <div>{task}</div>
+                        {at != null && <div className="mt-1"><TimeChip t={t} onClick={() => seekTo(at)} /></div>}
+                      </div>
+                    </li>
+                  );
+                })}
                 {!(meeting.nextSteps && meeting.nextSteps.length) && <p className="text-sm text-slate-400">{tr("noNextSteps")}</p>}
               </ul>
             </Card>
@@ -8115,7 +8133,12 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
                       : <span className="mt-0.5 font-mono text-[12px] text-violet-400">{String(i + 1).padStart(2, "0")}</span>}
                     <div className="flex-1">
                       <div className="font-medium text-slate-700">{qq.q}</div>
-                      {qq.a && <div className="mt-0.5 text-[13px] text-slate-500"><span className="font-semibold text-emerald-600">{tr("reportSuggestedAnswer")}</span> {qq.a}</div>}
+                      {qq.a && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-slate-500">
+                          <span><span className="font-semibold text-emerald-600">{tr("reportSuggestedAnswer")}</span> {qq.a}</span>
+                          {qq.atAnswer != null && <TimeChip t={qq.ta} onClick={() => seekTo(qq.atAnswer)} />}
+                        </div>
+                      )}
                     </div>
                   </li>
                 ))}

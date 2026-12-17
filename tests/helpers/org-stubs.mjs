@@ -5,7 +5,17 @@ import { cleanTakeaways, saveReportRow } from "../../api/lib/key-takeaways.js";
 import * as captureMode from "../../api/lib/capture-mode.js";
 import { guestFieldsOf } from "../../api/lib/calendar-guests.js";
 
+// A faithful mini of api/lib/process.js shortSummary: the handler tests only care that
+// the short field shows up in the saved report, not the full model path.
+const shortSummary = (ai) => {
+  const s = typeof ai?.summaryShort === "string" ? ai.summaryShort.trim() : "";
+  if (s) return s;
+  const long = typeof ai?.summary === "string" ? ai.summary : "";
+  return long.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ").trim() || null;
+};
+
 export const orgStubs = {
+  shortSummary,
   cleanTakeaways, saveReportRow, // api/lib/key-takeaways.js (pure): the real ones
   ...captureMode, // api/lib/capture-mode.js (pure, its one loader takes the db as an argument): the real ones
   findOrgPrimary: async () => null, createFollower: async () => null, convertToFollower: async () => null,

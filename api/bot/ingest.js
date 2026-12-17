@@ -3,7 +3,7 @@
 // the Recall path uses and write a full report - so the whole app works identically, at ~$0.20/h.
 // POST { secret, meetingId?|botId?, title?, meetingUrl?, durationMin?, recordingUrl?, turns:[{speaker,text,t}] }
 import { sb } from "../lib/supa.js";
-import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants, annotateReportReady, INGEST_ANALYSIS_MS, analysisBatchEnabled, analysisBatchWaitMs, submitAnalysisBatch, collectAnalysisBatch, cancelAnalysisBatch } from "../lib/process.js";
+import { analyzeTranscript, ANALYSIS_VERSION, sanitizeSpeakerMap, notifyParticipants, annotateReportReady, INGEST_ANALYSIS_MS, analysisBatchEnabled, analysisBatchWaitMs, submitAnalysisBatch, collectAnalysisBatch, cancelAnalysisBatch, shortSummary } from "../lib/process.js";
 import { deliverToFollowers, mirrorFollowers } from "../lib/org-meetings.js";
 import { checkOrgUsageAlerts } from "../lib/org-usage.js";
 import { cameraMetadata, preserveCameraMetadata } from "../lib/speaker-media.js";
@@ -201,7 +201,7 @@ export default async function handler(req, res) {
 
     const reportRow = {
       meeting_id: meeting.id, user_id: uid,
-      summary: ai.summary || "", key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: ai.actionItems || [], next_steps: ai.nextSteps || [],
+      summary: ai.summary || "", summary_short: shortSummary(ai), key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: ai.actionItems || [], next_steps: ai.nextSteps || [],
       key_questions: ai.keyQuestions || [], topics: ai.topics || [], chapters: ai.chapters || [],
       highlights: ai.highlights || [], coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, ...presenterMedia }, participants,
       sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",

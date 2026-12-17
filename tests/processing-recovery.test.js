@@ -157,6 +157,7 @@ test('stored analysis compares source hashes in memory without putting transcrip
     const original = { ...report(), transcript: 'Private fixture text. '.repeat(5000), participants: [], coaching: {} };
     const paths = []; let reads = 0, patches = 0;
     const context = vm.createContext({ createHash, cleanTakeaways, saveReportRow, encodeURIComponent, ANALYSIS_VERSION, partialCaptureSummary: x => x,
+      shortSummary: (ai) => ai?.summaryShort || (ai?.summary || '').split(/(?<=[.!?])\s+/).slice(0, 2).join(' ').trim() || null,
       analyzeTranscript: async () => ({ summary: 'New grounded report', scores: {} }), assignTimestamps() {}, parseStoredTurns: () => [],
       sanitizeSpeakerMap: () => ({}), normalizeStoredTranscript: text => text, preserveCameraMetadata: () => ({}),
       sb: async (path, options = {}) => { paths.push(path); if (options.method === 'PATCH') { patches++; return [{ ...original, ...options.body }]; } reads++; return [{ ...original, ...(changed && reads > 1 ? { summary: 'Concurrent manual edit' } : {}) }]; },

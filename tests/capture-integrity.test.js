@@ -26,7 +26,7 @@ const source=await readFile(new URL('../api/lib/process.js',import.meta.url),'ut
 const reanalyzeSource=source.slice(source.indexOf('export async function reanalyzeStored')).replace('export async','async');
 function fixture({transcript='[0:00] Person: A sufficiently long synthetic transcript with actual captured information.',summary='Original stored summary.',aiSummary='Regenerated summary.'}={}){
   let report={summary,transcript,participants:[],coaching:{},report_version:7};let calls=0;
-  const context={createHash,cleanTakeaways,saveReportRow,ANALYSIS_VERSION:13,partialCaptureSummary,analyzeTranscript:async()=>{calls++;return{summary:aiSummary,scores:{}};},assignTimestamps(){},parseStoredTurns:()=>[],sanitizeSpeakerMap:()=>({}),normalizeStoredTranscript:text=>text,preserveCameraMetadata:()=>({}),
+  const context={createHash,cleanTakeaways,saveReportRow,ANALYSIS_VERSION:14,shortSummary:(ai)=>ai?.summaryShort||(ai?.summary||'').split(/(?<=[.!?])\s+/).slice(0,2).join(' ').trim()||null,partialCaptureSummary,analyzeTranscript:async()=>{calls++;return{summary:aiSummary,scores:{}};},assignTimestamps(){},parseStoredTurns:()=>[],sanitizeSpeakerMap:()=>({}),normalizeStoredTranscript:text=>text,preserveCameraMetadata:()=>({}),
     sb:async(_path,options={})=>{if(options.method==='PATCH'){report={...report,...options.body};return null;}return[report];},
   };
   vm.createContext(context);vm.runInContext(reanalyzeSource,context);

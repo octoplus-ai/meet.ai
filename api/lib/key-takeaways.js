@@ -21,15 +21,26 @@ export function cleanTakeaways(value) {
 // PostgREST answers PGRST204 (write) or 42703 (read) when a column does not exist.
 const MISSING_COLUMN = new Set(["PGRST204", "42703"]);
 
-// Writes a report row or patch. If reports.key_takeaways does not exist yet (the code shipped before the
-// migration), retries once without it, so a report is never lost.
+// Columns the row writer can gracefully drop when PostgREST reports they don't exist yet
+// (code shipped before the migration). A report is never lost: we retry once without the
+// still-missing field. The retry shape mirrors the key_takeaways precedent.
+const OPTIONAL_COLUMNS = [
+  { field: "key_takeaways", migration: "migrations/20261216_report_key_takeaways.sql" },
+  { field: "summary_short", migration: "migrations/20261217_report_summary_short.sql" },
+];
+
 export async function saveReportRow(write, row) {
   try {
     return await write(row);
   } catch (e) {
-    if (!row || !Object.hasOwn(row, "key_takeaways") || !MISSING_COLUMN.has(e?.code)) throw e;
-    console.warn("[report] reports.key_takeaways is missing (apply migrations/20261216_report_key_takeaways.sql); saved without it");
-    const { key_takeaways: _skip, ...rest } = row;
-    return write(rest);
+    if (!row || !MISSING_COLUMN.has(e?.code)) throw e;
+    const missing = OPTIONAL_COLUMNS.filter(({ field }) => Object.hasOwn(row, field));
+    if (!missing.length) throw e;
+    const fallback = { ...row };
+    for (const { field, migration } of missing) {
+      console.warn(`[report] reports.${field} is missing (apply ${migration}); saved without it`);
+      delete fallback[field];
+    }
+    return write(fallback);
   }
 }
