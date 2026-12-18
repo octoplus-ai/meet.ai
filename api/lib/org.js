@@ -87,6 +87,9 @@ export async function resolveOrg(sb, user) {
   const removed = Array.isArray(org.settings?.removed) ? org.settings.removed.map((e) => String(e).toLowerCase()) : [];
   if (removed.includes(String(user.email || "").toLowerCase())) return null;
   const role = roleFor(org, user.email);
+  // Admin console toggle: when auto-join is off, a domain match alone does not seat random employees. Admins the
+  // superadmin listed explicitly in admin_emails still join (that is an explicit invite, not random auto-join).
+  if (org.settings?.autoJoinByDomain === false && role !== "admin") return null;
   // The company's plan (organizations.member_plan) comes with the seat.
   const patch = { org_id: org.id, org_role: role, ...(org.setup_done && org.bot_name ? { notetaker_name: org.bot_name } : {}), ...(org.member_plan ? { plan: org.member_plan } : {}) };
   // Only attach users not already in another org (guards a concurrent attach).

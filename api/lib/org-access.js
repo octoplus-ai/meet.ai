@@ -6,7 +6,7 @@
 // share tokens) keep their own rules and are not part of this.
 import { sb, withoutColumn, chunks } from './supa.js';
 import { ORG_FIELDS } from './org.js';
-import { normalizeSettings, settingsForWrite, isOrgAdmin, canDownload, folderVisibleTo, meetingFolderId, foldersFor, externalSharingAllowed } from './org-settings.js';
+import { normalizeSettings, settingsForWrite, isOrgAdmin, canDownload, folderVisibleTo, meetingFolderId, foldersFor, externalSharingAllowed, publicLinksAllowed } from './org-settings.js';
 import { isCompanyRecipient } from './recap-prefs.js';
 import { parseCookies } from './session.js';
 
@@ -98,10 +98,11 @@ export async function downloadAllowed(auth, viewer, { database = sb } = {}) {
 // `loaded` ({ owner, org }) skips the lookups when the caller already has them.
 export async function ownerSharePolicy(ownerId, { database = sb, loaded = null } = {}) {
   const owner = loaded?.owner?.id === ownerId ? loaded.owner : await loadUser(ownerId, { database });
-  if (!owner?.org_id) return { externalAllowed: true, outside: () => [] };
+  if (!owner?.org_id) return { externalAllowed: true, publicLinksAllowed: true, outside: () => [] };
   const org = loaded?.org?.id === owner.org_id ? loaded.org : await loadOrg(owner.org_id, { database });
   const externalAllowed = externalSharingAllowed(org);
-  return { externalAllowed, outside: (emails) => (externalAllowed ? [] : emails.filter((e) => !isCompanyRecipient(owner.email, e, org?.domains))) };
+  const publicLinksOk = publicLinksAllowed(org);
+  return { externalAllowed, publicLinksAllowed: publicLinksOk, outside: (emails) => (externalAllowed ? [] : emails.filter((e) => !isCompanyRecipient(owner.email, e, org?.domains))) };
 }
 
 const LIST_KEYS = ['id', 'user_id', 'title', 'start_time', 'end_time', 'duration_min', 'status', 'folder', 'folders', 'org_folder_id', 'source', 'platform', 'capture_mode'];

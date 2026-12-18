@@ -67,6 +67,20 @@ test("resolveOrg: webmail and unknown domains never join a company", async () =>
   assert.equal(patches.length, 0);
 });
 
+test("resolveOrg: when auto-join by domain is off, a matching member stays out; an admin listed by email still joins", async () => {
+  const org = { id: "33333333-3333-3333-3333-333333333333", name: "Acme", bot_name: null, setup_done: false,
+    admin_emails: ["boss@acme.com"], domains: ["acme.com"], settings: { autoJoinByDomain: false } };
+  const patches = [];
+  const sb = fakeSb([org], patches);
+  // A random employee from the domain no longer seats automatically.
+  assert.equal(await resolveOrg(sb, { id: "u-rand", email: "new.hire@acme.com" }), null);
+  assert.equal(patches.length, 0);
+  // The admin listed explicitly in admin_emails is an explicit invite, not a random join: still seats.
+  const admin = await resolveOrg(sb, { id: "u-boss", email: "boss@acme.com" });
+  assert.equal(admin?.role, "admin");
+  assert.equal(patches.length, 1);
+});
+
 test("resolveOrg: existing member keeps org; setup not done does not overwrite the bot name", async () => {
   const org = { id: "22222222-2222-2222-2222-222222222222", name: "Beta", bot_name: null, setup_done: false, admin_emails: [], domains: ["beta.io"] };
   const patches = [];

@@ -283,6 +283,10 @@ const EXTRA = {
     oaDownloads: "Members can download", oaDownloadsDesc: "Video, transcript and documents. Admins can always download. You can change it per person in Users.",
     oaExternal: "Allow sharing outside the company",
     oaExternalDesc: "When off, nobody can send reports or links to people outside {domains}, and reports already shared outside stop opening.",
+    oaPublicLinks: "Allow public links",
+    oaPublicLinksDesc: "When off, nobody can set a link to \"Anyone with the link can view\"; new links default to Restricted and existing public links stop opening.",
+    oaAutoJoin: "Auto-join by domain",
+    oaAutoJoinDesc: "When on, anyone signing in with a {domains} address joins this workspace automatically. When off, only people you invite from Users join.",
     captureHead: "How meetings are recorded",
     captureDesc: "Choose who records your meetings: the OctoMeet Chrome extension in your browser, the notetaker, or both.",
     captureHybrid: "Hybrid",
@@ -518,6 +522,10 @@ const EXTRA = {
     oaDownloads: "Los miembros pueden descargar", oaDownloadsDesc: "Video, transcripción y documentos. Los administradores siempre pueden descargar. Se puede cambiar por persona en Usuarios.",
     oaExternal: "Permitir compartir fuera de la empresa",
     oaExternalDesc: "Si está apagado, nadie puede enviar reportes ni links a personas fuera de {domains}, y los reportes ya compartidos afuera dejan de abrirse.",
+    oaPublicLinks: "Permitir links públicos",
+    oaPublicLinksDesc: "Si está apagado, nadie puede poner un link en \"Cualquiera con el link puede ver\"; los nuevos links quedan como Restringidos y los públicos ya existentes dejan de abrirse.",
+    oaAutoJoin: "Entrada automática por dominio",
+    oaAutoJoinDesc: "Si está activo, cualquier persona que inicie sesión con una dirección de {domains} entra a este workspace automáticamente. Si está apagado, solo entran las personas que invitás desde Usuarios.",
     captureHead: "Cómo se graban las reuniones",
     captureDesc: "Elegí quién graba tus reuniones: la extensión de OctoMeet en tu Chrome, el notetaker o los dos.",
     captureHybrid: "Híbrido",
@@ -2359,6 +2367,8 @@ function OaPolicies({ state, act, busy }) {
     <div className="space-y-3">
       <ToggleRow title={tr("oaDownloads")} desc={tr("oaDownloadsDesc")} on={!!s.downloadsDefault} onChange={(v) => act({ action: "savePolicies", downloadsDefault: v })} />
       <ToggleRow title={tr("oaExternal")} desc={tf("oaExternalDesc", { domains })} on={!!s.externalSharing} onChange={(v) => act({ action: "savePolicies", externalSharing: v })} />
+      <ToggleRow title={tr("oaPublicLinks")} desc={tr("oaPublicLinksDesc")} on={s.allowPublicLinks !== false} onChange={(v) => act({ action: "savePolicies", allowPublicLinks: v })} />
+      <ToggleRow title={tr("oaAutoJoin")} desc={tf("oaAutoJoinDesc", { domains })} on={s.autoJoinByDomain !== false} onChange={(v) => act({ action: "savePolicies", autoJoinByDomain: v })} />
       <CaptureModeCard mode={s.captureMode || "bot"} waitMin={s.hybridWaitMin || 2} disabled={busy}
         onChange={(v) => act({ action: "savePolicies", captureMode: v }, tr("captureSaved"))}
         onWait={(n) => act({ action: "savePolicies", hybridWaitMin: n }, tr("captureSaved"))} />

@@ -20,8 +20,13 @@ export default async function handler(req, res) {
 
     const level = body.setAccess;
     if (level != null && !LINK_LEVELS.includes(level)) return res.status(400).json({ error: "invalid_link_access" });
-    // "Anyone with the link" is sharing outside the company: off when the company turned that off.
-    if (level === "public" && !(await ownerSharePolicy(s[0].user_id)).externalAllowed) return res.status(403).json({ error: "external_sharing_disabled" });
+    // "Anyone with the link" is sharing outside the company: off when the company turned that off (externalSharing)
+    // or specifically disabled anonymous link access (allowPublicLinks). Both policies independently gate PUBLIC.
+    if (level === "public") {
+      const policy = await ownerSharePolicy(s[0].user_id);
+      if (!policy.externalAllowed) return res.status(403).json({ error: "external_sharing_disabled" });
+      if (!policy.publicLinksAllowed) return res.status(403).json({ error: "public_links_disabled" });
+    }
     // "Anyone at <company>" needs a company: the owner's, else their own work email domain (never a public mail one).
     if (level === "org") {
       const owner = await loadUser(s[0].user_id);

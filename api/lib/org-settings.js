@@ -66,6 +66,8 @@ export function normalizeSettings(raw, { limits = SETTINGS_LIMITS } = {}) {
   return {
     downloadsDefault: s.downloadsDefault === true,
     externalSharing: s.externalSharing !== false,
+    allowPublicLinks: s.allowPublicLinks !== false,
+    autoJoinByDomain: s.autoJoinByDomain !== false,
     folderMode: s.folderMode === 'manual' ? 'manual' : 'ai',
     folders, teams, members,
     removed: emails(s.removed, L.removed),
@@ -104,6 +106,8 @@ export function canDownload(org, user) {
 }
 
 export const externalSharingAllowed = (org) => !org?.id || normalizeSettings(org.settings).externalSharing;
+export const publicLinksAllowed = (org) => !org?.id || normalizeSettings(org.settings).allowPublicLinks;
+export const autoJoinByDomainEnabled = (org) => !org?.id || normalizeSettings(org.settings).autoJoinByDomain;
 
 export function teamsOf(settings, email) {
   const e = normEmail(email);

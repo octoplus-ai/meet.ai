@@ -126,6 +126,17 @@ test('public: anyone; when the company forbids sharing outside it, the link work
   assert.equal((await open(w, signedIn('guest@acme.test'))).grant.email, 'guest@acme.test');
 });
 
+test('public: when allowPublicLinks is off, an existing public link degrades to restricted even if external sharing is still on', async () => {
+  const w = world({ level: 'public', shares: [{ token: PERSONAL, email: 'guest@acme.test', role: 'Viewer' }] });
+  assert.deepEqual((await open(w, req())).grant, { meeting: w.meeting, role: 'Viewer', email: null });
+  w.org.settings = { allowPublicLinks: false };
+  const blocked = await open(w, req());
+  assert.equal(blocked.grant, null);
+  assert.equal(blocked.level, 'restricted');
+  // Named shares and signed-in colleagues still work: this toggle only kills anonymous "anyone with the link" access.
+  assert.equal((await open(w, signedIn('guest@acme.test'))).grant.email, 'guest@acme.test');
+});
+
 test('authorizedShare uses the same levels for media and AI readers; Editor never comes from the meeting link', async () => {
   const w = world({ shares: [{ token: PERSONAL, email: 'guest@partner.test', role: 'Editor' }] });
   const noPersonal = async () => null;

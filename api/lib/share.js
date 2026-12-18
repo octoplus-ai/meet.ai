@@ -89,7 +89,7 @@ export async function meetingLinkGrant(req, token, { meetingId, botId, database 
   const org = owner?.org_id ? await loadOrg(owner.org_id, { database }) : null;
   const policy = await ownerSharePolicy(meeting.user_id, { database, loaded: { owner, org } });
   let level = linkLevel(meeting);
-  if (level === 'public' && !policy.externalAllowed) level = 'restricted';
+  if (level === 'public' && (!policy.externalAllowed || !policy.publicLinksAllowed)) level = 'restricted';
   const grant = email => ({ meeting, level, grant: { meeting, role: 'Viewer', email }, signedInAs: email, company: null });
   if (level === 'public') return grant(null);
   const company = level === 'org' ? linkCompany(owner, org) : null;

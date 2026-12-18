@@ -12,7 +12,8 @@
 //                                                       already shared with them keep their Drive permission.
 //   saveTeams     { teams: [{ id?, name, members }] }
 //   saveFolders   { folderMode, folders: [{ id?, name, teams }] }
-//   savePolicies  { downloadsDefault?, externalSharing?, driveExport?: { enabled?, shareAttendees? }, captureMode?, hybridWaitMin? }
+//   savePolicies  { downloadsDefault?, externalSharing?, allowPublicLinks?, autoJoinByDomain?,
+//                   driveExport?: { enabled?, shareAttendees? }, captureMode?, hybridWaitMin? }
 //                 The Shared Drive id is set by OctoMeet only (internal /api/admin/orgs); sending another one is 403.
 // Caps (teams, folders, team members, overrides, removed people) answer 400 instead of truncating.
 import { sb } from './lib/supa.js';
@@ -152,6 +153,8 @@ export function createOrgAdminHandler({ database = sb, env = process.env, mutati
             ...s, driveExport,
             ...(typeof body.downloadsDefault === 'boolean' ? { downloadsDefault: body.downloadsDefault } : {}),
             ...(typeof body.externalSharing === 'boolean' ? { externalSharing: body.externalSharing } : {}),
+            ...(typeof body.allowPublicLinks === 'boolean' ? { allowPublicLinks: body.allowPublicLinks } : {}),
+            ...(typeof body.autoJoinByDomain === 'boolean' ? { autoJoinByDomain: body.autoJoinByDomain } : {}),
             ...(body.captureMode !== undefined ? { captureMode: body.captureMode } : {}),
             ...(wait !== undefined ? { hybridWaitMin: wait } : {}),
           };
