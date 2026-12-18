@@ -41,7 +41,7 @@ export async function annotateReportReady(meeting, rep) {
 // Bump this whenever analyzeTranscript's prompt/output shape improves. Existing reports
 // with a lower report_version are re-analyzed automatically (from their STORED transcript,
 // no Recall needed) so every past meeting reflects the latest improvements without re-recording.
-export const ANALYSIS_VERSION = 14; // v14: a real executive summaryShort distinct from the long one; nextSteps and keyQuestions answers get their own transcript timestamps so every item in the report is click-to-seek
+export const ANALYSIS_VERSION = 15; // v15: Action Items is the single unified list of commitments and next steps (max 10, with owner + due + timestamp); the legacy separate nextSteps field is gone and v14 reports are merged on the fly at render time
 
 // Parse a stored transcript string ("[mm:ss] Name: text" - also tolerates early in-house-bot
 // bare-second stamps "[125] Name: text") into {t,text} turns.
@@ -122,9 +122,6 @@ function assignTimestamps(ai, turns) {
   // Only override an empty ta (the model may have marked it "" when the answer is only a suggestion).
   if (Array.isArray(ai.keyQuestions)) ai.keyQuestions.forEach((kq) => { if (kq && typeof kq === "object" && !(kq.ta && String(kq.ta).trim()) && kq.a) { const m = bestTurnTime(kq.a, turns); if (m) kq.ta = m; } });
   fix(ai.actionItems, "task");
-  // nextSteps may still arrive as string[] from legacy prompts or user edits; normalize to [{task,t}] first.
-  if (Array.isArray(ai.nextSteps)) ai.nextSteps = ai.nextSteps.map((s) => (typeof s === "string" ? { task: s, t: "" } : (s && typeof s === "object" ? { task: s.task || s.text || s.step || "", t: s.t || "" } : { task: String(s || ""), t: "" }))).filter((s) => s.task.trim());
-  fix(ai.nextSteps, "task");
   if (Array.isArray(ai.chapters)) ai.chapters.forEach((c) => { if (c && typeof c === "object") { const m = bestTurnTime((c.title || "") + " " + (c.summary || ""), turns); if (m) c.t = m; } });
   return ai;
 }
@@ -164,8 +161,7 @@ const ANALYSIS_SYS =
   "keyTakeaways": string[] (3-5 key takeaways: the most important conclusions and decisions of the meeting, the things someone who missed it MUST know, most important first; ONE short sentence each, max ~25 words, concrete and specific with names (never emails) and numbers; no generic filler, no restating the topics list; fewer items if the meeting is very short; [] if nothing substantive),
   "topics": string[] (3-8 short topic phrases),
   "keyQuestions": [{"q": string, "a": string, "t": string, "ta": string}] (max 6 important questions raised + a suggested answer; t = "mm:ss" or "h:mm:ss" when the question was ASKED; ta = "mm:ss" or "h:mm:ss" of the moment the question was ANSWERED in the meeting, or "" if the answer is only your suggestion / it was never answered; [] if none),
-  "actionItems": [{"owner": string, "task": string, "due": string, "t": string}] (max 10; due "" if unknown; t = timestamp "mm:ss" or "h:mm:ss" in the meeting when this was discussed/agreed, "" if unclear),
-  "nextSteps": [{"task": string, "t": string}] (2-6 concrete next steps / follow-ups agreed or implied; t = timestamp "mm:ss" or "h:mm:ss" of the moment the next step was discussed or committed to, "" if unclear),
+  "actionItems": [{"owner": string, "task": string, "due": string, "t": string}] (2-10 action items: this is the SINGLE unified list of every concrete commitment, decision-with-an-action, next step and follow-up agreed or implied in the meeting. Do NOT split action items vs. next steps - put them all here, each one a separate entry. owner = the person responsible (their NAME, never an email), or "" if no clear owner. due = short deadline phrase in the meeting's language (e.g. "Friday", "Dec 20", "this week"), "" if unknown. t = timestamp "mm:ss" or "h:mm:ss" in the meeting when this was discussed/agreed, "" if unclear. Order from most important first),
   "chapters": [{"title": string, "summary": string, "t": string, "points": string[]}] (3-7 chronological chapters; t = "mm:ss" or "h:mm:ss" start time; summary = 1-2 sentence description; points = 1-4 short key topics/takeaways covered in that chapter),
   "highlights": [{"text": string, "t": string}] (3-6 standout quotes/moments; t = approximate timestamp in the meeting when it happened, format "mm:ss" or "h:mm:ss"),
   "participants": [{"name": string, "role": string, "sentiment": "Positive"|"Neutral"|"Negative"}] (one per distinct speaker),
@@ -179,7 +175,7 @@ const ANALYSIS_SYS =
 }\n` +
     "Infer speaker names/roles from the transcript. If the transcript is very short or empty, still return the object with best-effort/empty values and low scores. Keep every string concise.\n\n" +
     "SPEAKER NAMES - IMPORTANT: when the transcript uses anonymous diarization labels (Speaker A, Speaker B...), figure out who each one actually IS (see speakerMap above) and use the REAL names - never the raw labels - in EVERY human-readable field: participants, pitchAnalysis.speakers, coaching, keyQuestions, highlights and the summary. A diarization label ('Speaker A/B/C', 'Guest', 'Participant N') is NOT a person and MUST NEVER appear in the summary, chapters, highlights or any narrative text. If a speaker genuinely cannot be identified, DO NOT invent, count, or call them out - never write things like 'a third voice identified as Speaker C', 'an unidentified participant', or 'plus Speaker B'. Simply LEAVE THEM OUT of the narrative and write only about the people you can actually name. Better to describe the meeting as being between the named people than to surface a phantom labelled speaker. (The participants array may still list an unmapped speaker, but narrative prose must not.)\n\n" +
-    "LANGUAGE — CRITICAL: First detect the dominant language actually spoken in the transcript (it can be ANY language). Write EVERY human-readable text value (summaryShort, summary, keyTakeaways, topics, keyQuestions q & a, actionItems owner/task/due, nextSteps task, chapters title/summary, highlights, coaching strengths/improvements/tips, participants role) in THAT SAME language as the meeting. Examples: a Portuguese meeting → the whole report in Portuguese; English → English; Spanish → Spanish; French → French; etc. NEVER translate the content to another language — always match the meeting. " +
+    "LANGUAGE — CRITICAL: First detect the dominant language actually spoken in the transcript (it can be ANY language). Write EVERY human-readable text value (summaryShort, summary, keyTakeaways, topics, keyQuestions q & a, actionItems owner/task/due, chapters title/summary, highlights, coaching strengths/improvements/tips, participants role) in THAT SAME language as the meeting. Examples: a Portuguese meeting → the whole report in Portuguese; English → English; Spanish → Spanish; French → French; etc. NEVER translate the content to another language — always match the meeting. " +
     "EXCEPTION — keep these machine-read classification values EXACTLY in English regardless of the meeting language: every \"sentiment\" and the \"sentimentLabel\" must be exactly one of Positive | Neutral | Negative. The JSON keys themselves stay exactly as specified above (in English).\n\n" +
     "TRANSCRIPTION ERRORS: the speech-to-text may mis-hear well-known proper nouns, product names, brands and technical terms (e.g. it may write \"CLOCOD\" for \"Claude Code\", \"Versel\" for \"Vercel\", \"Superbase\" for \"Supabase\", \"chat gpt\" for \"ChatGPT\", \"get hub\" for \"GitHub\"). When the surrounding context makes the intended well-known term obvious, use the CORRECT term in your analysis. Be conservative: only fix clear mishearings of widely-known terms where context strongly supports it; if you are unsure, keep the original. Do NOT alter legitimate but uncommon names, company names, or people's names just because they are unfamiliar.\n\n" +
     "PITCH ANALYSIS - expert rubric: evaluate each speaker's pitch/delivery like a world-class pitch coach and communication expert, grounded in proven best practices: (1) a clear hook and value proposition in the first moments; (2) problem -> solution -> concrete benefit structure; (3) specificity and quantified proof over vague claims; (4) credibility and social proof (ethos), logical reasoning (logos) AND emotional resonance/storytelling (pathos); (5) proactively addressing objections; (6) confident, concise delivery - minimal filler words ('um', 'like', 'you know'), no hedging ('I think maybe', 'sort of'); (7) good pacing (~130-160 wpm), pauses for emphasis, clear signposting; (8) tailoring the message to the audience's priorities; (9) a strong, specific close / call to action. 'worked' = what they already do well (cite brief evidence from the transcript). 'improve' = the highest-leverage, SPECIFIC fixes (not generic advice). 'sayNextTime' = rewrite one of their actual weak lines into a sharper, more persuasive version. Be honest and useful, never flattering filler. Write it in the meeting's language.\n\n" +
@@ -447,7 +443,6 @@ export async function processMeeting(meeting, { force = false } = {}) {
     summary_short: shortSummary(ai),
     key_takeaways: cleanTakeaways(ai.keyTakeaways),
     action_items: ai.actionItems || [],
-    next_steps: ai.nextSteps || [],
     key_questions: ai.keyQuestions || [],
     topics: ai.topics || [],
     chapters: ai.chapters || [],
@@ -527,7 +522,7 @@ export async function reanalyzeStored(meeting, { timeoutMs = 180000, beforeSave 
     summary_short: shortSummary(ai),
     key_takeaways: cleanTakeaways(ai.keyTakeaways),
     topics: ai.topics || [], key_questions: ai.keyQuestions || [], action_items: ai.actionItems || [],
-    next_steps: ai.nextSteps || [], chapters: ai.chapters || [], highlights: ai.highlights || [],
+    chapters: ai.chapters || [], highlights: ai.highlights || [],
     coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, ...preserveCameraMetadata(rep.coaching), ...preserveCameraMetadata(meeting.stage_info?.presenterMedia) }, sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",
     scores: { overall: sc.overall || 0, engagement: sc.engagement || 0, sentiment: sc.sentiment || 0, balance: sc.balance || 0, clarity: sc.clarity || 0, charisma: sc.charisma || 0 },
     read_score: sc.overall || rep.read_score || 0,

@@ -111,6 +111,7 @@ const EXTRA = {
     // notes
     summary: "Summary", keyTakeaways: "Key takeaways", actionItems: "Action Items", nextSteps: "Next Steps", keyQuestions: "Key Questions", standard: "standard", short: "short",
     noSummary: "No summary available for this meeting.", noActionItems: "No action items detected.", noNextSteps: "No next steps detected.", noKeyQuestions: "No key questions detected.",
+    markComplete: "Mark as done", markIncomplete: "Mark as not done",
     // deep dive / scores
     participationTalk: "Participation (talk time)", scores: "Scores", sentimentOverTime: "Sentiment over time", notEnoughSentiment: "Not enough data for a sentiment timeline.",
     readScore: "Octo Score", engagement: "Engagement", sentiment: "Sentiment", balance: "Balance", clarity: "Clarity", charisma: "Charisma",
@@ -355,6 +356,7 @@ const EXTRA = {
     notes: "Notas", transcript: "Transcripción", deepDive: "Análisis profundo", coachingTab: "Coaching", highlightsTab: "Destacados", chaptersTopics: "Capítulos y temas", pitchAnalysis: "Análisis de pitch",
     summary: "Resumen", keyTakeaways: "Puntos clave", actionItems: "Tareas", nextSteps: "Próximos pasos", keyQuestions: "Preguntas clave", standard: "estándar", short: "corto",
     noSummary: "No hay resumen disponible para esta reunión.", noActionItems: "No se detectaron tareas.", noNextSteps: "No se detectaron próximos pasos.", noKeyQuestions: "No se detectaron preguntas clave.",
+    markComplete: "Marcar como hecho", markIncomplete: "Marcar como pendiente",
     participationTalk: "Participación (tiempo de habla)", scores: "Puntajes", sentimentOverTime: "Sentimiento en el tiempo", notEnoughSentiment: "No hay datos suficientes para la línea de sentimiento.",
     readScore: "Octo Score", engagement: "Participación", sentiment: "Sentimiento", balance: "Balance", clarity: "Claridad", charisma: "Carisma",
     strengths: "Fortalezas", areasToImprove: "A mejorar", tips: "Consejos", talkingPace: "Ritmo al hablar", impact: "Impacto", perSpeaker: "Desglose por orador",
@@ -1069,7 +1071,14 @@ export function adaptReal(m) {
     topics: r.topics || [],
     keyQuestions: kq.map((k) => k.q),
     keyQA: kq,
-    actionItems: (r.action_items || []).map((a) => ({ owner: a.owner || "", task: a.task || "", due: a.due || "", t: a.t || "", at: tsToSeconds(a.t), done: !!a.done })),
+    actionItems: [
+      ...(r.action_items || []).map((a) => ({ owner: a.owner || "", task: a.task || "", due: a.due || "", t: a.t || "", at: tsToSeconds(a.t), done: !!a.done })),
+      // v14 and earlier reports split items between action_items and next_steps. Fold legacy next_steps into the
+      // unified Action Items list so nothing is lost before ANALYSIS_VERSION 15 re-analyzes them.
+      ...((r.next_steps || []).map((s) => (typeof s === "string"
+        ? { task: s, owner: "", due: "", t: "", at: null, done: false }
+        : { owner: "", task: (s && (s.task || s.text || s.step)) || "", due: "", t: (s && s.t) || "", at: tsToSeconds(s && s.t), done: false })).filter((s) => s.task && s.task.trim())),
+    ],
     chapters: (r.chapters || []).map((c) => (typeof c === "string"
       ? { title: c, summary: "", t: "", at: null, points: [] }
       : { title: c.title || "", summary: c.summary || "", t: c.t || "", at: tsToSeconds(c.t), points: Array.isArray(c.points) ? c.points : [] })),
@@ -1077,6 +1086,8 @@ export function adaptReal(m) {
     coverAt,
     coaching: r.coaching || null,
     pitchAnalysis: (r.coaching && r.coaching.pitch) || null,
+    // Legacy only (ANALYSIS_VERSION <= 14): kept so markdown export, agenda rollups and doc generator do not
+    // null-check. The dedicated UI card is gone; these items are also folded into actionItems above for display.
     nextSteps: (r.next_steps || []).map((s) => (typeof s === "string"
       ? { task: s, t: "", at: null }
       : { task: s && (s.task || s.text || s.step) || "", t: (s && s.t) || "", at: tsToSeconds(s && s.t) })).filter((s) => s.task && s.task.trim()),
@@ -7661,15 +7672,27 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
     ...(meeting.highlights || []).filter((h) => h.at != null).map((h) => ({ at: h.at, type: "highlight", label: h.text })),
   ].sort((a, b) => a.at - b.at), [meeting]);
 
+  // Check-off state lives in the viewer's localStorage, not the server: it is a personal
+  // "to-do" view of the shared action items. Keyed by meeting id + a stable item fingerprint
+  // (task + owner + timestamp) so a re-ordered list keeps the right rows checked.
+  const checkedKey = meeting.id ? `octomeet:ai_done:${meeting.id}` : null;
+  const itemKey = (it) => (it.task || "") + "|" + (it.owner || "") + "|" + (it.t || "");
+  const [checkedLocal, setCheckedLocal] = useState({});
+  useEffect(() => {
+    if (!checkedKey || typeof window === "undefined") { setCheckedLocal({}); return; }
+    try { setCheckedLocal(JSON.parse(window.localStorage.getItem(checkedKey) || "{}") || {}); }
+    catch { setCheckedLocal({}); }
+  }, [checkedKey]);
+  const isDone = (it) => !!checkedLocal[itemKey(it)];
   const toggleItem = (idx) => {
-    const items = meeting.actionItems.map((it, i) => (i === idx ? { ...it, done: !it.done } : it));
-    const next = meetings.map((m) => (m.id === meeting.id ? { ...m, actionItems: items } : m));
-    onUpdate(next);
-    // Persist the done flag - the list re-syncs from the server every few seconds, so a
-    // local-only toggle silently reverts. Same field write path the inline editors use.
-    if (meeting.real) {
-      const value = items.map((it) => ({ owner: it.owner, task: it.task, due: it.due, t: it.t, done: !!it.done }));
-      fetch("/api/report-field", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meetingId: meeting.id, field: "action_items", value, shareToken: shared ? shareTok : undefined }) }).catch(() => {});
+    const it = meeting.actionItems[idx];
+    if (!it) return;
+    const key = itemKey(it);
+    const next = { ...checkedLocal };
+    if (next[key]) delete next[key]; else next[key] = true;
+    setCheckedLocal(next);
+    if (checkedKey && typeof window !== "undefined") {
+      try { window.localStorage.setItem(checkedKey, JSON.stringify(next)); } catch {}
     }
   };
   // Participant displays drop unresolved "Speaker X"/"Guest" placeholders; if EVERY participant
@@ -8148,47 +8171,28 @@ function MeetingDetail({ meeting, onBack, onUpdate, meetings, initialShare, shar
               </Card>
             )}
             <Card title={tr("actionItems")} icon={ListChecks} iconColor={MARKER_STYLE.action.color}
-              copyText={meeting.actionItems.map((a) => `- ${a.task}${a.owner ? " (" + a.owner + ")" : ""}`).join("\n")}
+              copyText={meeting.actionItems.map((a) => `- ${a.task}${a.owner ? " (" + a.owner + ")" : ""}${a.due ? " [" + a.due + "]" : ""}`).join("\n")}
               editText={meeting.actionItems.map((a) => a.task).join("\n")} onSaveEdit={canEdit ? (v) => editField("action_items", v) : undefined}>
               <div className="space-y-2">
-                {meeting.actionItems.map((it, i) => (
-                  <div key={i} className={"flex items-center gap-3 rounded-xl border p-3 " + (it.done ? "border-slate-100 bg-slate-50" : "border-slate-200 bg-white")}>
-                    <button onClick={() => toggleItem(i)} className="shrink-0">
-                      {it.done ? <CheckCircle2 size={20} className="text-emerald-500" /> : <Circle size={20} className="text-slate-300 hover:text-violet-400" />}
-                    </button>
-                    <div className="flex-1">
-                      <div className={"text-sm " + (it.done ? "text-slate-400 line-through" : "text-slate-700")}>{it.task}</div>
-                      <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
-                        <span>{it.owner}{it.due ? " · " + it.due : ""}</span>
-                        {it.at != null && <TimeChip t={it.t} onClick={() => seekTo(it.at)} />}
+                {meeting.actionItems.map((it, i) => {
+                  const done = isDone(it);
+                  return (
+                    <div key={i} className={"flex items-center gap-3 rounded-xl border p-3 " + (done ? "border-slate-100 bg-slate-50" : "border-slate-200 bg-white")}>
+                      <button onClick={() => toggleItem(i)} className="shrink-0" aria-label={done ? tr("markIncomplete") : tr("markComplete")}>
+                        {done ? <CheckCircle2 size={20} className="text-emerald-500" /> : <Circle size={20} className="text-slate-300 hover:text-violet-400" />}
+                      </button>
+                      <div className="flex-1">
+                        <div className={"text-sm " + (done ? "text-slate-400 line-through" : "text-slate-700")}>{it.task}</div>
+                        <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
+                          <span>{it.owner}{it.owner && it.due ? " · " : ""}{it.due}</span>
+                          {it.at != null && <TimeChip t={it.t} onClick={() => seekTo(it.at)} />}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-                {!meeting.actionItems.length && <p className="text-sm text-slate-400">{tr("noActionItems")}</p>}
-              </div>
-            </Card>
-            <Card title={tr("nextSteps")} icon={Target}
-              copyText={(meeting.nextSteps || []).map((s) => (typeof s === "string" ? s : s.task || "")).join("\n")}
-              editText={(meeting.nextSteps || []).map((s) => (typeof s === "string" ? s : s.task || "")).join("\n")}
-              onSaveEdit={canEdit ? (v) => editField("next_steps", v) : undefined}>
-              <ul className="space-y-2">
-                {(meeting.nextSteps || []).map((s, i) => {
-                  const task = typeof s === "string" ? s : (s.task || "");
-                  const at = typeof s === "object" ? s.at : null;
-                  const t = typeof s === "object" ? s.t : "";
-                  return (
-                    <li key={i} className="flex items-start gap-2 text-sm text-slate-600">
-                      <ChevronRight size={16} className="mt-0.5 shrink-0 text-violet-400" />
-                      <div className="flex-1">
-                        <div>{task}</div>
-                        {at != null && <div className="mt-1"><TimeChip t={t} onClick={() => seekTo(at)} /></div>}
-                      </div>
-                    </li>
                   );
                 })}
-                {!(meeting.nextSteps && meeting.nextSteps.length) && <p className="text-sm text-slate-400">{tr("noNextSteps")}</p>}
-              </ul>
+                {!meeting.actionItems.length && <p className="text-sm text-slate-400">{tr("noActionItems")}</p>}
+              </div>
             </Card>
             <Card title={tr("keyQuestions")} icon={Quote} iconColor={MARKER_STYLE.question.color}
               copyText={meeting.keyQuestions.join("\n")} editText={meeting.keyQuestions.join("\n")} onSaveEdit={canEdit ? (v) => editField("key_questions", v) : undefined}>

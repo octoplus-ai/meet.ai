@@ -46,7 +46,10 @@ export function reportTranslationSource(meeting) {
       ...(strings(report.key_takeaways).length ? { key_takeaways: strings(report.key_takeaways) } : {}),
       key_questions: array(report.key_questions).map(item => typeof item === 'string' ? item : { ...identity(item), q: string(item?.q), a: string(item?.a), t: string(item?.t), ta: string(item?.ta) }),
       action_items: array(report.action_items).map(item => ({ ...identity(item), owner: string(item?.owner), task: string(item?.task), due: string(item?.due), t: string(item?.t), done: !!item?.done })),
-      next_steps: array(report.next_steps).map(item => typeof item === 'string' ? item : ({ ...identity(item), task: string(item?.task), t: string(item?.t) })),
+      // Legacy next_steps (reports before ANALYSIS_VERSION 15) still get translated so their items stay readable
+      // in the translated view; the frontend merges them into Action Items at render time. New reports never fill
+      // this column. Older reports without next_steps skip the key so their cached source hash stays valid.
+      ...(array(report.next_steps).length ? { next_steps: array(report.next_steps).map(item => typeof item === 'string' ? item : ({ ...identity(item), task: string(item?.task), t: string(item?.t) })) } : {}),
       chapters: array(report.chapters).map(item => typeof item === 'string' ? item : { ...identity(item), title: string(item?.title), summary: string(item?.summary), t: string(item?.t), points: strings(item?.points) }),
       highlights: array(report.highlights).map(item => typeof item === 'string' ? item : { ...identity(item), text: string(item?.text || item?.quote), t: string(item?.t) }),
       coaching: { strengths: strings(coaching.strengths), improvements: strings(coaching.improvements), tips: strings(coaching.tips) },

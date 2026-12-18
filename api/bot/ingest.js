@@ -201,7 +201,7 @@ export default async function handler(req, res) {
 
     const reportRow = {
       meeting_id: meeting.id, user_id: uid,
-      summary: ai.summary || "", summary_short: shortSummary(ai), key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: ai.actionItems || [], next_steps: ai.nextSteps || [],
+      summary: ai.summary || "", summary_short: shortSummary(ai), key_takeaways: cleanTakeaways(ai.keyTakeaways), action_items: ai.actionItems || [],
       key_questions: ai.keyQuestions || [], topics: ai.topics || [], chapters: ai.chapters || [],
       highlights: ai.highlights || [], coaching: { ...(ai.coaching || {}), pitch: ai.pitchAnalysis || null, ...presenterMedia }, participants,
       sentiment_timeline: ai.sentimentTimeline || [], sentiment_label: ai.sentimentLabel || "Neutral",
