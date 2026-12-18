@@ -16,10 +16,10 @@
 //                   driveExport?: { enabled?, shareAttendees? }, captureMode?, hybridWaitMin? }
 //                 The Shared Drive id is set by OctoMeet only (internal /api/admin/orgs); sending another one is 403.
 // Caps (teams, folders, team members, overrides, removed people) answer 400 instead of truncating.
-import { sb } from './lib/supa.js';
+import { sb, withoutColumn } from './lib/supa.js';
 import { requireZoomMutation } from './lib/zoom-security.js';
 import { emailDomain, defaultBotName } from './lib/org.js';
-import { normalizeSettings, isOrgAdmin, canDownload, teamsOf, normEmail } from './lib/org-settings.js';
+import { normalizeSettings, isOrgAdmin, canDownload, teamsOf, foldersFor, normEmail } from './lib/org-settings.js';
 import { sessionViewer, loadOrg, updateSettings, USER_FIELDS } from './lib/org-access.js';
 import { parseDriveId, exportEnabled } from './lib/drive-export.js';
 import { handOffFollowers } from './lib/org-meetings.js';
@@ -32,11 +32,38 @@ const lower = (list) => (Array.isArray(list) ? list : []).map((e) => String(e).t
 export async function consoleState(org, viewer, { database = sb, env = process.env } = {}) {
   const settings = normalizeSettings(org.settings);
   const rows = (await database(`app_users?org_id=eq.${enc(org.id)}&select=${USER_FIELDS}&order=email.asc`)) || [];
-  const members = rows.map((u) => ({
-    id: u.id, email: u.email, name: u.name || '', picture: u.picture || '',
-    role: isOrgAdmin(org, u) ? 'admin' : 'member', pending: !u.name, // name arrives with the first Google sign-in
-    download: canDownload(org, u), teams: teamsOf(settings, u.email), me: u.id === viewer.id,
-  }));
+  // Lightweight pass over org meetings: enough to tell, per member, how many calls they can see
+  // (own + shared with them + company folders their teams can read). Light fields, one roundtrip.
+  // Tolerate pre-migration databases that don't have org_primary_id or org_folder_id yet: without them,
+  // the admin console still opens with a Shared Calls count of 0.
+  const meetings = (await withoutColumn(
+    () => database(`meetings?org_primary_id=eq.${enc(org.id)}&select=id,user_id,shares,org_folder_id`),
+    () => [],
+  )) || [];
+  const emailOf = Object.fromEntries(rows.map((u) => [u.id, (u.email || '').toLowerCase()]));
+  const sharedEmails = meetings.map((m) => new Set((Array.isArray(m.shares) ? m.shares : [])
+    .filter((s) => s && s.email && !s.revoked).map((s) => String(s.email).toLowerCase())));
+  const members = rows.map((u, _idx) => {
+    const admin = isOrgAdmin(org, u);
+    const myFolders = settings.folderMode === 'manual' ? foldersFor(settings, u.email, admin) : [];
+    const myFolderIds = new Set(myFolders.map((f) => f.id));
+    const email = (u.email || '').toLowerCase();
+    // Admin: every org meeting. Member: own + explicit shares + manual-folder reads via their teams.
+    const sharedCalls = admin ? meetings.length : meetings.reduce((n, m, i) => {
+      if (m.user_id === u.id) return n + 1;
+      if (sharedEmails[i].has(email)) return n + 1;
+      if (m.org_folder_id && myFolderIds.has(m.org_folder_id)) return n + 1;
+      return n;
+    }, 0);
+    return {
+      id: u.id, email: u.email, name: u.name || '', picture: u.picture || '',
+      role: admin ? 'admin' : 'member', pending: !u.name, // name arrives with the first Google sign-in
+      download: canDownload(org, u), teams: teamsOf(settings, u.email), me: u.id === viewer.id,
+      // Which company folders this person can read (manual mode); admins read every folder.
+      viewAccess: admin ? 'all' : myFolders.map(({ id, name }) => ({ id, name })),
+      sharedCalls,
+    };
+  });
   return {
     org: { id: org.id, name: org.name, domains: org.domains || [], memberPlan: org.member_plan || null },
     settings: { ...settings, removed: settings.removed }, members, driveAvailable: exportEnabled(env),

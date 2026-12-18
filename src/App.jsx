@@ -270,6 +270,7 @@ const EXTRA = {
     oaSearchUsersPh: "Search users by email",
     oaRestore: "Restore", oaRestored: "User restored",
     oaNoMatchUsers: "No users match your search.", oaNoInvitees: "No pending invitations.", oaNoDeactivated: "No deactivated users.",
+    oaViewAccess: "View access", oaSharedCalls: "Shared calls", oaViewAll: "All meetings", oaViewOwnOnly: "Own only",
     oaNewTeam: "New team", oaTeamName: "Team name", oaAddMemberPh: "Add a member by email", oaDeleteTeam: "Delete team",
     oaNoTeamsYet: "No teams yet. Create one to group people by area, then give it access to folders.",
     oaSaveChanges: "Save changes", oaUnsaved: "Unsaved changes", oaNoMembersYet: "No members yet",
@@ -510,6 +511,7 @@ const EXTRA = {
     oaSearchUsersPh: "Buscar usuarios por email",
     oaRestore: "Restaurar", oaRestored: "Usuario restaurado",
     oaNoMatchUsers: "Ningún usuario coincide con tu búsqueda.", oaNoInvitees: "No hay invitaciones pendientes.", oaNoDeactivated: "No hay usuarios desactivados.",
+    oaViewAccess: "Acceso a reuniones", oaSharedCalls: "Compartidas", oaViewAll: "Todas", oaViewOwnOnly: "Solo propias",
     oaNewTeam: "Nuevo equipo", oaTeamName: "Nombre del equipo", oaAddMemberPh: "Agregar miembro por email", oaDeleteTeam: "Eliminar equipo",
     oaNoTeamsYet: "Todavía no hay equipos. Creá uno para agrupar personas por área y después dale acceso a carpetas.",
     oaSaveChanges: "Guardar cambios", oaUnsaved: "Cambios sin guardar", oaNoMembersYet: "Todavía sin miembros",
@@ -2138,11 +2140,11 @@ function OaUsers({ state, act, busy }) {
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         {userTab !== "deactivated" ? (
           <>
-            <div className="grid min-w-[720px] grid-cols-[1fr_140px_200px_100px_44px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
-              <div>{tr("oaPerson")}</div><div>{tr("oaRole")}</div><div>{tr("oaTabTeams")}</div><div>{tr("oaDownloadCol")}</div><div />
+            <div className="grid min-w-[980px] grid-cols-[1.4fr_120px_160px_1fr_90px_80px_44px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
+              <div>{tr("oaPerson")}</div><div>{tr("oaRole")}</div><div>{tr("oaTabTeams")}</div><div>{tr("oaViewAccess")}</div><div className="text-right">{tr("oaSharedCalls")}</div><div>{tr("oaDownloadCol")}</div><div />
             </div>
             {shown.map((m) => (
-              <div key={m.email} className="grid min-w-[720px] grid-cols-[1fr_140px_200px_100px_44px] items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
+              <div key={m.email} className="grid min-w-[980px] grid-cols-[1.4fr_120px_160px_1fr_90px_80px_44px] items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <Avatar name={m.name || m.email} email={m.email} picture={m.picture} size={30} />
                   <div className="min-w-0">
@@ -2172,6 +2174,14 @@ function OaUsers({ state, act, busy }) {
                     </div>
                   </>)}
                 </div>
+                <div className="truncate text-[12.5px] text-slate-600" title={Array.isArray(m.viewAccess) ? m.viewAccess.map((f) => f.name).join(", ") : ""}>
+                  {m.viewAccess === "all"
+                    ? <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-0.5 text-[11.5px] font-medium text-violet-700">{tr("oaViewAll")}</span>
+                    : (Array.isArray(m.viewAccess) && m.viewAccess.length
+                        ? m.viewAccess.map((f) => f.name).join(", ")
+                        : <span className="text-slate-400">{tr("oaViewOwnOnly")}</span>)}
+                </div>
+                <div className="text-right text-[12.5px] tabular-nums text-slate-700">{typeof m.sharedCalls === "number" ? m.sharedCalls : 0}</div>
                 <div>
                   {m.role === "admin" ? <span className="text-[12px] text-slate-400">{tr("oaAlways")}</span>
                     : <Toggle on={!!m.download} onChange={(v) => act({ action: "updateMember", email: m.email, download: v })} />}
