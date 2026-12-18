@@ -12,8 +12,9 @@
 //                                                       already shared with them keep their Drive permission.
 //   saveTeams     { teams: [{ id?, name, members }] }
 //   saveFolders   { folderMode, folders: [{ id?, name, teams }] }
-//   savePolicies  { downloadsDefault?, externalSharing?, allowPublicLinks?, autoJoinByDomain?,
+//   savePolicies  { downloadsDefault?, externalSharing?, allowPublicLinks?, autoJoinByDomain?, defaultLinkLevel?,
 //                   driveExport?: { enabled?, shareAttendees? }, captureMode?, hybridWaitMin? }
+//   saveTeamPolicies { teamPolicies: { "<teamId>": { external?: { capture?, visibility?, locked? }, internal?: {...}, unscheduled?: {...} } } }
 //                 The Shared Drive id is set by OctoMeet only (internal /api/admin/orgs); sending another one is 403.
 // Caps (teams, folders, team members, overrides, removed people) answer 400 instead of truncating.
 import { sb, withoutColumn } from './lib/supa.js';
@@ -162,6 +163,11 @@ export function createOrgAdminHandler({ database = sb, env = process.env, mutati
       } else if (body.action === 'saveFolders') {
         if (!Array.isArray(body.folders)) throw fail(400, 'invalid_folders');
         await updateSettings(org.id, (s) => ({ ...s, folderMode: body.folderMode === 'manual' ? 'manual' : 'ai', folders: body.folders.map((f) => ({ id: f?.id, name: f?.name, teams: f?.teams })) }), deps);
+      } else if (body.action === 'saveTeamPolicies') {
+        // Per-team × meeting-type (external / internal / unscheduled) capture and visibility. The normalizer
+        // validates enums, strips stale team ids and drops empty entries; invalid shapes just get coerced away.
+        if (!body.teamPolicies || typeof body.teamPolicies !== 'object') throw fail(400, 'invalid_team_policies');
+        await updateSettings(org.id, (s) => ({ ...s, teamPolicies: body.teamPolicies }), deps);
       } else if (body.action === 'savePolicies') {
         const drive = body.driveExport && typeof body.driveExport === 'object' ? body.driveExport : null;
         if (body.captureMode !== undefined && !normalizeCaptureMode(body.captureMode)) throw fail(400, 'invalid_capture_mode');
@@ -182,6 +188,7 @@ export function createOrgAdminHandler({ database = sb, env = process.env, mutati
             ...(typeof body.externalSharing === 'boolean' ? { externalSharing: body.externalSharing } : {}),
             ...(typeof body.allowPublicLinks === 'boolean' ? { allowPublicLinks: body.allowPublicLinks } : {}),
             ...(typeof body.autoJoinByDomain === 'boolean' ? { autoJoinByDomain: body.autoJoinByDomain } : {}),
+            ...(['restricted', 'org', 'public'].includes(body.defaultLinkLevel) ? { defaultLinkLevel: body.defaultLinkLevel } : {}),
             ...(body.captureMode !== undefined ? { captureMode: body.captureMode } : {}),
             ...(wait !== undefined ? { hybridWaitMin: wait } : {}),
           };

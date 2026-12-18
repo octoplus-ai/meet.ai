@@ -63,11 +63,34 @@ export function normalizeSettings(raw, { limits = SETTINGS_LIMITS } = {}) {
     if (email && typeof obj(v).download === 'boolean') members[email] = { download: v.download };
   }
   const d = obj(s.driveExport);
+  const link = ['restricted', 'org', 'public'].includes(s.defaultLinkLevel) ? s.defaultLinkLevel : 'restricted';
+  // Per-team policies per meeting type (ext/int/un). Missing entries mean "fall back to the org capture mode and
+  // show the meeting to the owner's team only". Stored as a sparse object keyed by the team id; teams that no longer
+  // exist are dropped so stale ids never accumulate. Enforcement in schedule.js lands in a follow-up; the admin can
+  // already configure the matrix today.
+  const teamIdsNow = new Set(teams.map((t) => t.id));
+  const capChoice = (v) => (['on', 'optional', 'off'].includes(v) ? v : null);
+  const visChoice = (v) => (['all', 'team', 'off'].includes(v) ? v : null);
+  const teamPolicies = {};
+  for (const [id, raw] of Object.entries(obj(s.teamPolicies))) {
+    if (!teamIdsNow.has(id) || !raw || typeof raw !== 'object') continue;
+    const slot = {};
+    for (const kind of ['external', 'internal', 'unscheduled']) {
+      const cell = obj(raw[kind]);
+      const capture = capChoice(cell.capture);
+      const visibility = visChoice(cell.visibility);
+      const locked = Array.isArray(cell.locked) ? cell.locked.filter((k) => k === 'capture' || k === 'visibility') : [];
+      if (capture || visibility || locked.length) slot[kind] = { ...(capture ? { capture } : {}), ...(visibility ? { visibility } : {}), ...(locked.length ? { locked } : {}) };
+    }
+    if (Object.keys(slot).length) teamPolicies[id] = slot;
+  }
   return {
     downloadsDefault: s.downloadsDefault === true,
     externalSharing: s.externalSharing !== false,
     allowPublicLinks: s.allowPublicLinks !== false,
     autoJoinByDomain: s.autoJoinByDomain !== false,
+    defaultLinkLevel: link,
+    teamPolicies,
     folderMode: s.folderMode === 'manual' ? 'manual' : 'ai',
     folders, teams, members,
     removed: emails(s.removed, L.removed),
@@ -108,6 +131,24 @@ export function canDownload(org, user) {
 export const externalSharingAllowed = (org) => !org?.id || normalizeSettings(org.settings).externalSharing;
 export const publicLinksAllowed = (org) => !org?.id || normalizeSettings(org.settings).allowPublicLinks;
 export const autoJoinByDomainEnabled = (org) => !org?.id || normalizeSettings(org.settings).autoJoinByDomain;
+export const defaultLinkLevel = (org) => (org?.id ? normalizeSettings(org.settings).defaultLinkLevel : 'restricted');
+
+// Classify a meeting as external (at least one attendee outside the company domains), internal (all attendees
+// in the domains) or unscheduled (no calendar event id at all, e.g. a bare meet.google.com link). Used by the
+// per-team-policies matrix to decide capture + visibility per meeting type.
+export function classifyMeeting(meeting, org) {
+  if (!meeting || !meeting.calendar_event_id) return 'unscheduled';
+  const domains = (org?.domains || []).map((d) => String(d).toLowerCase());
+  if (!domains.length) return 'external';
+  const attendees = Array.isArray(meeting.attendees) ? meeting.attendees : (Array.isArray(meeting.participants) ? meeting.participants : []);
+  for (const a of attendees) {
+    const email = typeof a === 'string' ? a : (a?.email || a?.address || '');
+    const match = /@([^>\s]+)$/.exec(String(email || '').trim());
+    if (!match) continue;
+    if (!domains.includes(match[1].toLowerCase())) return 'external';
+  }
+  return 'internal';
+}
 
 export function teamsOf(settings, email) {
   const e = normEmail(email);

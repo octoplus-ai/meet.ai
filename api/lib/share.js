@@ -5,6 +5,7 @@ import { parseCookies, randomToken } from "./session.js";
 import { validShareProof, linkProofEmail } from "./share-proof.js";
 import { ownerSharePolicy, sessionViewer, loadUser, loadOrg, meetingAccess, USER_FIELDS } from "./org-access.js";
 import { linkLevel, linkCompany, inLinkCompany } from "./link-access.js";
+import { defaultLinkLevel } from "./org-settings.js";
 
 export const isRtmsDeleting = meeting => meeting?.capture_mode === 'zoom_rtms' && !!meeting.stage_info?.deletion;
 
@@ -13,8 +14,18 @@ export async function ensureShareToken(meetingId, userId) {
   if (!rows.length || isRtmsDeleting(rows[0])) return null;
   if (rows[0].share_token) return rows[0].share_token;
   const tok = randomToken();
-  // A new link starts restricted (unless the owner already picked a level): never the legacy null = public.
-  await sb(`meetings?id=eq.${encodeURIComponent(meetingId)}&user_id=eq.${userId}`, { method: "PATCH", body: { share_token: tok, ...(rows[0].link_access ? {} : { link_access: "restricted" }) } });
+  // A link the owner already picked a level for keeps it. Fresh links start at the admin's configured
+  // default (restricted unless they changed it); never the legacy null = public.
+  let setLevel;
+  if (!rows[0].link_access) {
+    const owner = await loadUser(userId);
+    const org = owner?.org_id ? await loadOrg(owner.org_id) : null;
+    const policy = org ? await ownerSharePolicy(userId, { loaded: { owner, org } }) : null;
+    const admin = defaultLinkLevel(org);
+    // Admin cannot force a public default if public links are off; fall back to restricted.
+    setLevel = admin === "public" && policy && !policy.publicLinksAllowed ? "restricted" : admin;
+  }
+  await sb(`meetings?id=eq.${encodeURIComponent(meetingId)}&user_id=eq.${userId}`, { method: "PATCH", body: { share_token: tok, ...(setLevel ? { link_access: setLevel } : {}) } });
   return tok;
 }
 

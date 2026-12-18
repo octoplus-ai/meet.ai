@@ -289,6 +289,19 @@ const EXTRA = {
     oaPublicLinksDesc: "When off, nobody can set a link to \"Anyone with the link can view\"; new links default to Restricted and existing public links stop opening.",
     oaAutoJoin: "Auto-join by domain",
     oaAutoJoinDesc: "When on, anyone signing in with a {domains} address joins this workspace automatically. When off, only people you invite from Users join.",
+    oaDefaultLink: "Default access for new share links",
+    oaDefaultLinkDesc: "The level a freshly minted share link starts at. Users can still change their own link afterwards from the meeting's Share menu.",
+    oaDefaultLinkRestricted: "Restricted (only people added)",
+    oaDefaultLinkOrg: "Organization (anyone in the company)",
+    oaDefaultLinkPublic: "Public (anyone with the link)",
+    oaTeamPoliciesTitle: "Capture rules per team",
+    oaTeamPoliciesDesc: "For each team, choose the bot behavior and visibility on External meetings (at least one outsider), Internal meetings (everyone in the company) and Unscheduled calls (no calendar invite). Lock a cell so team admins cannot override it.",
+    oaTeamPoliciesHint: "Rules take effect on new meetings once enforcement ships. Admins can already configure the matrix.",
+    oaKindExternal: "External meetings", oaKindInternal: "Internal meetings", oaKindUnscheduled: "Unscheduled",
+    oaCapture: "Capture", oaVisibility: "Visibility", oaInherit: "Inherit",
+    oaCapOn: "On", oaCapOptional: "Optional", oaCapOff: "Off",
+    oaVisAll: "All teams", oaVisTeam: "Only this team", oaVisOff: "Hidden",
+    oaLock: "Lock this setting", oaUnlock: "Unlock",
     captureHead: "How meetings are recorded",
     captureDesc: "Choose who records your meetings: the OctoMeet Chrome extension in your browser, the notetaker, or both.",
     captureHybrid: "Hybrid",
@@ -530,6 +543,19 @@ const EXTRA = {
     oaPublicLinksDesc: "Si está apagado, nadie puede poner un link en \"Cualquiera con el link puede ver\"; los nuevos links quedan como Restringidos y los públicos ya existentes dejan de abrirse.",
     oaAutoJoin: "Entrada automática por dominio",
     oaAutoJoinDesc: "Si está activo, cualquier persona que inicie sesión con una dirección de {domains} entra a este workspace automáticamente. Si está apagado, solo entran las personas que invitás desde Usuarios.",
+    oaDefaultLink: "Nivel por defecto de los links nuevos",
+    oaDefaultLinkDesc: "Nivel con el que arranca un link recién creado. Después cada persona puede cambiarlo desde el menú Compartir de su reunión.",
+    oaDefaultLinkRestricted: "Restringido (solo personas agregadas)",
+    oaDefaultLinkOrg: "Organización (cualquiera de la empresa)",
+    oaDefaultLinkPublic: "Público (cualquiera con el link)",
+    oaTeamPoliciesTitle: "Reglas de captura por equipo",
+    oaTeamPoliciesDesc: "Para cada equipo, elegí el comportamiento del bot y la visibilidad en reuniones Externas (al menos una persona de afuera), Internas (todos de la empresa) y No agendadas (sin invitación de calendario). Bloqueá una celda para que los admins de equipo no la puedan cambiar.",
+    oaTeamPoliciesHint: "Las reglas se aplicarán a reuniones nuevas cuando se active el enforcement. Los admins ya pueden configurar la matriz.",
+    oaKindExternal: "Reuniones externas", oaKindInternal: "Reuniones internas", oaKindUnscheduled: "No agendadas",
+    oaCapture: "Captura", oaVisibility: "Visibilidad", oaInherit: "Heredar",
+    oaCapOn: "Activa", oaCapOptional: "Opcional", oaCapOff: "Apagada",
+    oaVisAll: "Todos los equipos", oaVisTeam: "Solo este equipo", oaVisOff: "Oculta",
+    oaLock: "Bloquear este ajuste", oaUnlock: "Desbloquear",
     captureHead: "Cómo se graban las reuniones",
     captureDesc: "Elegí quién graba tus reuniones: la extensión de OctoMeet en tu Chrome, el notetaker o los dos.",
     captureHybrid: "Híbrido",
@@ -2263,6 +2289,106 @@ function OaTeams({ state, act, busy }) {
           <button onClick={save} disabled={busy || !dirty} className="rounded-lg bg-violet-600 px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{tr("oaSaveChanges")}</button>
         </div>
       </div>
+      {state.settings.teams.length > 0 && <OaTeamPolicies state={state} act={act} busy={busy} />}
+    </div>
+  );
+}
+
+// Per-team × meeting-type (external/internal/unscheduled) capture and visibility matrix. The settings surface
+// is live; the bot scheduler still uses the org-wide captureMode for now - enforcement of these per-team rules
+// lands in a follow-up. Each cell has a lock the superadmin can enable to prevent further edits.
+function OaTeamPolicies({ state, act, busy }) {
+  const teams = state.settings.teams || [];
+  const saved = state.settings.teamPolicies || {};
+  const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(saved)));
+  useEffect(() => { setDraft(JSON.parse(JSON.stringify(state.settings.teamPolicies || {}))); }, [state.settings.teamPolicies]);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const KINDS = [["external", tr("oaKindExternal")], ["internal", tr("oaKindInternal")], ["unscheduled", tr("oaKindUnscheduled")]];
+  const CAP = [["on", tr("oaCapOn")], ["optional", tr("oaCapOptional")], ["off", tr("oaCapOff")]];
+  const VIS = [["all", tr("oaVisAll")], ["team", tr("oaVisTeam")], ["off", tr("oaVisOff")]];
+  const cellOf = (teamId, kind) => draft[teamId]?.[kind] || {};
+  const setCell = (teamId, kind, patch) => setDraft((d) => {
+    const next = { ...d, [teamId]: { ...(d[teamId] || {}) } };
+    const cell = { ...(next[teamId][kind] || {}), ...patch };
+    // Drop empty cells so the stored object stays sparse.
+    const keep = cell.capture || cell.visibility || (cell.locked && cell.locked.length);
+    if (keep) next[teamId][kind] = cell; else delete next[teamId][kind];
+    if (!Object.keys(next[teamId]).length) delete next[teamId];
+    return next;
+  });
+  const toggleLock = (teamId, kind, key) => {
+    const cell = cellOf(teamId, kind);
+    const cur = new Set(cell.locked || []);
+    if (cur.has(key)) cur.delete(key); else cur.add(key);
+    setCell(teamId, kind, { locked: [...cur] });
+  };
+  const locked = (teamId, kind, key) => (cellOf(teamId, kind).locked || []).includes(key);
+  const save = () => act({ action: "saveTeamPolicies", teamPolicies: draft }, tr("oaSaved"));
+  return (
+    <div className="mt-6 rounded-xl border border-slate-200 bg-white">
+      <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+        <div className="text-sm font-semibold text-slate-800">{tr("oaTeamPoliciesTitle")}</div>
+        <p className="mt-0.5 text-[12.5px] text-slate-500">{tr("oaTeamPoliciesDesc")}</p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] border-collapse text-[12.5px]">
+          <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <tr>
+              <th className="sticky left-0 z-10 bg-slate-50 px-3 py-2 text-left">{tr("oaTabTeams")}</th>
+              {KINDS.map(([k, label]) => (<th key={k} className="px-3 py-2 text-left">{label}</th>))}
+            </tr>
+          </thead>
+          <tbody>
+            {teams.map((t) => (
+              <tr key={t.id} className="border-t border-slate-100">
+                <td className="sticky left-0 z-10 bg-white px-3 py-2 font-medium text-slate-700">{t.name}</td>
+                {KINDS.map(([kind]) => {
+                  const c = cellOf(t.id, kind);
+                  return (
+                    <td key={kind} className="px-3 py-2 align-top">
+                      <div className="flex items-center gap-1.5">
+                        <select value={c.capture || ""} disabled={busy} onChange={(e) => setCell(t.id, kind, { capture: e.target.value || null })}
+                          aria-label={`${tr("oaCapture")} ${t.name} ${kind}`}
+                          className="min-w-[110px] flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] text-slate-700 outline-none focus:border-violet-400 disabled:opacity-60">
+                          <option value="">{tr("oaInherit")}</option>
+                          {CAP.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                        </select>
+                        <button type="button" onClick={() => toggleLock(t.id, kind, "capture")} disabled={busy}
+                          title={locked(t.id, kind, "capture") ? tr("oaUnlock") : tr("oaLock")}
+                          aria-label={locked(t.id, kind, "capture") ? tr("oaUnlock") : tr("oaLock")}
+                          className={"flex h-7 w-7 shrink-0 items-center justify-center rounded border " + (locked(t.id, kind, "capture") ? "border-violet-300 bg-violet-50 text-violet-700" : "border-slate-200 text-slate-400 hover:bg-slate-50")}>
+                          <Lock size={11} />
+                        </button>
+                      </div>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <select value={c.visibility || ""} disabled={busy} onChange={(e) => setCell(t.id, kind, { visibility: e.target.value || null })}
+                          aria-label={`${tr("oaVisibility")} ${t.name} ${kind}`}
+                          className="min-w-[110px] flex-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] text-slate-700 outline-none focus:border-violet-400 disabled:opacity-60">
+                          <option value="">{tr("oaInherit")}</option>
+                          {VIS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                        </select>
+                        <button type="button" onClick={() => toggleLock(t.id, kind, "visibility")} disabled={busy}
+                          title={locked(t.id, kind, "visibility") ? tr("oaUnlock") : tr("oaLock")}
+                          aria-label={locked(t.id, kind, "visibility") ? tr("oaUnlock") : tr("oaLock")}
+                          className={"flex h-7 w-7 shrink-0 items-center justify-center rounded border " + (locked(t.id, kind, "visibility") ? "border-violet-300 bg-violet-50 text-violet-700" : "border-slate-200 text-slate-400 hover:bg-slate-50")}>
+                          <Lock size={11} />
+                        </button>
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5">
+        <span className="text-[11.5px] text-slate-400">{tr("oaTeamPoliciesHint")}</span>
+        <div className="flex items-center gap-3">
+          {dirty && <span className="text-[12px] text-amber-700">{tr("oaUnsaved")}</span>}
+          <button onClick={save} disabled={busy || !dirty} className="rounded-lg bg-violet-600 px-3.5 py-1.5 text-[12.5px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">{tr("oaSaveChanges")}</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2390,6 +2516,21 @@ function OaPolicies({ state, act, busy }) {
       <ToggleRow title={tr("oaExternal")} desc={tf("oaExternalDesc", { domains })} on={!!s.externalSharing} onChange={(v) => act({ action: "savePolicies", externalSharing: v })} />
       <ToggleRow title={tr("oaPublicLinks")} desc={tr("oaPublicLinksDesc")} on={s.allowPublicLinks !== false} onChange={(v) => act({ action: "savePolicies", allowPublicLinks: v })} />
       <ToggleRow title={tr("oaAutoJoin")} desc={tf("oaAutoJoinDesc", { domains })} on={s.autoJoinByDomain !== false} onChange={(v) => act({ action: "savePolicies", autoJoinByDomain: v })} />
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-slate-800">{tr("oaDefaultLink")}</div>
+            <p className="mt-0.5 text-[13px] leading-relaxed text-slate-500">{tr("oaDefaultLinkDesc")}</p>
+          </div>
+          <select value={s.defaultLinkLevel || "restricted"} disabled={busy}
+            onChange={(e) => act({ action: "savePolicies", defaultLinkLevel: e.target.value }, tr("oaSaved"))}
+            className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 outline-none focus:border-violet-400 disabled:opacity-60">
+            <option value="restricted">{tr("oaDefaultLinkRestricted")}</option>
+            <option value="org">{tr("oaDefaultLinkOrg")}</option>
+            <option value="public" disabled={s.allowPublicLinks === false}>{tr("oaDefaultLinkPublic")}</option>
+          </select>
+        </div>
+      </div>
       <CaptureModeCard mode={s.captureMode || "bot"} waitMin={s.hybridWaitMin || 2} disabled={busy}
         onChange={(v) => act({ action: "savePolicies", captureMode: v }, tr("captureSaved"))}
         onWait={(n) => act({ action: "savePolicies", hybridWaitMin: n }, tr("captureSaved"))} />
