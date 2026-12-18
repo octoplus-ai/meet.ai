@@ -265,6 +265,10 @@ const EXTRA = {
     oaDownloadCol: "Download", oaAlways: "Always", oaRemove: "Remove", oaRemoveTitle: "Remove {email}?",
     oaRemoveBody: "They lose access to {org} and its meetings and are signed out. Their own meetings stay in their account.",
     oaYou: "You", oaNoTeam: "No team", oaEditTeams: "Teams of {name}", oaSaved: "Saved", oaUserAdded: "User added",
+    oaUsersActive: "Active", oaUsersInvitees: "Invitees", oaUsersDeactivated: "Deactivated",
+    oaSearchUsersPh: "Search users by email",
+    oaRestore: "Restore", oaRestored: "User restored",
+    oaNoMatchUsers: "No users match your search.", oaNoInvitees: "No pending invitations.", oaNoDeactivated: "No deactivated users.",
     oaNewTeam: "New team", oaTeamName: "Team name", oaAddMemberPh: "Add a member by email", oaDeleteTeam: "Delete team",
     oaNoTeamsYet: "No teams yet. Create one to group people by area, then give it access to folders.",
     oaSaveChanges: "Save changes", oaUnsaved: "Unsaved changes", oaNoMembersYet: "No members yet",
@@ -496,6 +500,10 @@ const EXTRA = {
     oaDownloadCol: "Descarga", oaAlways: "Siempre", oaRemove: "Quitar", oaRemoveTitle: "¿Quitar a {email}?",
     oaRemoveBody: "Pierde el acceso a {org} y a sus reuniones, y se cierra su sesión. Sus propias reuniones quedan en su cuenta.",
     oaYou: "Vos", oaNoTeam: "Sin equipo", oaEditTeams: "Equipos de {name}", oaSaved: "Guardado", oaUserAdded: "Usuario agregado",
+    oaUsersActive: "Activos", oaUsersInvitees: "Invitados", oaUsersDeactivated: "Desactivados",
+    oaSearchUsersPh: "Buscar usuarios por email",
+    oaRestore: "Restaurar", oaRestored: "Usuario restaurado",
+    oaNoMatchUsers: "Ningún usuario coincide con tu búsqueda.", oaNoInvitees: "No hay invitaciones pendientes.", oaNoDeactivated: "No hay usuarios desactivados.",
     oaNewTeam: "Nuevo equipo", oaTeamName: "Nombre del equipo", oaAddMemberPh: "Agregar miembro por email", oaDeleteTeam: "Eliminar equipo",
     oaNoTeamsYet: "Todavía no hay equipos. Creá uno para agrupar personas por área y después dale acceso a carpetas.",
     oaSaveChanges: "Guardar cambios", oaUnsaved: "Cambios sin guardar", oaNoMembersYet: "Todavía sin miembros",
@@ -2051,9 +2059,17 @@ function OaUsers({ state, act, busy }) {
   const [role, setRole] = useState("member");
   const [removing, setRemoving] = useState(null);
   const [teamsFor, setTeamsFor] = useState(null); // email whose teams are being edited
+  const [userTab, setUserTab] = useState("active"); // active | invitees | deactivated
+  const [search, setSearch] = useState("");
   const domains = state.org.domains || [];
   const teams = state.settings.teams || [];
   const teamName = (id) => teams.find((t) => t.id === id)?.name;
+  const active = state.members.filter((m) => !m.pending);
+  const invitees = state.members.filter((m) => m.pending);
+  const deactivated = (state.settings.removed || []).map((e) => ({ email: e }));
+  const q = search.trim().toLowerCase();
+  const matches = (m) => !q || (m.email || "").toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q);
+  const shown = (userTab === "active" ? active : userTab === "invitees" ? invitees : deactivated).filter(matches);
   const add = async (e) => {
     e.preventDefault();
     if (!email.trim()) return;
@@ -2063,66 +2079,107 @@ function OaUsers({ state, act, busy }) {
     const next = m.teams.includes(id) ? m.teams.filter((x) => x !== id) : [...m.teams, id];
     act({ action: "updateMember", email: m.email, teams: next });
   };
+  const restore = (addr) => act({ action: "addMember", email: addr, role: "member" }, tr("oaRestored"));
+  const TabBtn = ({ k, label, count }) => (
+    <button onClick={() => setUserTab(k)} className={"flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12.5px] font-medium transition " + (userTab === k ? "bg-white text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700")}>
+      {label}<span className={"rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold " + (userTab === k ? "bg-violet-100 text-violet-700" : "bg-slate-200 text-slate-600")}>{count}</span>
+    </button>
+  );
+  const emptyLabel = q ? tr("oaNoMatchUsers") : userTab === "invitees" ? tr("oaNoInvitees") : userTab === "deactivated" ? tr("oaNoDeactivated") : "";
   return (
     <div className="space-y-4">
-      <form onSubmit={add} className="rounded-xl border border-slate-200 bg-white p-4">
-        <label htmlFor="oa-add-email" className="text-sm font-semibold text-slate-800">{tr("oaAddUser")}</label>
-        <p className="mt-0.5 text-[12.5px] text-slate-500">{tf("oaAddHint", { domains: domains.map((d) => "@" + d).join(", "), org: state.org.name })}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <input id="oa-add-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={"name@" + (domains[0] || "company.com")}
-            className="min-w-[220px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-[13px] outline-none focus:border-violet-400" />
-          <select value={role} onChange={(e) => setRole(e.target.value)} aria-label={tr("oaRole")} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-700 outline-none focus:border-violet-400">
-            <option value="member">{tr("oaRoleMember")}</option><option value="admin">{tr("oaRoleAdmin")}</option>
-          </select>
-          <button type="submit" disabled={busy || !email.trim()} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} {tr("oaAdd")}
-          </button>
-        </div>
-      </form>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <div className="grid min-w-[720px] grid-cols-[1fr_140px_200px_100px_44px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
-          <div>{tr("oaPerson")}</div><div>{tr("oaRole")}</div><div>{tr("oaTabTeams")}</div><div>{tr("oaDownloadCol")}</div><div />
-        </div>
-        {state.members.map((m) => (
-          <div key={m.email} className="grid min-w-[720px] grid-cols-[1fr_140px_200px_100px_44px] items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <Avatar name={m.name || m.email} email={m.email} picture={m.picture} size={30} />
-              <div className="min-w-0">
-                <div className="truncate text-[13.5px] font-medium text-slate-800">{m.name || m.email}{m.me && <span className="ml-1.5 text-[11px] font-normal text-slate-400">({tr("oaYou")})</span>}</div>
-                <div className="truncate text-[12px] text-slate-500">{m.pending ? <span className="text-amber-700">{tr("oaPending")}</span> : m.email}</div>
-              </div>
-            </div>
-            <select value={m.role} disabled={busy} onChange={(e) => act({ action: "updateMember", email: m.email, role: e.target.value })} aria-label={tr("oaRole") + " " + m.email}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] text-slate-700 outline-none focus:border-violet-400 disabled:opacity-60">
+      {userTab === "active" && (
+        <form onSubmit={add} className="rounded-xl border border-slate-200 bg-white p-4">
+          <label htmlFor="oa-add-email" className="text-sm font-semibold text-slate-800">{tr("oaAddUser")}</label>
+          <p className="mt-0.5 text-[12.5px] text-slate-500">{tf("oaAddHint", { domains: domains.map((d) => "@" + d).join(", "), org: state.org.name })}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input id="oa-add-email" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={"name@" + (domains[0] || "company.com")}
+              className="min-w-[220px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-[13px] outline-none focus:border-violet-400" />
+            <select value={role} onChange={(e) => setRole(e.target.value)} aria-label={tr("oaRole")} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-slate-700 outline-none focus:border-violet-400">
               <option value="member">{tr("oaRoleMember")}</option><option value="admin">{tr("oaRoleAdmin")}</option>
             </select>
-            <div className="relative min-w-0">
-              <button onClick={() => setTeamsFor(teamsFor === m.email ? null : m.email)} disabled={!teams.length} aria-expanded={teamsFor === m.email} aria-label={tf("oaEditTeams", { name: m.name || m.email })}
-                className="flex w-full items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-left text-[12.5px] text-slate-600 transition hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-white">
-                <span className="flex-1 truncate">{m.teams.length ? m.teams.map(teamName).filter(Boolean).join(", ") : tr("oaNoTeam")}</span>
-                {teams.length > 0 && <ChevronDown size={13} className="shrink-0 text-slate-400" />}
-              </button>
-              {teamsFor === m.email && (<>
-                <div className="fixed inset-0 z-40" onClick={() => setTeamsFor(null)} />
-                <div className="absolute left-0 z-50 mt-1 max-h-60 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl">
-                  {teams.map((t) => (
-                    <button key={t.id} onClick={() => toggleTeam(m, t.id)} disabled={busy} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-slate-700 hover:bg-slate-50">
-                      <span className={"flex h-4 w-4 shrink-0 items-center justify-center rounded border " + (m.teams.includes(t.id) ? "border-violet-600 bg-violet-600" : "border-slate-300")}>{m.teams.includes(t.id) && <Check size={11} className="text-white" />}</span>
-                      <span className="truncate">{t.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </>)}
-            </div>
-            <div>
-              {m.role === "admin" ? <span className="text-[12px] text-slate-400">{tr("oaAlways")}</span>
-                : <Toggle on={!!m.download} onChange={(v) => act({ action: "updateMember", email: m.email, download: v })} />}
-            </div>
-            <div className="flex justify-end">
-              {!m.me && <button onClick={() => setRemoving(m)} title={tr("oaRemove")} aria-label={tr("oaRemove") + " " + m.email} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button>}
-            </div>
+            <button type="submit" disabled={busy || !email.trim()} className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 py-2 text-[13px] font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50">
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />} {tr("oaAdd")}
+            </button>
           </div>
-        ))}
+        </form>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
+          <TabBtn k="active" label={tr("oaUsersActive")} count={active.length} />
+          <TabBtn k="invitees" label={tr("oaUsersInvitees")} count={invitees.length} />
+          <TabBtn k="deactivated" label={tr("oaUsersDeactivated")} count={deactivated.length} />
+        </div>
+        <div className="relative min-w-[220px] flex-1 sm:flex-none">
+          <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr("oaSearchUsersPh")}
+            className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2.5 text-[12.5px] outline-none focus:border-violet-400 sm:w-[240px]" />
+        </div>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        {userTab !== "deactivated" ? (
+          <>
+            <div className="grid min-w-[720px] grid-cols-[1fr_140px_200px_100px_44px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
+              <div>{tr("oaPerson")}</div><div>{tr("oaRole")}</div><div>{tr("oaTabTeams")}</div><div>{tr("oaDownloadCol")}</div><div />
+            </div>
+            {shown.map((m) => (
+              <div key={m.email} className="grid min-w-[720px] grid-cols-[1fr_140px_200px_100px_44px] items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar name={m.name || m.email} email={m.email} picture={m.picture} size={30} />
+                  <div className="min-w-0">
+                    <div className="truncate text-[13.5px] font-medium text-slate-800">{m.name || m.email}{m.me && <span className="ml-1.5 text-[11px] font-normal text-slate-400">({tr("oaYou")})</span>}</div>
+                    <div className="truncate text-[12px] text-slate-500">{m.pending ? <span className="text-amber-700">{tr("oaPending")}</span> : m.email}</div>
+                  </div>
+                </div>
+                <select value={m.role} disabled={busy} onChange={(e) => act({ action: "updateMember", email: m.email, role: e.target.value })} aria-label={tr("oaRole") + " " + m.email}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[12.5px] text-slate-700 outline-none focus:border-violet-400 disabled:opacity-60">
+                  <option value="member">{tr("oaRoleMember")}</option><option value="admin">{tr("oaRoleAdmin")}</option>
+                </select>
+                <div className="relative min-w-0">
+                  <button onClick={() => setTeamsFor(teamsFor === m.email ? null : m.email)} disabled={!teams.length} aria-expanded={teamsFor === m.email} aria-label={tf("oaEditTeams", { name: m.name || m.email })}
+                    className="flex w-full items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-left text-[12.5px] text-slate-600 transition hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-white">
+                    <span className="flex-1 truncate">{m.teams.length ? m.teams.map(teamName).filter(Boolean).join(", ") : tr("oaNoTeam")}</span>
+                    {teams.length > 0 && <ChevronDown size={13} className="shrink-0 text-slate-400" />}
+                  </button>
+                  {teamsFor === m.email && (<>
+                    <div className="fixed inset-0 z-40" onClick={() => setTeamsFor(null)} />
+                    <div className="absolute left-0 z-50 mt-1 max-h-60 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl">
+                      {teams.map((t) => (
+                        <button key={t.id} onClick={() => toggleTeam(m, t.id)} disabled={busy} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-slate-700 hover:bg-slate-50">
+                          <span className={"flex h-4 w-4 shrink-0 items-center justify-center rounded border " + (m.teams.includes(t.id) ? "border-violet-600 bg-violet-600" : "border-slate-300")}>{m.teams.includes(t.id) && <Check size={11} className="text-white" />}</span>
+                          <span className="truncate">{t.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>)}
+                </div>
+                <div>
+                  {m.role === "admin" ? <span className="text-[12px] text-slate-400">{tr("oaAlways")}</span>
+                    : <Toggle on={!!m.download} onChange={(v) => act({ action: "updateMember", email: m.email, download: v })} />}
+                </div>
+                <div className="flex justify-end">
+                  {!m.me && <button onClick={() => setRemoving(m)} title={tr("oaRemove")} aria-label={tr("oaRemove") + " " + m.email} className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><Trash2 size={15} /></button>}
+                </div>
+              </div>
+            ))}
+            {!shown.length && <div className="px-4 py-8 text-center text-[13px] text-slate-400">{emptyLabel}</div>}
+          </>
+        ) : (
+          <>
+            <div className="grid min-w-[480px] grid-cols-[1fr_140px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11.5px] font-semibold uppercase tracking-wide text-slate-400">
+              <div>{tr("oaPerson")}</div><div />
+            </div>
+            {shown.map((m) => (
+              <div key={m.email} className="grid min-w-[480px] grid-cols-[1fr_140px] items-center gap-3 border-b border-slate-100 px-4 py-3 last:border-0">
+                <div className="truncate text-[13px] text-slate-600">{m.email}</div>
+                <div className="flex justify-end">
+                  <button onClick={() => restore(m.email)} disabled={busy} className="rounded-lg border border-slate-200 px-3 py-1.5 text-[12.5px] font-medium text-violet-700 transition hover:border-violet-200 hover:bg-violet-50 disabled:opacity-50">{tr("oaRestore")}</button>
+                </div>
+              </div>
+            ))}
+            {!shown.length && <div className="px-4 py-8 text-center text-[13px] text-slate-400">{emptyLabel}</div>}
+          </>
+        )}
       </div>
       {removing && <ConfirmDialog tone="danger" title={tf("oaRemoveTitle", { email: removing.email })} body={tf("oaRemoveBody", { org: state.org.name })} confirmLabel={tr("oaRemove")}
         onCancel={() => setRemoving(null)} onConfirm={() => { const e = removing.email; setRemoving(null); act({ action: "removeMember", email: e }); }} />}
