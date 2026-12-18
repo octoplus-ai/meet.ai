@@ -46,7 +46,8 @@ test('/api/me flags a Google grant without Calendar, and no Google grant at all'
 test('/api/me treats a grant Google stopped renewing as disconnected', async () => {
   const scope = GOOGLE_FULL_SCOPES.join(' ');
   const dead = await me([{ scope, refresh_token: null, expiry: '2020-01-01T00:00:00Z' }]);
-  assert.equal(dead.calendarReady, false); assert.equal(dead.gmailReady, false);
+  assert.equal(dead.calendarReady, false);
+  assert.equal(dead.gmailReady, undefined, 'gmailReady is dropped post Camino B');
   const fresh = await me([{ scope, refresh_token: null, expiry: new Date(Date.now() + 600000).toISOString() }]);
   assert.equal(fresh.calendarReady, true);
   assert.equal((await me([{ scope }])).calendarReady, false, 'no refresh token and no expiry is not a live grant');
@@ -59,7 +60,7 @@ test('admins see a banner while the report mailbox is disconnected', async () =>
   assert.match(banner[0], /\/api\/auth\/google\/start\?perm=full/);
   for (const key of ['botMailboxMsg', 'botMailboxCopy', 'botMailboxCopied']) assert.equal(src.match(new RegExp(`\\b${key}: "`, 'g')).length, 2, key + ' in EXTRA en + es');
   const me = await readFile(new URL('../api/me.js', import.meta.url), 'utf8');
-  assert.match(me, /if \(user\.internal\) \{ try \{ user\.botMailboxReady = /);
+  assert.match(me, /if \(user\.internal\) \{\s*[^}]*user\.botMailboxReady =/);
 });
 
 test('the app shows the calendar banner to every user, linking to the plain Google sign-in', async () => {

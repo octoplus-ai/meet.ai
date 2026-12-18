@@ -6,7 +6,8 @@ import { parseCookies } from "./lib/session.js";
 import { deliverReport } from "./lib/deliver.js";
 import { isRtmsDeleting } from "./lib/share.js";
 
-const APP = "https://meet-ai-three-beige.vercel.app/";
+// Branded domain for links in delivered payloads. Falls back to the configured app URL.
+const APP = (process.env.APP_URL || "https://meet.octoplusteam.com").replace(/\/+$/, "") + "/";
 
 export function createPushHandler({ database = sb, deliver = deliverReport } = {}) {
 return async function handler(req, res) {

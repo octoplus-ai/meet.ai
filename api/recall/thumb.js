@@ -3,7 +3,7 @@
 import { authorizedShare } from "../lib/share.js";
 import { getBot, thumbnailUrl } from "../lib/recall.js";
 
-const FALLBACK = "https://meet-ai-three-beige.vercel.app/email-cover.png";
+const FALLBACK = ((process.env.APP_URL || "https://meet.octoplusteam.com").replace(/\/+$/, "")) + "/email-cover.png";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "private, no-store");

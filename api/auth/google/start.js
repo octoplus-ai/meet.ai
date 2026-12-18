@@ -1,7 +1,8 @@
 // Step 1 of Google OAuth: redirect the user to Google's consent screen.
 // Everyone: profile + read-only Calendar (GOOGLE_BASE_SCOPES). ?perm=full (internal staff and the bot
-// mailbox only, from their own buttons) adds calendar event writes and gmail.send. ?perm=invite (anyone, from the
-// "let the notetaker in" card) adds calendar event writes only (api/lib/bot-guest.js). include_granted_scopes
+// mailbox only, from their own buttons) adds calendar event writes. ?perm=invite (anyone, from the
+// "let the notetaker in" card) adds calendar event writes only (api/lib/bot-guest.js). gmail.send was
+// removed in favor of SMTP app-password on the bot mailbox (see api/lib/email.js). include_granted_scopes
 // keeps whatever the account already granted, so a normal sign-in never drops an earlier full grant.
 // Share mode (?share=<token>): identity-only sign-in for RESTRICTED shared reports. Uses this
 // same server-side redirect flow because the redirect_uri is already registered in GCP -

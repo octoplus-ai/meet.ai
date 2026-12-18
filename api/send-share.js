@@ -8,7 +8,8 @@ import { reportEmail, sendViaGmail, getBotSender, sendMail } from "./lib/email.j
 import { getValidToken } from "./lib/google.js";
 import { ownerSharePolicy } from "./lib/org-access.js";
 
-const APP = "https://meet-ai-three-beige.vercel.app/";
+// Branded links in outgoing share emails. Falls back to the configured app URL.
+const APP = (process.env.APP_URL || "https://meet.octoplusteam.com").replace(/\/+$/, "") + "/";
 const arr = (x) => (Array.isArray(x) ? x : []);
 
 async function ownerInfo(ownerId) {

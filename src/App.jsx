@@ -1896,14 +1896,8 @@ export default function App() {
             <button onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin + "/api/auth/google/start?perm=full"); setMailboxLinkCopied(true); setTimeout(() => setMailboxLinkCopied(false), 2000); } catch (e) {} }} className="flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-red-500">{mailboxLinkCopied ? <Check size={13} /> : <Copy size={13} />}{tr(mailboxLinkCopied ? "botMailboxCopied" : "botMailboxCopy")}</button>
           </div>
         )}
-        {user && user.internal && user.gmailReady === false && gmailNudge && (
-          <div className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-6 py-2.5 text-[13px] text-amber-900">
-            <Mail size={15} className="shrink-0 text-amber-600" />
-            <span className="flex-1">{tr("gmailNudgeMsg")}</span>
-            <button onClick={() => { window.location.href = "/api/auth/google/start?perm=full"; }} className="rounded-lg bg-violet-600 px-3 py-1.5 text-[12px] font-semibold text-white transition hover:bg-violet-500">{tr("reconnectGoogle")}</button>
-            <button onClick={() => setGmailNudge(false)} className="text-amber-500 transition hover:text-amber-700"><X size={16} /></button>
-          </div>
-        )}
+        {/* The former "connect Gmail" nudge is gone: outgoing mail goes through SMTP with an app password on
+            the bot mailbox (api/lib/email.js) and no user is asked to grant gmail.send anymore. */}
         {view === "reports" && <ReportsList meetings={allMeetings} pendingDeletions={pendingDeletions} onOpen={openMeeting} onUpload={() => setUploadOpen(true)} onAsk={goAsk} t={t} onRefresh={loadReal} folderFilter={folderFilter} onClearFolder={() => setFolderFilter(null)} user={user} onRename={renameMeeting} onDelete={deleteMeeting} />}
         {view === "meeting" && active && <MeetingDetail meeting={active} onBack={() => setView("reports")} onUpdate={persist} meetings={allMeetings} initialShare={shareIntent} onRename={renameMeeting} onDelete={async (m) => { if (await deleteMeeting(m)) setView("reports"); }} user={user} />}
         {view === "ask" && <ChatView meetings={allMeetings} onOpen={openMeeting} seed={askSeed} />}
