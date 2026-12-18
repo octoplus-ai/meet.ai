@@ -3,7 +3,7 @@
 import { sb } from "./lib/supa.js";
 import { parseCookies } from "./lib/session.js";
 import { getValidToken } from "./lib/google.js";
-import { sendViaGmail, getBotSender } from "./lib/email.js";
+import { sendViaGmail, getBotSender, sendMail } from "./lib/email.js";
 import { stripDashes } from "./lib/nodash.js";
 import { isRtmsDeleting } from "./lib/share.js";
 
@@ -34,18 +34,25 @@ export default async function handler(req, res) {
     if (body.action === "send") {
       // The app_users lookup is independent of the bot/token resolution - run them concurrently.
       const [bot, u] = await Promise.all([
-        getBotSender(), // sender = bot mailbox when connected, else the owner's Gmail
+        getBotSender(), // bot mailbox sends when a lingering gmail.send grant is still live
         sb(`app_users?id=eq.${a.ownerId}&select=name,email`).then((r) => r[0] || {}),
       ]);
       const token = (bot && bot.token) || await getValidToken(a.ownerId);
-      const fromAddr = (bot && bot.fromAddress) || u.email;
-      if (!token || !fromAddr) return res.status(403).json({ error: "needScope", detail: "Reconnect Google (email permission)." });
+      const fromAddr = (bot && bot.fromAddress) || u.email || process.env.GMAIL_NOREPLY_USER;
       const to = [...new Set((body.to || []).map((e) => String(e).trim().toLowerCase()).filter((e) => /^[^\s,<>"]+@[^\s,<>"]+\.[^\s,<>"]+$/.test(e)))];
       if (!to.length) return res.status(400).json({ error: "no recipients" });
       const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#1e1b2e;font-size:14.5px;line-height:1.6">${esc(body.body || "").replace(/\n/g, "<br>")}</div>`;
+      const subject = body.subject || ("Follow-up: " + (m.title || "our meeting"));
+      const fromName = `${u.name || "OctoMeet"} via OctoMeet AI`;
       let sent = 0, lastErr = "";
       for (const email of to) {
-        const r = await sendViaGmail(token, { to: email, subject: body.subject || ("Follow-up: " + (m.title || "our meeting")), html, text: body.body || "", fromName: `${u.name || "OctoMeet"} via OctoMeet AI`, fromAddress: fromAddr, replyTo: u.email });
+        let r;
+        // Try Gmail API first when a token is around (older grants still have gmail.send). On any failure,
+        // fall through to SMTP with the bot mailbox app password, which is the primary path post camino B.
+        if (token && fromAddr) {
+          r = await sendViaGmail(token, { to: email, subject, html, text: body.body || "", fromName, fromAddress: fromAddr, replyTo: u.email });
+        }
+        if (!r || !r.ok) r = await sendMail({ to: email, subject, html, text: body.body || "", fromName, replyTo: u.email });
         if (r.ok) sent++; else lastErr = r.error || "send failed";
       }
       if (!sent) return res.status(502).json({ error: "send_failed", detail: lastErr });

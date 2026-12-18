@@ -4,7 +4,7 @@
 import { sb } from "./lib/supa.js";
 import { parseCookies, randomToken } from "./lib/session.js";
 import { authorizedShare, isRtmsDeleting } from "./lib/share.js";
-import { reportEmail, sendViaGmail, getBotSender } from "./lib/email.js";
+import { reportEmail, sendViaGmail, getBotSender, sendMail } from "./lib/email.js";
 import { getValidToken } from "./lib/google.js";
 import { ownerSharePolicy } from "./lib/org-access.js";
 
@@ -43,13 +43,13 @@ export default async function handler(req, res) {
     const blocked = (await ownerSharePolicy(a.ownerId)).outside(to);
     if (blocked.length) return res.status(403).json({ error: "external_sharing_disabled", emails: blocked });
 
-    // Sender: the dedicated bot mailbox when connected; else the report OWNER's own Gmail. The
-    // scope check must accept EITHER - an owner who never granted gmail.send can still share
-    // via the bot sender.
+    // Sender: the dedicated bot mailbox via Gmail API when a lingering gmail.send grant is still live;
+    // else SMTP with the bot mailbox app password (GMAIL_NOREPLY_USER/PASS). gmail.send was dropped from
+    // the OAuth scope set to avoid Google's CASA Tier 2 audit, so SMTP is the primary path going forward.
     const bot = await getBotSender();
     const gToken = (bot && bot.token) || await getValidToken(a.ownerId);
-    const fromAddr = (bot && bot.fromAddress) || a.ownerEmail;
-    if (!gToken || !fromAddr) return res.status(403).json({ error: "needScope", detail: "Owner must reconnect Google (email permission)." });
+    const fromAddr = (bot && bot.fromAddress) || a.ownerEmail || process.env.GMAIL_NOREPLY_USER;
+    if (!fromAddr) return res.status(500).json({ error: "email_not_configured" });
 
     const m = a.meeting;
     const rep = (Array.isArray(m.reports) ? m.reports[0] : m.reports) || {};
@@ -80,16 +80,14 @@ export default async function handler(req, res) {
         title, whenText, summary: rep.summary || "", keyTakeaways: rep.key_takeaways, chapters: rep.chapters || [], actionItems: rep.action_items || [],
         viewUrl, coverUrl, sharerName: a.sharer, kind: "share", message: body.message || "",
       });
-      const r = await sendViaGmail(gToken, { to: email, subject, html, text, fromName: `${a.sharer} via OctoMeet AI`, fromAddress: fromAddr, replyTo: a.ownerEmail });
+      // Prefer Gmail API when a token is around (grandfathered gmail.send grants). Any failure (incl. needScope
+      // after the scope drop) falls through to SMTP with the bot mailbox app password.
+      let r;
+      const fromName = `${a.sharer} via OctoMeet AI`;
+      if (gToken) r = await sendViaGmail(gToken, { to: email, subject, html, text, fromName, fromAddress: fromAddr, replyTo: a.ownerEmail });
+      if (!r || !r.ok) r = await sendMail({ to: email, subject, html, text, fromName, replyTo: a.ownerEmail });
       if (r.ok) sent++;
-      else {
-        lastErr = r.error || "send failed";
-        if (r.error === "needScope") {
-          // Persist share entries FIRST: recipients already emailed got ?share= links that must resolve.
-          try { await sb(`meetings?id=eq.${encodeURIComponent(body.meetingId)}`, { method: "PATCH", body: { shares } }); } catch (e2) {}
-          return res.status(403).json({ error: "needScope", detail: "Reconnect Google (email permission)." });
-        }
-      }
+      else lastErr = r.error || "send failed";
     }
     try { await sb(`meetings?id=eq.${encodeURIComponent(body.meetingId)}`, { method: "PATCH", body: { shares } }); } catch (e) {}
     console.log("send-share sent " + sent + "/" + to.length + (lastErr ? " err=" + lastErr : ""));

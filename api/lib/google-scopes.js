@@ -1,7 +1,8 @@
 // Google OAuth scopes. Everyone signs in with the minimum: identity + read-only Calendar (detect the meetings
-// to record). The extra scopes are only requested from internal staff and the bot mailbox (?perm=full):
-// calendar.events lets OctoMeet add its note and the report link to events; gmail.send lets the bot mailbox
-// (the official sender of meeting emails) send them. The Meet Media API scopes are gone: Google retires
+// to record). ?perm=full (internal staff) adds calendar.events so OctoMeet can put its note and the report link
+// in events. Outgoing email (recaps, follow-ups, access OTPs) goes through SMTP with an app password on
+// octomeetnotetaker@gmail.com; gmail.send was dropped from the OAuth set because it is a Restricted scope and
+// requires a CASA Tier 2 audit to leave the 100-user cap. The Meet Media API scopes are gone: Google retires
 // that API on 2027-01-15 and the bot does the capture.
 export const GOOGLE_BASE_SCOPES = Object.freeze([
   "openid",
@@ -13,7 +14,6 @@ export const GOOGLE_BASE_SCOPES = Object.freeze([
 export const GOOGLE_FULL_SCOPES = Object.freeze([
   ...GOOGLE_BASE_SCOPES,
   "https://www.googleapis.com/auth/calendar.events",
-  "https://www.googleapis.com/auth/gmail.send",
 ]);
 
 // ?perm=invite ("modo Read.ai", api/lib/bot-guest.js): an INCREMENTAL grant of calendar.events only, so OctoMeet can add

@@ -146,14 +146,15 @@ const startScopes = async (suffix) => {
   return location.origin === 'https://accounts.google.com' ? location.searchParams.get('scope').split(' ') : location.search;
 };
 
-test('everyone signs in with the minimum Google scopes; only ?perm=full adds calendar writes and gmail.send', async () => {
+test('everyone signs in with the minimum Google scopes; ?perm=full adds calendar.events (gmail.send dropped, SMTP via app password)', async () => {
   const base = await startScopes('');
   assert.deepEqual(base, ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/calendar.readonly']);
   assert.equal(base.some(s => /gmail|meetings\.|calendar\.events/.test(s)), false);
   assert.deepEqual(await startScopes('?addon=1'), base, 'the extension sign-in asks for the same minimum');
   const full = await startScopes('?perm=full');
-  assert.deepEqual(full, [...GOOGLE_BASE_SCOPES, 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/gmail.send']);
+  assert.deepEqual(full, [...GOOGLE_BASE_SCOPES, 'https://www.googleapis.com/auth/calendar.events']);
   assert.deepEqual(full, [...GOOGLE_FULL_SCOPES]);
+  assert.equal(full.some(s => /gmail/.test(s)), false, 'gmail.send is no longer requested (Camino B)');
   for (const bad of ['?perm=admin', '?perm=full&perm=full', '?perm=full&share=' + shareToken]) assert.equal(await startScopes(bad), '?auth_error=oauth_start_failed');
   // The old-host bounce keeps the request for full scopes.
   const f = handlers(), res = response();
